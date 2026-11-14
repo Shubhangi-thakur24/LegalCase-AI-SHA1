@@ -1,7 +1,9 @@
 
 """API endpoints for legal document management and intelligence."""
 
+import logging
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from fastapi import (
@@ -33,6 +35,7 @@ from backend.database.models import Document, User
 from backend.database.session import get_db
 from backend.documents.processing_service import process_stored_document
 from backend.documents.storage import store_upload
+from backend.legal_entity.factory import get_pehchaan_service
 from backend.ml.classification.inference.predictor import (
     ModelNotAvailableError as ClassificationModelNotAvailableError,
 )
@@ -50,7 +53,9 @@ from backend.ml.precedents.inference.predictor import (
 from backend.ml.precedents.src.schemas import PrecedentRequest
 from backend.ml.precedents.src.service import PrecedentService
 from backend.schemas.document import DocumentResponse
+from backend.services.case_chat_factory import get_case_chat_service
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1/cases",
@@ -96,6 +101,25 @@ class DocumentPrecedentRequest(BaseModel):
 
 
 
+
+def _classification_service() -> Any:
+    """Return the classification service, or nothing when it is not usable."""
+
+    try:
+        return get_classification_service()
+    except Exception:  # noqa: BLE001 - the document is still processed
+        logger.warning("The classification agent is not available.")
+        return None
+
+
+def _entity_service() -> Any:
+    """Return the entity service, or nothing when it is not usable."""
+
+    try:
+        return get_pehchaan_service()
+    except Exception:  # noqa: BLE001 - the document is still processed
+        logger.warning("The entity agent is not available.")
+        return None
 
 @router.post(
     "/{case_id}/documents",
@@ -181,10 +205,34 @@ async def process_document_endpoint(
         )
 
     try:
+        # Initialize or reuse the shared case-chat retrieval pipeline.
+        get_case_chat_service(request)
+
+        # Obtain the same instances used by case-chat retrieval.
+        app_state = request.app.state
+
+        embedding_service = app_state.embedding_service
+        qdrant_store = app_state.qdrant_store
+        keyword_search = app_state.keyword_search
+
+        # The classification and the entity agent are optional.
+        # When one of them is not available the document is still
+        # processed and the missing answer is reported.
+        classification_service = _classification_service()
+        entity_service = _entity_service()
+
         processed_document = await process_stored_document(
             document_id=document_id,
             db=db,
+            embedding_service=embedding_service,
+            qdrant_store=qdrant_store,
+            keyword_search=keyword_search,
+            classification_service=classification_service,
+            entity_service=entity_service,
         )
+    except HTTPException:
+        # Preserve intentional HTTP errors raised by the service factory.
+        raise
 
     except FileNotFoundError as exc:
         raise HTTPException(

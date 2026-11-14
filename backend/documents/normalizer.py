@@ -45,6 +45,10 @@ def normalize_text(text: str) -> str:
 
     # NFC composes equivalent Unicode sequences where possible.
     # It is more conservative than compatibility normalization.
+    #
+    # A letter whose composed form Unicode excludes is written in its
+    # decomposed form. The letters are the same letters, and none of
+    # them is dropped.
     text = unicodedata.normalize("NFC", text)
 
     # Remove control characters other than newline and tab.

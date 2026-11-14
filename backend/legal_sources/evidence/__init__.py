@@ -1,0 +1,1 @@
+"""Legal source adapters and the schemas they share."""

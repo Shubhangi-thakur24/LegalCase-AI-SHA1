@@ -1,0 +1,273 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #f6f1e7;
+  --color-parchment: #e9ddc8;
+  --color-paper: #fffdf8;
+  --color-courtroom: #493225;
+  --color-courtroom-deep: #2f2018;
+  --color-copper: #865436;
+  --color-copper-soft: #f2e6d8;
+
+  /* Compatibility aliases keep every existing component on the warm palette. */
+  --color-navy: var(--color-courtroom);
+  --color-navy-deep: var(--color-courtroom-deep);
+  --color-walnut: #5b402b;
+  --color-walnut-deep: #3f2c1c;
+  --color-brass: #a27a4c;
+  --color-brass-light: #c9a97a;
+  --color-ink: #2b231d;
+  --color-muted: #70685e;
+  --color-indigo-ai: var(--color-copper);
+  --color-indigo-soft: var(--color-copper-soft);
+  --color-line: #d8ccb8;
+  --color-line-soft: #e8dfcf;
+
+  /* Feedback tokens, kept warm and muted to match the palette. */
+  --color-success: #3d6b4c;
+  --color-success-soft: #e8f0e9;
+  --color-danger: #8c3a32;
+  --color-danger-soft: #f7e9e6;
+  --color-warning: #8a6a2f;
+  --color-warning-soft: #f7efdd;
+
+  --font-serif: "Cormorant Garamond", "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-devanagari: "Noto Serif Devanagari", "Cormorant Garamond", serif;
+
+  --shadow-paper: 0 1px 2px rgb(43 35 29 / 0.04), 0 8px 24px -12px rgb(43 35 29 / 0.18);
+  --shadow-paper-lg: 0 2px 4px rgb(43 35 29 / 0.04), 0 24px 60px -24px rgb(43 35 29 / 0.28);
+  --shadow-inset-line: inset 0 0 0 1px var(--color-line);
+
+  --ease-premium: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  body {
+    @apply bg-ivory text-ink font-sans;
+    accent-color: var(--color-copper);
+    overflow-x: hidden;
+  }
+  ::selection {
+    background: var(--color-parchment);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-copper);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+  h1, h2, h3, h4 {
+    @apply font-serif;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@layer components {
+  .container-x {
+    @apply mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-12;
+  }
+  .eyebrow {
+    @apply font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-brass;
+  }
+  .display {
+    @apply font-serif font-medium leading-[0.98] tracking-[-0.015em] text-ink;
+  }
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-light,
+  .btn-ghost,
+  .btn-destructive {
+    @apply relative inline-flex items-center justify-center gap-2 rounded-[3px] px-6 py-3.5 text-[13px] font-semibold tracking-[0.04em] uppercase transition-all duration-300 select-none;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .btn-primary {
+    @apply bg-navy text-ivory;
+    box-shadow: 0 1px 0 rgb(255 253 248 / 0.08) inset, 0 10px 24px -14px color-mix(in srgb, var(--color-courtroom) 70%, transparent);
+  }
+  .btn-primary:hover {
+    @apply bg-navy-deep;
+    transform: translateY(-1px);
+    box-shadow: 0 1px 0 rgb(255 253 248 / 0.08) inset, 0 16px 30px -14px color-mix(in srgb, var(--color-courtroom) 75%, transparent);
+  }
+  .btn-primary:active {
+    transform: translateY(0) scale(0.99);
+  }
+  .btn-secondary {
+    @apply bg-transparent text-ink;
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+  .btn-secondary:hover {
+    @apply bg-paper;
+    box-shadow: inset 0 0 0 1px var(--color-brass);
+  }
+  .btn-secondary:active {
+    transform: scale(0.99);
+  }
+  .btn-light {
+    @apply bg-ivory text-navy;
+  }
+  .btn-light:hover {
+    @apply bg-paper;
+    transform: translateY(-1px);
+  }
+  .btn-ghost {
+    @apply bg-transparent text-ink;
+  }
+  .btn-ghost:hover {
+    @apply bg-ivory;
+  }
+  .btn-ghost:active {
+    transform: scale(0.99);
+  }
+  .btn-destructive {
+    @apply bg-danger text-paper;
+  }
+  .btn-destructive:hover {
+    background: #7a3129;
+    transform: translateY(-1px);
+  }
+  .btn-destructive:active {
+    transform: scale(0.99);
+  }
+  .nav-link {
+    @apply relative text-[13px] font-medium tracking-[0.02em] text-ink/75 transition-colors duration-300 hover:text-ink;
+  }
+  .nav-link::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -4px;
+    height: 1px;
+    width: 100%;
+    background: var(--color-brass);
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nav-link:hover::after,
+  .nav-link:focus-visible::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  .paper-sheet {
+    @apply bg-paper border border-line;
+    box-shadow: var(--shadow-paper);
+  }
+  .hairline {
+    @apply h-px w-full bg-line;
+  }
+  .rule-brass {
+    @apply h-px bg-brass/60;
+  }
+  .document-highlight {
+    margin-inline: -0.14em;
+    padding-inline: 0.14em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    border-radius: 2px;
+  }
+  .text-lines {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 7px,
+      #d8ccb8 7px,
+      #d8ccb8 8px,
+      transparent 8px,
+      transparent 14px
+    );
+  }
+
+  /* ---------- Authentication interface primitives ---------- */
+
+  .field-label {
+    @apply mb-2 block text-[12px] font-semibold tracking-[0.06em] text-ink;
+  }
+  .field-hint {
+    @apply mt-2 text-[12.5px] leading-snug text-muted;
+  }
+  .field-input {
+    @apply w-full rounded-[3px] border border-line bg-paper px-4 py-3.5 text-[15px] text-ink transition-all duration-300 placeholder:font-serif placeholder:text-[15px] placeholder:italic placeholder:text-muted/70;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 1px 0 rgb(43 35 29 / 0.02);
+  }
+  .field-input::placeholder {
+    opacity: 1;
+  }
+  .field-input:hover:not(:disabled) {
+    @apply border-brass/60;
+  }
+  .field-input:focus {
+    @apply border-navy bg-paper outline-none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-courtroom) 12%, transparent);
+  }
+  .field-input:disabled {
+    @apply cursor-not-allowed bg-ivory text-muted;
+  }
+  .field-input[aria-invalid="true"] {
+    @apply border-danger bg-danger-soft/40;
+  }
+  .field-input[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 3px rgba(140, 58, 50, 0.14);
+  }
+  .field-error {
+    @apply mt-2 flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-danger;
+  }
+  .field-valid {
+    @apply mt-2 flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-success;
+  }
+  .link-brass {
+    @apply inline-flex items-center gap-1.5 text-[13px] font-semibold text-walnut underline decoration-brass/60 decoration-1 underline-offset-[3px] transition-colors duration-300 hover:text-brass hover:decoration-brass;
+  }
+  .auth-panel {
+    @apply rounded-[4px] border border-line bg-paper shadow-paper;
+  }
+  .state-panel {
+    @apply w-full rounded-[4px] border border-line bg-paper p-8 shadow-paper sm:p-10;
+  }
+}
+
+@layer utilities {
+  .paper-grain {
+    position: relative;
+  }
+  .paper-grain::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.2 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}

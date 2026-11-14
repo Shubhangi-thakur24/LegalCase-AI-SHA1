@@ -8,20 +8,33 @@ from backend.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+# Fields used for secure, filtered RAG retrieval.
+KEYWORD_INDEX_FIELDS = (
+    "chunk_id",
+    "document_id",
+    "case_id",
+    "language",
+    "document_type",
+    "tenant_id",
+    "workspace_id",
+)
+
 
 def create_qdrant_client() -> AsyncQdrantClient:
-    """Create an asynchronous Qdrant client from application settings."""
+    """Create the shared asynchronous Qdrant client."""
     settings = get_settings()
+
     return AsyncQdrantClient(
         url=settings.qdrant_url,
         api_key=settings.qdrant_api_key,
         timeout=3,
     )
 
+
 async def check_qdrant_connection(
     client: AsyncQdrantClient,
 ) -> bool:
-    """Return whether Qdrant responds to a collection-list request."""
+    """Check whether Qdrant responds to a collection-list request."""
     try:
         await client.get_collections()
         return True
@@ -30,15 +43,16 @@ async def check_qdrant_connection(
         return False
 
 
-
 async def ensure_collection(
     client: AsyncQdrantClient,
     vector_size: int,
 ) -> None:
-    """Create or validate a collection and ensure its payload indexes exist."""
-    if isinstance(vector_size, bool) or not isinstance(vector_size, int):
-        raise ValueError("vector_size must be a positive integer")
-    if vector_size <= 0:
+    """Create or validate the collection and prepare RAG filter indexes."""
+    if (
+        isinstance(vector_size, bool)
+        or not isinstance(vector_size, int)
+        or vector_size <= 0
+    ):
         raise ValueError("vector_size must be a positive integer")
 
     settings = get_settings()
@@ -53,8 +67,8 @@ async def ensure_collection(
 
             if not isinstance(vectors, models.VectorParams):
                 raise ValueError(
-                    f"Collection '{collection_name}' "
-                    "does not use a single dense vector"
+                    f"Collection '{collection_name}' must use "
+                    "a single dense vector."
                 )
 
             if vectors.size != vector_size:
@@ -72,11 +86,11 @@ async def ensure_collection(
                 ),
             )
 
-        # Create the indexes required by filtered searches.
+        # Refresh the schema after collection creation.
         info = await client.get_collection(collection_name)
         payload_schema = info.payload_schema or {}
 
-        for field_name in ("document_id", "case_id"):
+        for field_name in KEYWORD_INDEX_FIELDS:
             if field_name not in payload_schema:
                 await client.create_payload_index(
                     collection_name=collection_name,
@@ -84,6 +98,18 @@ async def ensure_collection(
                     field_schema=models.PayloadSchemaType.KEYWORD,
                     wait=True,
                 )
+
+        # Page numbers are numeric, so use an integer index.
+        info = await client.get_collection(collection_name)
+        payload_schema = info.payload_schema or {}
+
+        if "page_number" not in payload_schema:
+            await client.create_payload_index(
+                collection_name=collection_name,
+                field_name="page_number",
+                field_schema=models.PayloadSchemaType.INTEGER,
+                wait=True,
+            )
 
     except UnexpectedResponse:
         logger.exception(
@@ -96,5 +122,5 @@ async def ensure_collection(
 async def close_qdrant_client(
     client: AsyncQdrantClient,
 ) -> None:
-    """Close the asynchronous client."""
+    """Close the shared asynchronous client."""
     await client.close()

@@ -8,6 +8,11 @@
 *.key
 secrets/
 credentials.json
+*client_secret*.json
+*firebase-adminsdk*.json
+service-account*.json
+backend/credentials/
+credentials/
 
 # Python
 __pycache__/
@@ -109,3 +114,7 @@ alembic/__pycache__/
 # Additional local environments and tool state
 .venv*/
 .kilo/
+
+# Additional temporary file patterns
+*.bak
+*.stackdump

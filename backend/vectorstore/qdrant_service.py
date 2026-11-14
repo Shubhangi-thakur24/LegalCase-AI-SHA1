@@ -1,4 +1,5 @@
-﻿"""Vector indexing and similarity search for legal document chunks."""
+﻿
+"""Vector indexing and filtered similarity search for legal chunks."""
 
 import math
 from uuid import UUID
@@ -8,20 +9,38 @@ from qdrant_client import AsyncQdrantClient, models
 from backend.core.config import get_settings
 
 
-def _validate_vector(vector: list[float] | tuple[float, ...]) -> list[float]:
-    """Validate and normalize a dense embedding vector."""
+def _validate_vector(
+    vector: list[float] | tuple[float, ...],
+) -> list[float]:
+    """Validate a dense embedding vector."""
     if not isinstance(vector, (list, tuple)) or not vector:
         raise ValueError("vector must be a non-empty list or tuple")
 
-    result = []
+    result: list[float] = []
+
     for index, value in enumerate(vector):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"vector[{index}] must be numeric")
+
         if not math.isfinite(value):
             raise ValueError(f"vector[{index}] must be finite")
+
         result.append(float(value))
 
     return result
+
+
+def _optional_string(
+    metadata: dict,
+    field: str,
+) -> str | None:
+    """Convert an optional metadata identifier to a string."""
+    value = metadata.get(field)
+
+    if value is None:
+        return None
+
+    return str(value)
 
 
 async def upsert_chunk(
@@ -38,21 +57,28 @@ async def upsert_chunk(
     model_name: str | None = None,
     model_version: str | None = None,
 ) -> None:
-    """Insert or replace a chunk vector using its PostgreSQL chunk UUID."""
-    if isinstance(chunk_index, bool) or not isinstance(chunk_index, int):
-        raise ValueError("chunk_index must be an integer")
-    if chunk_index < 0:
-        raise ValueError("chunk_index cannot be negative")
+    """Insert or replace a chunk vector using its PostgreSQL UUID."""
+    if (
+        isinstance(chunk_index, bool)
+        or not isinstance(chunk_index, int)
+        or chunk_index < 0
+    ):
+        raise ValueError("chunk_index must be a non-negative integer")
+
     if not isinstance(text, str) or not text.strip():
         raise ValueError("text must not be empty")
+
     if page_number is not None and (
         isinstance(page_number, bool)
         or not isinstance(page_number, int)
         or page_number < 1
     ):
         raise ValueError("page_number must be a positive integer or None")
+
     if metadata is not None and not isinstance(metadata, dict):
         raise ValueError("metadata must be a dictionary or None")
+
+    metadata = metadata or {}
 
     payload = {
         "chunk_id": str(chunk_id),
@@ -61,9 +87,14 @@ async def upsert_chunk(
         "chunk_index": chunk_index,
         "page_number": page_number,
         "text": text,
-        "metadata": metadata or {},
+        "metadata": metadata,
         "model_name": model_name,
         "model_version": model_version,
+        # Top-level fields support efficient Qdrant filtering.
+        "language": _optional_string(metadata, "language"),
+        "document_type": _optional_string(metadata, "document_type"),
+        "tenant_id": _optional_string(metadata, "tenant_id"),
+        "workspace_id": _optional_string(metadata, "workspace_id"),
     }
 
     await client.upsert(
@@ -83,7 +114,7 @@ async def delete_document_chunks(
     client: AsyncQdrantClient,
     document_id: UUID,
 ) -> None:
-    """Delete all indexed vectors belonging to a document."""
+    """Delete every indexed chunk belonging to a document."""
     await client.delete(
         collection_name=get_settings().qdrant_collection_name,
         points_selector=models.FilterSelector(
@@ -105,30 +136,71 @@ async def search_chunks(
     *,
     query_vector: list[float] | tuple[float, ...],
     limit: int = 10,
-    case_id: UUID | None = None,
-    document_id: UUID | None = None,
+    case_id: UUID | str | None = None,
+    document_id: UUID | str | None = None,
+    allowed_document_ids: list[UUID | str] | None = None,
+    page_number: int | None = None,
+    language: str | None = None,
+    document_type: str | None = None,
+    tenant_id: UUID | str | None = None,
+    workspace_id: UUID | str | None = None,
 ) -> list[models.ScoredPoint]:
-    """Search for similar chunks, optionally scoped to a case or document."""
+    """Perform filtered semantic search over indexed legal chunks."""
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ValueError("limit must be a positive integer")
 
-    conditions = []
-    if case_id is not None:
-        conditions.append(
-            models.FieldCondition(
-                key="case_id",
-                match=models.MatchValue(value=str(case_id)),
+    if allowed_document_ids is not None and not allowed_document_ids:
+        # An explicitly empty allowlist must never become unrestricted search.
+        return []
+
+    if page_number is not None and (
+        isinstance(page_number, bool)
+        or not isinstance(page_number, int)
+        or page_number < 1
+    ):
+        raise ValueError("page_number must be a positive integer or None")
+
+    conditions: list[models.Condition] = []
+
+    exact_filters = {
+        "case_id": case_id,
+        "document_id": document_id,
+        "page_number": page_number,
+        "language": language,
+        "document_type": document_type,
+        "tenant_id": tenant_id,
+        "workspace_id": workspace_id,
+    }
+
+    for field_name, value in exact_filters.items():
+        if value is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key=field_name,
+                    match=models.MatchValue(value=str(value)),
+                )
+                if field_name != "page_number"
+                else models.FieldCondition(
+                    key=field_name,
+                    match=models.MatchValue(value=value),
+                )
             )
-        )
-    if document_id is not None:
+
+    if allowed_document_ids is not None:
         conditions.append(
             models.FieldCondition(
                 key="document_id",
-                match=models.MatchValue(value=str(document_id)),
+                match=models.MatchAny(
+                    any=[str(doc_id) for doc_id in allowed_document_ids]
+                ),
             )
         )
 
-    query_filter = models.Filter(must=conditions) if conditions else None
+    query_filter = (
+        models.Filter(must=conditions)
+        if conditions
+        else None
+    )
 
     response = await client.query_points(
         collection_name=get_settings().qdrant_collection_name,
@@ -136,5 +208,7 @@ async def search_chunks(
         query_filter=query_filter,
         limit=limit,
         with_payload=True,
+        with_vectors=False,
     )
+
     return response.points

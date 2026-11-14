@@ -1,0 +1,145 @@
+import { useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Menu, Search } from "lucide-react";
+import { useLanguage, type UiLanguage } from "@/services/preferences";
+import { cn } from "@/utils/cn";
+import { AuthStatus } from "@/components/auth/AuthStatus";
+import { useShell } from "./AppShell";
+
+const LABELS: Record<string, string> = {
+  dashboard: "Overview",
+  cases: "Cases",
+  documents: "Documents",
+  research: "Legal Research",
+  courtroom: "Courtroom",
+  history: "History",
+  profile: "Profile",
+  settings: "Settings",
+  new: "New case",
+  chat: "Chat",
+  analysis: "Analysis",
+  similar: "Similar Cases",
+};
+
+interface Crumb {
+  label: string;
+  to: string;
+}
+
+function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: string | null): Crumb[] {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length === 0) return [{ label: "Overview", to: "/dashboard" }];
+  const crumbs: Crumb[] = [{ label: LABELS[segments[0]] ?? segments[0], to: `/${segments[0]}` }];
+
+  if (segments[0] === "cases" && segments[1]) {
+    if (segments[1] === "new") {
+      crumbs.push({ label: "New case", to: "/cases/new" });
+      return crumbs;
+    }
+    const caseBase = `/cases/${segments[1]}`;
+    crumbs.push({ label: caseTitle ?? "Case", to: caseBase });
+    if (segments[2]) crumbs.push({ label: LABELS[segments[2]] ?? segments[2], to: `${caseBase}/${segments[2]}` });
+    if (segments[2] === "documents" && segments[3]) crumbs.push({ label: documentTitle ?? "Document", to: pathname });
+    if (segments[2] === "courtroom" && segments[3]) crumbs.push({ label: "Scorecard", to: pathname });
+  }
+  return crumbs;
+}
+
+function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange: (language: UiLanguage) => void }) {
+  return (
+    <div role="group" aria-label="Interface language" className="hidden grid-cols-2 border border-line bg-paper p-0.5 text-[11.5px] font-semibold sm:grid">
+      <button
+        type="button"
+        aria-pressed={language === "en"}
+        onClick={() => onChange("en")}
+        className={cn("px-2.5 py-1.5 transition-colors duration-300", language === "en" ? "bg-navy text-ivory" : "text-ink/70 hover:text-ink")}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        aria-pressed={language === "hi"}
+        onClick={() => onChange("hi")}
+        lang="hi"
+        className={cn("px-2.5 py-1.5 font-devanagari text-[12.5px] transition-colors duration-300", language === "hi" ? "bg-navy text-ivory" : "text-ink/70 hover:text-ink")}
+      >
+        हिन्दी
+      </button>
+    </div>
+  );
+}
+
+export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { caseTitle, documentTitle } = useShell();
+  const [language, setLanguage] = useLanguage();
+  const [query, setQuery] = useState("");
+  const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle);
+
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    const q = query.trim();
+    navigate(q ? `/research?q=${encodeURIComponent(q)}` : "/research");
+    setQuery("");
+  };
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur-md">
+      <div className="flex h-[60px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <button
+          type="button"
+          onClick={onOpenMenu}
+          aria-label="Open navigation"
+          className="grid h-9 w-9 shrink-0 place-items-center border border-line text-ink transition-colors hover:border-brass lg:hidden"
+        >
+          <Menu className="h-4 w-4" aria-hidden />
+        </button>
+
+        <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+          <ol className="flex items-center gap-2 text-[12.5px]">
+            {crumbs.map((crumb, index) => {
+              const last = index === crumbs.length - 1;
+              return (
+                <li key={`${crumb.to}-${index}`} className={cn("flex min-w-0 items-center gap-2", !last && "hidden sm:flex")}>
+                  {last ? (
+                    <span aria-current="page" className="truncate font-semibold text-ink">
+                      {crumb.label}
+                    </span>
+                  ) : (
+                    <>
+                      <Link to={crumb.to} className="truncate text-muted transition-colors hover:text-ink">
+                        {crumb.label}
+                      </Link>
+                      <span aria-hidden className="text-line">
+                        /
+                      </span>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+
+        <form role="search" onSubmit={submitSearch} className="hidden h-9 w-60 items-center border border-line bg-ivory pl-3 transition-colors focus-within:border-navy md:flex lg:w-72">
+          <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="Search public legal sources"
+            placeholder="Search legal sources…"
+            className="h-full w-full bg-transparent px-2 text-[13px] text-ink outline-none placeholder:font-serif placeholder:italic placeholder:text-muted/70"
+          />
+        </form>
+        <Link to="/research" aria-label="Legal research" className="grid h-9 w-9 shrink-0 place-items-center border border-line text-ink transition-colors hover:border-brass md:hidden">
+          <Search className="h-4 w-4" aria-hidden />
+        </Link>
+
+        <LanguageToggle language={language} onChange={setLanguage} />
+        <AuthStatus />
+      </div>
+    </header>
+  );
+}

@@ -1,3 +1,4 @@
+from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
 
@@ -112,5 +113,67 @@ async def validate_upload_file(file: UploadFile) -> tuple[str, int]:
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Invalid text file",
         )
+
+    return extension, size
+
+
+def validate_document_file(
+    file_path: str | Path,
+    *,
+    mime_type: str | None = None,
+) -> tuple[str, int]:
+    """Check a document that is already stored on disk.
+
+    The same checks the upload applies are applied again, so a stored
+    file is not trusted because of its name. A file that is missing
+    raises ``FileNotFoundError`` and a file that is not a supported
+    document raises ``ValueError``.
+    """
+
+    settings = get_settings()
+    max_size = settings.max_upload_size_mb * 1024 * 1024
+
+    path = Path(file_path)
+
+    if not path.is_file():
+        raise FileNotFoundError("The stored document file is missing.")
+
+    extension = path.suffix.lower()
+
+    if extension not in ALLOWED_TYPES:
+        raise ValueError("The document type is not supported.")
+
+    size = path.stat().st_size
+
+    if size == 0:
+        raise ValueError("The document file is empty.")
+
+    if size > max_size:
+        raise ValueError(
+            f"The document exceeds the {settings.max_upload_size_mb} MB limit."
+        )
+
+    expected_type = ALLOWED_TYPES[extension]
+
+    if mime_type:
+        content_type = mime_type.split(";")[0].strip().lower()
+
+        if content_type and content_type != expected_type["mime"]:
+            raise ValueError(
+                "The document type does not match its content type."
+            )
+
+    with path.open("rb") as handle:
+        prefix = handle.read(16)
+
+    signature = expected_type["signature"]
+
+    if signature is not None and not bytes(prefix).startswith(signature):
+        raise ValueError(
+            "The document content does not match its extension."
+        )
+
+    if extension == ".txt" and b"\x00" in prefix:
+        raise ValueError("The text file is not a valid text file.")
 
     return extension, size

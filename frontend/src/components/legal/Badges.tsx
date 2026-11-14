@@ -1,0 +1,254 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { Check, CircleAlert, Clock, LoaderCircle, TriangleAlert } from "lucide-react";
+import type { CaseLanguage, CaseStatusValue, Citation, DocumentEntity, ProcessingStatusValue } from "@/api/types";
+import { cn } from "@/utils/cn";
+import { titleCase, toRatio } from "@/utils/format";
+
+/**
+ * One badge family. Every legal marker in the application is built on the same
+ * pill so evidence, citations, provisions, statuses and agents read as siblings.
+ *
+ * Tone keys retain their component API; all brand accents use the brown palette.
+ *   brass: source evidence; navy (espresso): legal sources and provisions
+ *   walnut: retrieved cases; indigo (copper): AI interpretation and agents
+ */
+export type Tone = "brass" | "navy" | "walnut" | "indigo" | "neutral" | "success" | "warning" | "danger";
+
+const PILL: Record<Tone, string> = {
+  brass: "border-brass/45 bg-ivory text-walnut",
+  navy: "border-navy/30 bg-paper text-navy",
+  walnut: "border-walnut/40 bg-parchment text-walnut",
+  indigo: "border-indigo-ai/35 bg-indigo-soft text-indigo-ai",
+  neutral: "border-line bg-paper text-muted",
+  success: "border-success/35 bg-success-soft text-success",
+  warning: "border-warning/40 bg-warning-soft text-warning",
+  danger: "border-danger/35 bg-danger-soft text-danger",
+};
+
+const DOT: Record<Tone, string> = {
+  brass: "bg-brass",
+  navy: "bg-navy",
+  walnut: "bg-walnut",
+  indigo: "bg-indigo-ai",
+  neutral: "bg-muted/60",
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-danger",
+};
+
+export function Pill({
+  tone = "neutral",
+  children,
+  dot = false,
+  icon,
+  className,
+  title,
+}: {
+  tone?: Tone;
+  children: ReactNode;
+  dot?: boolean;
+  icon?: ReactNode;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex max-w-full items-center gap-1.5 border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.12em]",
+        PILL[tone],
+        className
+      )}
+    >
+      {dot && <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[tone])} />}
+      {icon}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------ evidence */
+
+export function EvidenceBadge({ page, paragraph, label = "Evidence", className }: { page?: number; paragraph?: number | string; label?: string; className?: string }) {
+  const locator = [page !== undefined ? `p. ${page}` : null, paragraph !== undefined && paragraph !== "" ? `¶ ${paragraph}` : null].filter(Boolean).join(" ");
+  return (
+    <Pill tone="brass" dot className={className}>
+      {label}
+      {locator && ` · ${locator}`}
+    </Pill>
+  );
+}
+
+const CITATION_TONE: Record<Citation["kind"], { tone: Tone; label: string }> = {
+  evidence: { tone: "brass", label: "Evidence" },
+  legal_source: { tone: "navy", label: "Legal source" },
+  retrieved_case: { tone: "walnut", label: "Retrieved case" },
+};
+
+export function citationMeta(kind: Citation["kind"]) {
+  return CITATION_TONE[kind] ?? CITATION_TONE.evidence;
+}
+
+export function CitationBadge({ citation, caseId, index, className }: { citation: Citation; caseId?: string; index?: number; className?: string }) {
+  const meta = citationMeta(citation.kind);
+  const locator = [citation.page !== undefined ? `p. ${citation.page}` : null, citation.paragraph !== undefined ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
+  const text = (
+    <>
+      {index !== undefined && <span className="font-serif text-[11px] italic normal-case tracking-normal">[{index}]</span>}
+      {citation.provision ?? citation.label}
+      {locator && ` · ${locator}`}
+    </>
+  );
+  const pill = (
+    <Pill tone={meta.tone} dot className={cn(className, (citation.documentId && caseId) || citation.url ? "transition-colors hover:border-current" : undefined)} title={citation.label}>
+      {text}
+    </Pill>
+  );
+  if (citation.documentId && caseId) {
+    return (
+      <Link to={`/cases/${caseId}/documents/${citation.documentId}`} className="inline-flex max-w-full" aria-label={`Open ${citation.label}`}>
+        {pill}
+      </Link>
+    );
+  }
+  if (citation.url) {
+    return (
+      <a href={citation.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full" aria-label={`Open ${citation.label} in a new tab`}>
+        {pill}
+      </a>
+    );
+  }
+  return pill;
+}
+
+export function LegalProvisionBadge({ provision, act, className }: { provision: string; act?: string; className?: string }) {
+  return (
+    <Pill tone="navy" dot className={className} title={act ? `${provision} · ${act}` : provision}>
+      {provision}
+      {act && <span className="font-medium normal-case tracking-normal text-muted"> · {act}</span>}
+    </Pill>
+  );
+}
+
+const ENTITY_LABEL: Record<string, string> = {
+  person: "Person",
+  organisation: "Organisation",
+  organization: "Organisation",
+  date: "Date",
+  provision: "Provision",
+  court: "Court",
+  amount: "Amount",
+  location: "Place",
+};
+
+export function entityLabel(type: string) {
+  return ENTITY_LABEL[type] ?? titleCase(type);
+}
+
+export function EntityBadge({ entity, className }: { entity: DocumentEntity; className?: string }) {
+  const tone: Tone = entity.type === "provision" ? "navy" : entity.type === "court" ? "walnut" : "neutral";
+  return (
+    <Pill tone={tone} className={cn("normal-case tracking-normal text-[12px] font-medium", className)} title={`${entityLabel(entity.type)}${entity.page ? ` · p. ${entity.page}` : ""}`}>
+      <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] opacity-70">{entityLabel(entity.type)}</span>
+      <span className="text-ink">{entity.value}</span>
+    </Pill>
+  );
+}
+
+export function AgentBadge({ name, className }: { name: string; className?: string }) {
+  return (
+    <Pill tone="indigo" dot className={className}>
+      {name.replace(/_/g, " ")}
+    </Pill>
+  );
+}
+
+export function PrivacyBadge({ level, className }: { level: "private" | "shared" | "public"; className?: string }) {
+  if (level === "public") return <Pill tone="navy" className={className}>Public source</Pill>;
+  if (level === "shared") return <Pill tone="navy" className={className}>Shared · workspace</Pill>;
+  return <Pill tone="walnut" className={className}>Private · case material</Pill>;
+}
+
+export function LanguageBadge({ language, className }: { language: CaseLanguage | string; className?: string }) {
+  const label = language === "hi" ? "हिन्दी" : language === "mixed" ? "EN · हिन्दी" : language.toUpperCase();
+  return (
+    <Pill tone="neutral" className={cn(language !== "en" && "font-devanagari normal-case tracking-normal text-[11.5px]", className)}>
+      {label}
+    </Pill>
+  );
+}
+
+/* -------------------------------------------------------------- status */
+
+const CASE_STATUS: Record<CaseStatusValue, { tone: Tone; label: string }> = {
+  draft: { tone: "neutral", label: "Draft" },
+  active: { tone: "brass", label: "Active" },
+  under_review: { tone: "warning", label: "Under review" },
+  closed: { tone: "navy", label: "Closed" },
+  archived: { tone: "neutral", label: "Archived" },
+};
+
+export function CaseStatus({ status, className }: { status: CaseStatusValue | string; className?: string }) {
+  const meta = CASE_STATUS[status as CaseStatusValue] ?? { tone: "neutral" as Tone, label: titleCase(status) };
+  return (
+    <Pill tone={meta.tone} dot className={className}>
+      {meta.label}
+    </Pill>
+  );
+}
+
+const PROCESSING: Record<ProcessingStatusValue, { tone: Tone; label: string; icon: ReactNode }> = {
+  queued: { tone: "neutral", label: "Queued", icon: <Clock className="h-3 w-3" aria-hidden /> },
+  processing: { tone: "indigo", label: "Processing", icon: <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> },
+  processed: { tone: "success", label: "Processed", icon: <Check className="h-3 w-3" aria-hidden /> },
+  failed: { tone: "danger", label: "Failed", icon: <CircleAlert className="h-3 w-3" aria-hidden /> },
+  needs_review: { tone: "warning", label: "Needs review", icon: <TriangleAlert className="h-3 w-3" aria-hidden /> },
+};
+
+export function ProcessingStatus({ status, className }: { status: ProcessingStatusValue | string; className?: string }) {
+  const meta = PROCESSING[status as ProcessingStatusValue] ?? { tone: "neutral" as Tone, label: titleCase(status), icon: null };
+  return (
+    <Pill tone={meta.tone} icon={meta.icon} className={className}>
+      {meta.label}
+    </Pill>
+  );
+}
+
+/** Document-level status is the processing pipeline status; kept as a named alias for clarity at call sites. */
+export const DocumentStatus = ProcessingStatus;
+
+/* ---------------------------------------------------------- confidence */
+
+export function ConfidenceIndicator({
+  value,
+  label = "Confidence",
+  tone = "ai",
+  className,
+}: {
+  value?: number | null;
+  label?: string;
+  tone?: "ai" | "retrieval";
+  className?: string;
+}) {
+  const ratio = toRatio(value);
+  if (ratio === null) return null;
+  const percent = Math.round(ratio * 100);
+  const qualifier = ratio >= 0.75 ? "High" : ratio >= 0.5 ? "Moderate" : "Low";
+  const fill = tone === "ai" ? "bg-indigo-ai" : "bg-brass";
+  const track = tone === "ai" ? "bg-indigo-ai/15" : "bg-brass/20";
+  const text = tone === "ai" ? "text-indigo-ai" : "text-walnut";
+  return (
+    <div className={cn("min-w-[150px]", className)} role="img" aria-label={`${label} ${percent} percent, ${qualifier.toLowerCase()}`}>
+      <div className="flex items-center justify-between gap-3 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">
+        <span>{label}</span>
+        <span className={text}>
+          {percent}% · {qualifier}
+        </span>
+      </div>
+      <div className={cn("mt-1.5 h-[3px] w-full", track)}>
+        <div className={cn("h-full", fill)} style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
