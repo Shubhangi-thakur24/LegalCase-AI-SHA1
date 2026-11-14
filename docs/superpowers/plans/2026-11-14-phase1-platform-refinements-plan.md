@@ -22,14 +22,14 @@
 - Modify: `backend/core/email.py`
 - Test: Verify password reset request via Python test script and check response contains delivery preview link
 
-- [ ] **Step 1: Update `_is_delivery_preview_enabled()` in `backend/api/auth.py`**
+- [x] **Step 1: Update `_is_delivery_preview_enabled()` in `backend/api/auth.py`**
 Enable delivery preview whenever environment is not production and SMTP is unconfigured, or when explicitly requested.
-- [ ] **Step 2: Add high-visibility reset link logging in `backend/core/email.py`**
+- [x] **Step 2: Add high-visibility reset link logging in `backend/core/email.py`**
 Log the exact generated password reset link to terminal logs when SMTP is absent so the link is never lost.
-- [ ] **Step 3: Verify with automated test**
+- [x] **Step 3: Verify with automated test**
 Run a test requesting `/api/v1/auth/forgot-password` and assert `delivery.link` is returned and valid.
-- [ ] **Step 4: Commit**
-`git commit -m "fix(auth): auto-enable delivery preview and log reset link when smtp is unconfigured"`
+- [x] **Step 4: Commit**
+`git commit -m "fix(auth): auto-enable delivery preview and log reset link when smtp is unconfigured"` (commit `36ec600`)
 
 ---
 
@@ -39,12 +39,12 @@ Run a test requesting `/api/v1/auth/forgot-password` and assert `delivery.link` 
 - Modify: `frontend/src/components/layout/Topbar.tsx`
 - Test: Build check via `npm --prefix frontend run build`
 
-- [ ] **Step 1: Fix Hindi label in `Topbar.tsx`**
+- [x] **Step 1: Fix Hindi label in `Topbar.tsx`**
 Replace `??????` with `हिन्दी` and ensure proper font and mobile responsiveness.
-- [ ] **Step 2: Verify build**
-Run: `npm --prefix frontend run build`
-- [ ] **Step 3: Commit**
-`git commit -m "fix(ui): correct devanagari hindi label in language toggle"`
+- [x] **Step 2: Verify build**
+Run: `npm --prefix frontend run build` (Clean build: 2,172.71 kB)
+- [x] **Step 3: Commit**
+`git commit -m "fix(ui): correct devanagari hindi label in language toggle"` (commit `a8a1533`)
 
 ---
 
@@ -56,12 +56,12 @@ Run: `npm --prefix frontend run build`
 - Modify: `backend/web_research/connectors/supreme_court.py`
 - Test: Test connectors with Python script
 
-- [ ] **Step 1: Replace bot user-agents with modern browser headers**
+- [x] **Step 1: Replace bot user-agents with modern browser headers**
 In `indian_kanoon.py`, `india_code.py`, and `supreme_court.py`, replace `LegalCase AI Research Bot` with standard Chrome/Edge browser headers.
-- [ ] **Step 2: Verify connector live search execution**
+- [x] **Step 2: Verify connector live search execution**
 Run Python test to verify connectors query without 403 blocks.
-- [ ] **Step 3: Commit**
-`git commit -m "fix(research): use standard browser headers on open legal connectors to prevent 403 blocks"`
+- [x] **Step 3: Commit**
+`git commit -m "fix(research): use standard browser headers on open legal connectors to prevent 403 blocks"` (commit `26859da`)
 
 ---
 
@@ -72,14 +72,14 @@ Run Python test to verify connectors query without 403 blocks.
 - Modify: `frontend/src/pages/app/CaseTimelinePage.tsx`
 - Test: Build check via `npm --prefix frontend run build`
 
-- [ ] **Step 1: Enhance `buildCaseTimeline` in `caseTimeline.ts`**
+- [x] **Step 1: Enhance `buildCaseTimeline` in `caseTimeline.ts`**
 Extract real legal procedural dates: `filingDate`, `incidentDate`, `registrationDate`, `firstHearingDate`, `nextHearingDate`, `decisionDate`, order filings.
-- [ ] **Step 2: Upgrade `CaseTimelinePage.tsx` with visual stage markers**
+- [x] **Step 2: Upgrade `CaseTimelinePage.tsx` with visual stage markers**
 Render a connected timeline track with stage icons (`Landmark`, `FileText`, `Calendar`, `Scale`) and status indicators.
-- [ ] **Step 3: Verify build**
-Run: `npm --prefix frontend run build`
-- [ ] **Step 4: Commit**
-`git commit -m "feat(timeline): build procedural visual case timeline with legal milestone stages"`
+- [x] **Step 3: Verify build**
+Run: `npm --prefix frontend run build` (Clean build: 2,177.22 kB)
+- [x] **Step 4: Commit**
+`git commit -m "feat(timeline): build procedural visual case timeline with legal milestone stages"` (commit `e478feb`)
 
 ---
 
@@ -87,20 +87,26 @@ Run: `npm --prefix frontend run build`
 
 **Files:**
 - Modify: `backend/database/models/case.py`
-- Modify: `backend/schemas/case.py` (or cases API schemas)
+- Modify: `backend/schemas/case.py`
 - Modify: `backend/api/cases.py`
-- Modify: `frontend/src/pages/app/NewCasePage.tsx`
-- Test: Test DB column migration + frontend build check
+- Modify: `backend/core/case_permission.py`
+- Modify: `frontend/src/api/types.ts`
+- Modify: `frontend/src/api/cases.ts`
+- Modify: `frontend/src/components/legal/Badges.tsx`
+- Modify: `frontend/src/components/cases/CaseManualCreationForm.tsx`
+- Modify: `frontend/src/components/layout/CaseWorkspaceLayout.tsx`
+- Test: Test DB column migration + frontend build check + permission unit verification
 
-- [ ] **Step 1: Add `security_level` to `Case` model and database**
-Add `security_level: Mapped[str] = mapped_column(String(20), default="PRIVATE", server_default="PRIVATE")`. Ensure column in PostgreSQL table `cases`.
-- [ ] **Step 2: Expose `security_level` in case schemas and API**
-Accept `security_level` in case creation and return in case detail.
-- [ ] **Step 3: Build 3-tier security selector in `NewCasePage.tsx`**
-Provide 3 cards:
-  - `PRIVATE`: Solo Advocate / Chamber (Only you have access)
-  - `RESTRICTED`: Workspace Team / Chamber (Collaborators with assigned roles)
-  - `PUBLIC`: Open Legal Docket (Publicly accessible legal record)
-- [ ] **Step 4: Verify build & commit**
-Run: `npm --prefix frontend run build`
-`git commit -m "feat(security): enforce 3-tier case workspace security levels"`
+- [x] **Step 1: Add `security_level` to `Case` model and database**
+Added `security_level: Mapped[str] = mapped_column(String(20), default="PRIVATE", server_default="PRIVATE")`. PostgreSQL column verified.
+- [x] **Step 2: Expose `security_level` in case schemas and API**
+Accept `security_level` in `CaseCreate`, `CaseUpdate`, and serialize in `CaseResponse`. Enforced RBAC and public read in `get_authorized_case`.
+- [x] **Step 3: Build 3-tier security selector in `CaseManualCreationForm.tsx`**
+Provided 3 interactive tier cards with real Lucide icons (`Lock`, `Users`, `Globe`):
+  - `PRIVATE`: Solo Advocate / Chamber (Strictly confidential; only owner has access)
+  - `RESTRICTED`: Chamber Team / Firm (Collaborators with assigned roles)
+  - `PUBLIC`: Open Legal Docket (Publicly accessible docket matter across the workspace)
+- [x] **Step 4: Verify build & commit**
+Run: `npm --prefix frontend run build` (Clean build: 2,182.14 kB, 0 errors).
+Permission suite: 5/5 tests passed.
+`git commit -m "feat(security): enforce 3-tier case workspace security levels"` (commit `08eee61`)
