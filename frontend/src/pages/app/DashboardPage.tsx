@@ -15,7 +15,6 @@ import { DashboardCaseCard } from "@/components/dashboard/DashboardCaseCard";
 const DOCUMENT_REFRESH_MS = 15_000;
 
 export default function DashboardPage() {
-  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
 
   const cases = useResource(

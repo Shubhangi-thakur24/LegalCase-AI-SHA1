@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { ArrowLeft, LockKeyhole, Sparkles } from "lucide-react";
 import { ArrowLeft, Globe, Lock, LockKeyhole, Sparkles, Users } from "lucide-react";
 import { cn } from "@/utils/cn";
 import { casesApi } from "@/api/cases";
@@ -223,14 +224,14 @@ export function CaseManualCreationForm({
         caseNumber: values.caseNumber || undefined,
         court: values.court || undefined,
         caseType: values.caseType || undefined,
-          partiesText: values.partiesText || undefined,
-          facts: values.facts || undefined,
-          legalIssues: values.legalIssues || undefined,
-          filingDate: values.filingDate || undefined,
-          incidentDate: values.incidentDate || undefined,
-          privacy: securityLevel === "RESTRICTED" ? "shared" : securityLevel === "PUBLIC" ? "public" : "private",
-          securityLevel,
-          security_level: securityLevel,
+        partiesText: values.partiesText || undefined,
+        facts: values.facts || undefined,
+        legalIssues: values.legalIssues || undefined,
+        filingDate: values.filingDate || undefined,
+        incidentDate: values.incidentDate || undefined,
+        privacy: securityLevel === "RESTRICTED" ? "shared" : securityLevel === "PUBLIC" ? "public" : "private",
+        securityLevel,
+        security_level: securityLevel,
         parties: [
           { role: "Petitioner", name: values.petitioner ?? "" },
           { role: "Respondent", name: values.respondent ?? "" },
@@ -406,98 +407,98 @@ export function CaseManualCreationForm({
             <FormSection
               number="04"
               title="Workspace security & privacy"
-              description="Select the access tier for this legal matter. Access restrictions are strictly enforced across APIs and documents."
-            >
-              <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Case security level">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={securityLevel === "PRIVATE"}
-                  onClick={() => setSecurityLevel("PRIVATE")}
-                  className={cn(
-                    "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
-                    securityLevel === "PRIVATE"
-                      ? "border-walnut bg-parchment/60 ring-1 ring-walnut"
-                      : "border-line bg-paper hover:border-walnut/40"
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-walnut/10 text-walnut">
-                      <Lock className="h-4 w-4" aria-hidden />
-                    </span>
-                    {securityLevel === "PRIVATE" && (
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-walnut">Active</span>
+                description="Select the access tier for this legal matter. Access restrictions are strictly enforced across APIs and documents."
+              >
+                <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Case security level">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={securityLevel === "PRIVATE"}
+                    onClick={() => setSecurityLevel("PRIVATE")}
+                    className={cn(
+                      "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
+                      securityLevel === "PRIVATE"
+                        ? "border-walnut bg-parchment/60 ring-1 ring-walnut"
+                        : "border-line bg-paper hover:border-walnut/40"
                     )}
-                  </div>
-                  <div>
-                    <h3 className="font-serif text-[15px] font-bold text-ink">Private</h3>
-                    <p className="mt-0.5 text-[11px] font-medium text-walnut">Solo Advocate / Chamber</p>
-                  </div>
-                  <p className="text-[12px] leading-relaxed text-muted">
-                    Strictly confidential. Only you have access to this matter and its evidence.
-                  </p>
-                </button>
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-walnut/10 text-walnut">
+                        <Lock className="h-4 w-4" aria-hidden />
+                      </span>
+                      {securityLevel === "PRIVATE" && (
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-walnut">Active</span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-serif text-[15px] font-bold text-ink">Private</h3>
+                      <p className="mt-0.5 text-[11px] font-medium text-walnut">Solo Advocate / Chamber</p>
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-muted">
+                      Strictly confidential. Only you have access to this matter and its evidence.
+                    </p>
+                  </button>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={securityLevel === "RESTRICTED"}
-                  onClick={() => setSecurityLevel("RESTRICTED")}
-                  className={cn(
-                    "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
-                    securityLevel === "RESTRICTED"
-                      ? "border-indigo-ai bg-indigo-soft/60 ring-1 ring-indigo-ai"
-                      : "border-line bg-paper hover:border-indigo-ai/40"
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-indigo-ai/10 text-indigo-ai">
-                      <Users className="h-4 w-4" aria-hidden />
-                    </span>
-                    {securityLevel === "RESTRICTED" && (
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-ai">Active</span>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={securityLevel === "RESTRICTED"}
+                    onClick={() => setSecurityLevel("RESTRICTED")}
+                    className={cn(
+                      "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
+                      securityLevel === "RESTRICTED"
+                        ? "border-indigo-ai bg-indigo-soft/60 ring-1 ring-indigo-ai"
+                        : "border-line bg-paper hover:border-indigo-ai/40"
                     )}
-                  </div>
-                  <div>
-                    <h3 className="font-serif text-[15px] font-bold text-ink">Restricted</h3>
-                    <p className="mt-0.5 text-[11px] font-medium text-indigo-ai">Chamber Team / Firm</p>
-                  </div>
-                  <p className="text-[12px] leading-relaxed text-muted">
-                    Shared with your team. Access requires assigned collaborator roles.
-                  </p>
-                </button>
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-indigo-ai/10 text-indigo-ai">
+                        <Users className="h-4 w-4" aria-hidden />
+                      </span>
+                      {securityLevel === "RESTRICTED" && (
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-ai">Active</span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-serif text-[15px] font-bold text-ink">Restricted</h3>
+                      <p className="mt-0.5 text-[11px] font-medium text-indigo-ai">Chamber Team / Firm</p>
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-muted">
+                      Shared with your team. Access requires assigned collaborator roles.
+                    </p>
+                  </button>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={securityLevel === "PUBLIC"}
-                  onClick={() => setSecurityLevel("PUBLIC")}
-                  className={cn(
-                    "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
-                    securityLevel === "PUBLIC"
-                      ? "border-success bg-success-soft/60 ring-1 ring-success"
-                      : "border-line bg-paper hover:border-success/40"
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-success/10 text-success">
-                      <Globe className="h-4 w-4" aria-hidden />
-                    </span>
-                    {securityLevel === "PUBLIC" && (
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-success">Active</span>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={securityLevel === "PUBLIC"}
+                    onClick={() => setSecurityLevel("PUBLIC")}
+                    className={cn(
+                      "flex flex-col items-start gap-2.5 rounded border p-4 text-left transition-all",
+                      securityLevel === "PUBLIC"
+                        ? "border-success bg-success-soft/60 ring-1 ring-success"
+                        : "border-line bg-paper hover:border-success/40"
                     )}
-                  </div>
-                  <div>
-                    <h3 className="font-serif text-[15px] font-bold text-ink">Public</h3>
-                    <p className="mt-0.5 text-[11px] font-medium text-success">Open Legal Docket</p>
-                  </div>
-                  <p className="text-[12px] leading-relaxed text-muted">
-                    Open docket matter. Readable by all authenticated advocates in workspace.
-                  </p>
-                </button>
-              </div>
-            </FormSection>
-            {!caseCreated && <div className="flex flex-col-reverse gap-3 border-t border-line pt-6 sm:flex-row sm:justify-end"><Button type="button" variant="ghost" onClick={leave} disabled={isSubmitting}>Cancel</Button><Button type="submit" loading={isSubmitting}>{isSubmitting ? "Creating case and processingâ€¦" : "Create case"}</Button></div>}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-success/10 text-success">
+                        <Globe className="h-4 w-4" aria-hidden />
+                      </span>
+                      {securityLevel === "PUBLIC" && (
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-success">Active</span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-serif text-[15px] font-bold text-ink">Public</h3>
+                      <p className="mt-0.5 text-[11px] font-medium text-success">Open Legal Docket</p>
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-muted">
+                      Open docket matter. Readable by all authenticated advocates in workspace.
+                    </p>
+                  </button>
+                </div>
+              </FormSection>
+              {!caseCreated && <div className="flex flex-col-reverse gap-3 border-t border-line pt-6 sm:flex-row sm:justify-end"><Button type="button" variant="ghost" onClick={leave} disabled={isSubmitting}>Cancel</Button><Button type="submit" loading={isSubmitting}>{isSubmitting ? "Creating case and processingâ€¦" : "Create case"}</Button></div>}
           </fieldset>
 
           {caseCreated && createdCase.current && <section className="space-y-3 rounded border border-success/40 bg-paper p-5" aria-live="polite">
