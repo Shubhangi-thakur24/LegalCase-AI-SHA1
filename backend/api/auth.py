@@ -651,10 +651,10 @@ async def verify_email(
 
 def _is_delivery_preview_enabled() -> bool:
     settings = get_settings()
-    return (
-        str(getattr(settings, "environment", "development")).strip().lower() != "production"
-        and bool(getattr(settings, "auth_delivery_preview_enabled", False))
-    )
+    is_non_prod = str(getattr(settings, "environment", "development")).strip().lower() != "production"
+    explicitly_enabled = bool(getattr(settings, "auth_delivery_preview_enabled", False))
+    smtp_missing = not bool(getattr(settings, "smtp_host", None))
+    return is_non_prod and (explicitly_enabled or smtp_missing)
 
 
 @router.post("/resend-verification")
