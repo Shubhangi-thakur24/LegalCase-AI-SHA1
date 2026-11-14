@@ -5,8 +5,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class CaseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=10000)
+    language: str | None = Field(default=None, pattern="^(en|hi|mixed)$")
+    intake_request_id: UUID | None = None
 
     case_type: str | None = Field(default=None, max_length=50)
     court_name: str | None = Field(default=None, max_length=255)
@@ -16,11 +20,15 @@ class CaseCreate(BaseModel):
     legal_issues: str | None = Field(default=None, max_length=10000)
     filing_date: date | None = None
     incident_date: date | None = None
+    security_level: str | None = Field(default="PRIVATE", pattern="^(PRIVATE|RESTRICTED|PUBLIC)$")
 
 
 class CaseUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=10000)
+    language: str | None = Field(default=None, pattern="^(en|hi|mixed)$")
 
     case_type: str | None = Field(default=None, max_length=50)
     court_name: str | None = Field(default=None, max_length=255)
@@ -30,6 +38,7 @@ class CaseUpdate(BaseModel):
     legal_issues: str | None = Field(default=None, max_length=10000)
     filing_date: date | None = None
     incident_date: date | None = None
+    security_level: str | None = Field(default=None, pattern="^(PRIVATE|RESTRICTED|PUBLIC)$")
 
 
 class CaseResponse(BaseModel):
@@ -37,7 +46,9 @@ class CaseResponse(BaseModel):
     owner_id: UUID
     title: str
     description: str | None
+    language: str | None = None
     status: str
+    security_level: str = "PRIVATE"
 
     case_type: str | None
     court_name: str | None
@@ -52,3 +63,15 @@ class CaseResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CaseListResponse(BaseModel):
+    """Paginated list of cases."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    items: list[CaseResponse]
+    total: int
+    page: int
+    page_size: int
+

@@ -1,235 +1,544 @@
-/**
- * Domain types for the LegalCase case service.
- * Responses are converted from snake_case to camelCase by `api/client.ts`.
- */
+export type UserRole = 'member' | 'admin' | 'reviewer';
 
-export type CaseStatusValue = "draft" | "active" | "under_review" | "closed" | "archived";
-export type CaseLanguage = "en" | "hi" | "mixed";
-export type PrivacyLevel = "private" | "shared";
-export type ProcessingStatusValue = "queued" | "processing" | "processed" | "failed" | "needs_review";
-
-export interface Paginated<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-export interface CaseParty {
-  role: string;
-  name: string;
-}
-
-export interface CaseSummary {
+export interface User {
   id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  createdAt: string;
+  updatedAt: string;
+  isEmailVerified: boolean;
+}
+
+export interface AuthResponse {
+  user: User;
+  accessToken: string;
+  expiresIn: number;
+}
+
+/* QA Dashboard */
+export type QAStatus = 'passed' | 'failed' | 'warning' | 'running' | 'not_run' | 'not_configured' | 'needs_review' | 'blocked' | 'unknown';
+
+export type QACategory =
+  | 'frontend'
+  | 'backend'
+  | 'database'
+  | 'infrastructure'
+  | 'ai_services'
+  | 'rag'
+  | 'knowledge_graph'
+  | 'legal_research'
+  | 'voice_integration'
+  | 'security'
+  | 'end_to_end';
+
+export interface QACheckResult {
+  id: string;
+  name: string;
+  category: QACategory;
+  status: QAStatus;
+  mandatory: boolean;
+  durationMs?: number | null;
+  timestamp?: string | null;
+  message?: string | null;
+  details?: string | null;
+  remediation?: string | null;
+  command?: string | null;
+  canRerun: boolean;
+}
+
+export interface QASummary {
+  overallStatus: QAStatus;
+  releaseReady: boolean;
+  totalChecks: number;
+  passed: number;
+  failed: number;
+  warnings: number;
+  notRun: number;
+  notConfigured: number;
+  needsReview: number;
+  blocked: number;
+  unknown: number;
+  mandatoryFailed: number;
+}
+
+export interface QAHistoryEntry {
+  id: string;
+  runAt: string;
+  triggeredBy?: string | null;
+  overallStatus: QAStatus;
+  summary: QASummary;
+}
+
+export interface QARunResponse {
+  runId: string;
+  startedAt: string;
+  status: 'running' | 'completed' | 'failed';
+  summary: QASummary;
+  checks: QACheckResult[];
+  history?: QAHistoryEntry[];
+  releaseGateReason?: string | null;
+}
+
+export interface QARunRequest {
+  categories?: QACategory[];
+  checkIds?: string[];
+}
+/* --------------------------------------------------------- legal research */
+
+export type ResearchResultType = "judgment" | "statute" | "article" | "commentary" | "other";
+
+export interface ResearchResult {
+  id: string;
+  type: ResearchResultType;
   title: string;
-  caseNumber?: string;
-  court?: string;
-  caseType?: string;
-  status: CaseStatusValue;
-  language?: CaseLanguage;
-  privacy?: PrivacyLevel;
-  documentCount?: number;
-  attentionCount?: number;
-  nextHearing?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface CaseDetail extends CaseSummary {
-  description?: string;
-  parties?: CaseParty[];
-  jurisdiction?: string;
-  filingDate?: string;
-  tags?: string[];
-}
-
-export interface CaseDocument {
-  id: string;
-  caseId: string;
-  caseTitle?: string;
-  name: string;
-  type?: string;
-  language?: CaseLanguage;
-  status: ProcessingStatusValue;
-  pages?: number;
-  sizeBytes?: number;
-  uploadedAt?: string;
-  processedAt?: string;
-  failureReason?: string;
-}
-
-export type EntityType = "person" | "organisation" | "date" | "provision" | "court" | "amount" | "location" | "other";
-
-export interface DocumentEntity {
-  id?: string;
-  type: EntityType | string;
-  value: string;
-  page?: number;
-}
-
-export interface EvidenceItem {
-  id: string;
-  documentId?: string;
-  documentName?: string;
-  page?: number;
-  paragraph?: number | string;
-  excerpt: string;
-  label?: string;
-}
-
-export interface DocumentPage {
-  page: number;
-  text: string;
-}
-
-export interface DocumentDetail extends CaseDocument {
-  extractedText?: string;
-  pagesText?: DocumentPage[];
-  entities?: DocumentEntity[];
-  metadata?: Record<string, string | number | boolean | null>;
-  evidence?: EvidenceItem[];
+  court?: string | null;
+  date?: string | null;
+  citation?: string | null;
+  source?: string | null;
+  sourceId?: string | null;
+  sourceDocumentId?: string | null;
+  url?: string | null;
+  excerpt?: string | null;
+  language?: "en" | "hi" | "mixed" | null;
+  relevance?: number | null;
+  provisions?: string[];
+  permitsImport?: boolean;
 }
 
 export type CitationKind = "evidence" | "legal_source" | "retrieved_case";
 
 export interface Citation {
   id: string;
-  kind: CitationKind;
+  kind?: CitationKind | null;
   label: string;
-  documentId?: string;
-  documentName?: string;
-  page?: number;
-  paragraph?: number | string;
-  provision?: string;
-  caseTitle?: string;
-  excerpt?: string;
-  url?: string;
+  documentId?: string | null;
+  documentName?: string | null;
+  chunkId?: string | null;
+  page?: number | null;
+  paragraph?: number | null;
+  excerpt?: string | null;
+  provision?: string | null;
+  caseTitle?: string | null;
+  url?: string | null;
+  retrievalMethod?: string | null;
+  status?: string | null;
+  supportStatus?: string | null;
+  reason?: string | null;
+  linkedEntities?: string[];
+  verificationStatus?: string | null;
 }
+
+export interface EvidenceItem {
+  id: string;
+  label: string;
+  documentId?: string | null;
+  documentName?: string | null;
+  page?: number | null;
+  paragraph?: number | null;
+  excerpt?: string | null;
+}
+
+export interface LegalCaseResearchSource {
+  id: string;
+  label?: string | null;
+  title?: string | null;
+  filename?: string | null;
+  documentId?: string | null;
+  chunkId?: string | null;
+  page?: number | null;
+  citation?: string | null;
+  url?: string | null;
+  retrievalMethod?: string | null;
+  status?: string | null;
+  supportStatus?: string | null;
+  reason?: string | null;
+  excerpt?: string | null;
+  linkedEntities?: string[];
+  kind?: string;
+}
+
+export interface LegalCaseResearchResult {
+  caseId: string;
+  courtroomSessionId?: string | null;
+  requestId?: string | null;
+  query: string;
+  language: string;
+  status: string;
+  outcome: string;
+  answer?: string | null;
+  shortAnswer?: string | null;
+  legalPrinciples?: string | null;
+  supportingSources?: string | null;
+  conflictsAndGaps?: string | null;
+  limitations?: string | null;
+  sources: LegalCaseResearchSource[];
+  evidenceCount: number;
+  retrieval?: Record<string, unknown>;
+  warnings: string[];
+}
+
+
+/* --------------------------------------------------------- case chat */
+
+export type ChatRole = "user" | "assistant";
 
 export interface ChatMessage {
   id: string;
-  role: "user" | "assistant" | "system";
+  role: ChatRole;
   content: string;
-  language?: CaseLanguage;
-  createdAt?: string;
+  language: string;
+  createdAt: string;
+  status?: "pending" | "failed" | null;
   citations?: Citation[];
+  agent?: string | null;
   confidence?: number | null;
-  agent?: string;
-  /** Client-side delivery state for messages the user has just sent. */
-  status?: "pending" | "failed";
 }
 
-export interface ChatThread {
+/* --------------------------------------------------------- legal document search */
+
+export type SearchMode = "ai" | "keyword" | "advanced" | "citation" | "act_section";
+
+export interface SearchResultSource {
+  id: string;
+  document_id?: string | null;
+  document_name?: string | null;
+  filename?: string | null;
+  case_id?: string | null;
+  case_title?: string | null;
+  court?: string | null;
+  judgment_date?: string | null;
+  citation?: string | null;
+  document_type?: string | null;
+  language?: string | null;
+  page_number?: number | null;
+  paragraph_index?: number | null;
+  excerpt: string;
+  score?: number | null;
+  rank?: number | null;
+  retrieval_method?: string | null;
+  match_terms: string[];
+  relevance_explanation?: string | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  mode: string;
+  language: string;
+  case_id?: string | null;
+  total: number;
+  results: SearchResultSource[];
+  unsupported_filters: string[];
+  warnings: string[];
+  retrieval: Record<string, unknown>;
+  capabilities: SearchCapability[];
+}
+
+export interface SearchRequest {
+  mode?: SearchMode;
+  query: string;
+  language?: string;
+  top_k?: number;
+  case_id?: string;
+  document_ids?: string[];
+  filters?: Record<string, unknown>;
+}
+
+/* --------------------------------------------------------- search capability disclosure */
+
+export interface SearchCapability {
+  mode: SearchMode;
+  supported: boolean;
+  implementation: "native" | "text_pattern_fallback";
+  data_source_required?: string | null;
+  licensing_note?: string | null;
+  warning?: string | null;
+}
+
+
+/* --------------------------------------------------------- document entity */
+export interface DocumentEntity {
+  id: string;
+  name: string;
+  type: string;
+  page?: number | null;
+  value: string;
+  status?: string | null;
+  updatedAt?: string | null;
+}
+
+/* --------------------------------------------------------- pagination */
+export type PrivacyLevel = "private" | "shared" | "public";
+export type CaseSecurityLevel = "PRIVATE" | "RESTRICTED" | "PUBLIC";
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+/* --------------------------------------------------------- case types */
+export type CaseLanguage = "en" | "hi" | "mixed";
+export type CaseStatusValue = "open" | "closed" | "archived" | "draft" | "active" | "under_review";
+
+export interface CaseParty {
+  name: string;
+  role: string;
+}
+
+export interface CaseSummary {
+  id: string;
+  title: string;
+  status: CaseStatusValue;
+  language?: CaseLanguage | null;
+  privacy?: PrivacyLevel | null;
+  securityLevel?: CaseSecurityLevel | null;
+  security_level?: CaseSecurityLevel | null;
+  updatedAt?: string | null;
+  caseNumber?: string | null;
+  court?: string | null;
+  caseType?: string | null;
+  courtName?: string | null;
+  documentCount?: number;
+}
+
+export interface CaseDetail extends CaseSummary {
+  description?: string | null;
+  caseNumber?: string | null;
+  court?: string | null;
+  caseType?: string | null;
+  parties?: CaseParty[];
+  partiesText?: string | null;
+  facts?: string | null;
+  legalIssues?: string | null;
+  filingDate?: string | null;
+  incidentDate?: string | null;
+  tags?: string[];
+  createdAt?: string | null;
+  ownerId?: string | null;
+  nextHearing?: string | null;
+  jurisdiction?: string | null;
+}
+
+/* --------------------------------------------------------- document types */
+export type ProcessingStatusValue = "queued" | "processing" | "processed" | "failed" | "needs_review";
+
+export interface CaseDocument {
+  id: string;
   caseId: string;
-  messages: ChatMessage[];
+  name: string;
+  status: ProcessingStatusValue;
+  language?: CaseLanguage | null;
+  pages?: number | null;
+  sizeBytes?: number | null;
+  type?: string | null;
+  caseTitle?: string | null;
+  uploadedAt?: string | null;
+  processedAt?: string | null;
 }
 
-export interface RelevantSection {
-  provision: string;
-  act?: string;
-  note?: string;
-  citationId?: string;
+export interface DocumentDetail extends CaseDocument {
+  extractedText?: string | null;
+  pagesText?: Array<{ page: number; text: string }> | null;
+  entities?: Array<{ type: string; value: string }> | null;
+  evidence?: Array<{ id: string; excerpt: string; documentId?: string | null }> | null;
+  metadata?: Record<string, unknown> | null;
 }
 
+export interface ImportantFactsResponse {
+  facts: string[];
+  pageReferences: Array<{ page: number; excerpt: string }>;
+}
+
+/* --------------------------------------------------------- history types */
+export interface HistoryEntry {
+  id: string;
+  caseId: string;
+  action: string;
+  type: string;
+  title: string;
+  href?: string | null;
+  detail?: string | null;
+  caseTitle?: string | null;
+  createdAt: string;
+  userId?: string | null;
+}
+
+/* --------------------------------------------------------- similar cases */
 export interface SimilarCase {
   id: string;
   title: string;
-  court?: string;
-  date?: string;
-  citation?: string;
-  provisions?: string[];
-  relevance?: number | null;
-  source?: string;
-  url?: string;
-  reason?: string;
-  excerpt?: string;
+  similarity: number;
+  status: CaseStatusValue;
+  language?: CaseLanguage | null;
+  url?: string | null;
+  court?: string | null;
+  date?: string | null;
+  citation?: string | null;
+  provisions?: (string | { provision?: string; section?: string; act?: string })[] | null;
+  reason?: string | null;
+  excerpt?: string | null;
+  relevance?: number | string | null;
+  source?: string | null;
 }
 
-export interface AnalysisReport {
-  caseId: string;
-  status: "pending" | "ready" | "failed";
-  generatedAt?: string;
-  summary?: string;
-  facts?: string[];
-  legalIssues?: string[];
-  relevantSections?: RelevantSection[];
-  evidence?: EvidenceItem[];
-  similarCases?: SimilarCase[];
-  reasoning?: string;
-  limitations?: string[];
-  sources?: Citation[];
-  confidence?: number | null;
-  agents?: string[];
-  failureReason?: string;
-}
+/* --------------------------------------------------------- courtroom types */
+export type CourtroomSpeaker = "user" | "opposing_counsel" | "judge" | "witness" | "evaluator" | string;
 
-export type ResearchResultType = "judgment" | "statute" | "article" | "commentary" | "other";
-
-export interface ResearchResult {
-  id: string;
-  type: ResearchResultType | string;
-  title: string;
-  court?: string;
-  date?: string;
-  citation?: string;
-  source?: string;
-  url?: string;
-  excerpt?: string;
-  provisions?: string[];
-  relevance?: number | null;
-  language?: CaseLanguage;
-}
-
-export type CourtroomSpeaker = "user" | "opposing_counsel" | "judge" | "evaluator";
-
-export interface CourtroomRound {
+export type CourtroomRound = {
   id?: string;
   round?: number;
-  stage?: string;
+  stage?: string | null;
   speaker: CourtroomSpeaker;
   content: string;
-  citations?: Citation[];
-  createdAt?: string;
-}
-
-export interface EvaluationCriterion {
-  key: string;
-  label: string;
-  score: number | null;
-  max?: number;
-  feedback?: string;
-}
+  createdAt?: string | null;
+  citations?: Citation[] | any[];
+  agentResult?: any;
+};
 
 export interface CourtroomEvaluation {
+  status?: string | null;
+  errors: string[];
+  warnings: string[];
   overall?: number | null;
-  overallMax?: number;
-  criteria?: EvaluationCriterion[];
+  overallMax?: number | null;
+  summary?: string | null;
+  unresolvedContradictions?: string[] | null;
+  missingInformation?: string[] | null;
+  improvements?: string[] | null;
+  limitations?: string[] | null;
+  simulationDisclaimer?: string | null;
+  language?: string | null;
+  criteria: Array<{
+    key: string;
+    label: string;
+    score: number | null;
+    max?: number | null;
+    feedback?: string | null;
+    assessable?: boolean | null;
+    deficiencies: string[];
+  }>;
   strengths?: string[];
-  improvements?: string[];
-  summary?: string;
+  weaknesses?: string[];
+  unaddressedIssues?: string[];
+  unsupportedClaims?: string[];
+  unverifiedAuthorities?: string[];
 }
 
 export interface CourtroomSession {
   id: string;
   caseId: string;
   status: "setup" | "in_progress" | "completed" | "abandoned";
-  position?: "petitioner" | "respondent";
+  position?: "petitioner" | "respondent" | null;
+  completedAt?: string | null;
+  awaiting?: string | null;
   rounds: CourtroomRound[];
-  createdAt?: string;
-  completedAt?: string;
   evaluation?: CourtroomEvaluation | null;
-  /** Who the service expects to speak next, when it reports it. */
-  awaiting?: CourtroomSpeaker;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
-export interface HistoryEntry {
-  id: string;
-  type: string;
-  title: string;
-  detail?: string;
-  caseId?: string;
-  caseTitle?: string;
-  href?: string;
-  createdAt: string;
+export type CourtroomQAResult = "passed" | "warning" | "failed" | "not_checked" | "unable_to_determine" | string;
+
+export interface CourtroomQACheck {
+  id?: string;
+  key?: string;
+  name?: string;
+  label?: string;
+  category?: string;
+  result: CourtroomQAResult;
+  status?: string;
+  details?: string | null;
+  message?: string | null;
+  explanation?: string | null;
+  findings?: string[];
+  remediation?: string | null;
+  relatedReference?: string | null;
+  correctiveAction?: string | null;
+  checkedAt?: string | null;
 }
+
+export interface CourtroomQA {
+  sessionId?: string;
+  sessionStatus?: string;
+  evaluationStatus?: string;
+  disclaimer?: string;
+  provenance?: any;
+  checks?: CourtroomQACheck[];
+  evidenceReferences?: any[];
+  auditEvents?: any[];
+  question?: string;
+  answer?: string;
+  confidence?: number | null;
+  sources?: string[];
+}
+
+export interface CourtroomReport {
+  sessionId: string;
+  session?: any;
+  summary?: string;
+  score?: number | null;
+  case?: any;
+  agents?: any[];
+  findings?: any;
+  hearingTurns?: any[];
+  evidenceRegister?: any[];
+  limitations?: string[];
+  applicationName?: string;
+  title?: string;
+  reportStatus?: string;
+  evaluationAt?: string;
+  executiveSummary?: string[];
+  hearingSummary?: string | any;
+  provenance?: any;
+  disclaimer?: string;
+  strengths?: string[];
+  weaknesses?: string[];
+  recommendations?: string[];
+  generatedAt?: string;
+}
+
+/* --------------------------------------------------------- analysis types */
+export interface AnalysisReport {
+  caseId: string;
+  query: string;
+  status: string;
+  outcome: string;
+  summary?: string | null;
+  facts?: Array<{ text: string; page?: number | null }> | null;
+  legalIssues?: Array<string> | null;
+  answer?: string | null;
+  shortAnswer?: string | null;
+  legalPrinciples?: string | null;
+  supportingSources?: string | null;
+  conflictsAndGaps?: string | null;
+  limitations?: string | null;
+  relevantSections?: Array<{ title: string; excerpt: string; page?: number | null; provision?: string | null; act?: string | null; note?: string | null }> | null;
+  evidence?: Array<{ id: string; label: string; excerpt: string; page?: number | null }> | null;
+  similarCases?: Array<{ id: string; title: string; court?: string | null; date?: string | null; citation?: string | null; url?: string | null; reason?: string | null }> | null;
+  reasoning?: string | null;
+  generatedAt?: string | null;
+  failureReason?: string | null;
+  agents?: Array<{ name: string; confidence?: number | null; role?: string | null }> | null;
+  confidence?: number | null;
+  sources: Array<{
+    id: string;
+    label?: string | null;
+    title?: string | null;
+    documentId?: string | null;
+    chunkId?: string | null;
+    page?: number | null;
+    citation?: string | null;
+    url?: string | null;
+    retrievalMethod?: string | null;
+    status?: string | null;
+    supportStatus?: string | null;
+    reason?: string | null;
+    excerpt?: string | null;
+  }>;
+  evidenceCount: number;
+  warnings: string[];
+}
+

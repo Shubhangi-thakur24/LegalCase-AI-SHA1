@@ -43,7 +43,7 @@ ENV/
 .ipynb_checkpoints/
 
 # Machine learning models and datasets
-models/
+/models/
 checkpoints/
 *.pt
 *.pth

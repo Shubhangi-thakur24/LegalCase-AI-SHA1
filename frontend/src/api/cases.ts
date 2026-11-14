@@ -1,6 +1,6 @@
 import { request, toPage, withQuery } from "./client";
 import { ApiError } from "@/services/apiClient";
-import type { CaseDetail, CaseLanguage, CaseParty, CaseStatusValue, CaseSummary, Paginated, PrivacyLevel } from "./types";
+import type { CaseDetail, CaseLanguage, CaseParty, CaseSecurityLevel, CaseStatusValue, CaseSummary, Paginated, PrivacyLevel } from "./types";
 
 export interface CaseListParams {
   q?: string;
@@ -11,14 +11,37 @@ export interface CaseListParams {
 }
 
 export interface CreateCasePayload {
+  intakeRequestId?: string;
   title: string;
   caseNumber?: string;
   court?: string;
   caseType?: string;
   description?: string;
+  partiesText?: string;
+  facts?: string;
+  legalIssues?: string;
+  filingDate?: string;
+  incidentDate?: string;
   language?: CaseLanguage;
-  privacy: PrivacyLevel;
+  privacy?: PrivacyLevel;
+  securityLevel?: CaseSecurityLevel;
+  security_level?: CaseSecurityLevel;
   parties: CaseParty[];
+}
+
+export interface AICaseDraft {
+  title?: string | null;
+  description?: string | null;
+  caseType?: string | null;
+  courtName?: string | null;
+  caseNumber?: string | null;
+  parties?: string | null;
+  facts?: string | null;
+  legalIssues?: string | null;
+  filingDate?: string | null;
+  incidentDate?: string | null;
+  missingFields: string[];
+  warnings: string[];
 }
 
 function requireCaseIdentity(value: CaseDetail): CaseDetail {
@@ -37,12 +60,15 @@ function requireCaseIdentity(value: CaseDetail): CaseDetail {
     });
   }
   const language = value.language && ["en", "hi", "mixed"].includes(value.language) ? value.language : undefined;
-  const privacy = value.privacy && ["private", "shared"].includes(value.privacy) ? value.privacy : undefined;
+  const rawSec = ((value as Record<string, unknown>).security_level || value.securityLevel || (value.privacy === "shared" ? "RESTRICTED" : value.privacy === "public" ? "PUBLIC" : "PRIVATE")) as string;
+  const securityLevel: CaseSecurityLevel = rawSec === "PUBLIC" || rawSec === "RESTRICTED" ? rawSec : "PRIVATE";
+  const privacy: PrivacyLevel = value.privacy || (securityLevel === "RESTRICTED" ? "shared" : securityLevel === "PUBLIC" ? "public" : "private");
+  const partiesText = typeof value.parties === "string" ? value.parties : value.partiesText;
   const parties = Array.isArray(value.parties)
     ? value.parties.filter((party) => party && typeof party.role === "string" && typeof party.name === "string")
     : undefined;
   const tags = Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === "string") : undefined;
-  return { ...value, language, privacy, parties, tags };
+  return { ...value, language, privacy, securityLevel, security_level: securityLevel, parties, partiesText, tags };
 }
 
 /**
@@ -56,6 +82,18 @@ export const casesApi = {
     return toPage<CaseSummary>(data, { page, pageSize });
   },
 
+  async listAll({ signal, pageSize = 100 }: { signal?: AbortSignal; pageSize?: number } = {}): Promise<CaseSummary[]> {
+    const cases: CaseSummary[] = [];
+    let pageNumber = 1;
+    while (true) {
+      const page = await casesApi.list({ signal, page: pageNumber, pageSize });
+      cases.push(...page.items);
+      const effectivePageSize = page.pageSize || pageSize;
+      if (page.items.length === 0 || pageNumber * effectivePageSize >= page.total) return cases;
+      pageNumber += 1;
+    }
+  },
+
   get(caseId: string, signal?: AbortSignal): Promise<CaseDetail> {
     return request<CaseDetail>(`/cases/${encodeURIComponent(caseId)}`, { signal }).then(requireCaseIdentity);
   },
@@ -64,15 +102,30 @@ export const casesApi = {
     return request<CaseDetail>("/cases", {
       method: "POST",
       body: {
+        intake_request_id: payload.intakeRequestId || undefined,
         title: payload.title,
         case_number: payload.caseNumber || undefined,
-        court: payload.court || undefined,
+        court_name: payload.court || undefined,
         case_type: payload.caseType || undefined,
         description: payload.description || undefined,
         language: payload.language || undefined,
-        privacy: payload.privacy,
-        parties: payload.parties.filter((party) => party.name.trim()).map((party) => ({ role: party.role, name: party.name.trim() })),
+        security_level: payload.securityLevel || payload.security_level || (payload.privacy === "shared" ? "RESTRICTED" : payload.privacy === "public" ? "PUBLIC" : "PRIVATE"),
+        parties: payload.partiesText?.trim()
+          || payload.parties.filter((party) => party.name.trim()).map((party) => `${party.role}: ${party.name.trim()}`).join("\n")
+          || undefined,
+        facts: payload.facts || undefined,
+        legal_issues: payload.legalIssues || undefined,
+        filing_date: payload.filingDate || undefined,
+        incident_date: payload.incidentDate || undefined,
       },
     }).then(requireCaseIdentity);
+  },
+
+  generateDraft(sourceText: string, language = "auto"): Promise<AICaseDraft> {
+    return request<AICaseDraft>("/cases/ai-draft", {
+      method: "POST",
+      body: { source_text: sourceText, language },
+      timeoutMs: 60_000,
+    });
   },
 };

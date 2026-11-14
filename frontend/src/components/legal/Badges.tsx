@@ -80,14 +80,14 @@ export function EvidenceBadge({ page, paragraph, label = "Evidence", className }
   );
 }
 
-const CITATION_TONE: Record<Citation["kind"], { tone: Tone; label: string }> = {
+const CITATION_TONE: Record<string, { tone: Tone; label: string }> = {
   evidence: { tone: "brass", label: "Evidence" },
   legal_source: { tone: "navy", label: "Legal source" },
   retrieved_case: { tone: "walnut", label: "Retrieved case" },
 };
 
-export function citationMeta(kind: Citation["kind"]) {
-  return CITATION_TONE[kind] ?? CITATION_TONE.evidence;
+export function citationMeta(kind?: string | null) {
+  return (kind && CITATION_TONE[kind]) ? CITATION_TONE[kind] : CITATION_TONE.evidence;
 }
 
 export function CitationBadge({ citation, caseId, index, className }: { citation: Citation; caseId?: string; index?: number; className?: string }) {
@@ -164,10 +164,11 @@ export function AgentBadge({ name, className }: { name: string; className?: stri
   );
 }
 
-export function PrivacyBadge({ level, className }: { level: "private" | "shared" | "public"; className?: string }) {
-  if (level === "public") return <Pill tone="navy" className={className}>Public source</Pill>;
-  if (level === "shared") return <Pill tone="navy" className={className}>Shared · workspace</Pill>;
-  return <Pill tone="walnut" className={className}>Private · case material</Pill>;
+export function PrivacyBadge({ level, className }: { level: "private" | "shared" | "public" | "PRIVATE" | "RESTRICTED" | "PUBLIC" | string; className?: string }) {
+  const norm = level.toLowerCase();
+  if (norm === "public") return <Pill tone="success" className={className}>Public · Open Docket</Pill>;
+  if (norm === "restricted" || norm === "shared") return <Pill tone="indigo" className={className}>Restricted · Chamber Team</Pill>;
+  return <Pill tone="walnut" className={className}>Private · Solo Chamber</Pill>;
 }
 
 export function LanguageBadge({ language, className }: { language: CaseLanguage | string; className?: string }) {
@@ -182,6 +183,7 @@ export function LanguageBadge({ language, className }: { language: CaseLanguage 
 /* -------------------------------------------------------------- status */
 
 const CASE_STATUS: Record<CaseStatusValue, { tone: Tone; label: string }> = {
+  open: { tone: "brass", label: "Open" },
   draft: { tone: "neutral", label: "Draft" },
   active: { tone: "brass", label: "Active" },
   under_review: { tone: "warning", label: "Under review" },

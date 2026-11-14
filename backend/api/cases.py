@@ -2,24 +2,29 @@
 """Case management, AI case drafting, and evidence-grounded case chat."""
 
 import logging
+import re
+from datetime import date
+from pathlib import Path
+from typing import Optional
 from uuid import UUID
 
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Query,
     Request,
     Response,
     status,
 )
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
-from backend.database.models import Case, CaseAccess, Document, User
+from backend.database.models import Case, CaseAccess, Document, DocumentChunk, User
 from backend.database.session import get_db
 from backend.schemas.ai_case import (
     AICaseDraftRequest,
@@ -30,6 +35,12 @@ from backend.schemas.case_chat import (
     CaseChatCitation,
     CaseChatRequest,
     CaseChatResponse,
+)
+from backend.schemas.search import (
+    SearchMode,
+    SearchRequest,
+    SearchResponse,
+    SearchResultSource,
 )
 from backend.services.ai_case_draft import (
     AICaseDraftError,
@@ -114,10 +125,32 @@ async def create_case(
             detail="Case title cannot be empty.",
         )
 
+    if payload.intake_request_id:
+        existing = await db.scalar(
+            select(Case).where(Case.intake_request_id == payload.intake_request_id)
+        )
+        if existing is not None:
+            if existing.owner_id != user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An intake request with this ID already exists under another account.",
+                )
+            return serialize_case(existing)
+
+    language = payload.language
+    if not language:
+        combined_text = f"{title} {payload.description or ''}"
+        if re.search(r"[\u0900-\u097F]", combined_text):
+            language = "hi"
+        else:
+            language = "en"
+
     case = Case(
         owner_id=user.id,
         title=title,
-        description=normalize_optional_text(payload.description),
+        description=payload.description if payload.description is not None else None,
+        language=language,
+        intake_request_id=payload.intake_request_id,
         case_type=normalize_optional_text(payload.case_type),
         court_name=normalize_optional_text(payload.court_name),
         case_number=normalize_optional_text(payload.case_number),
@@ -126,6 +159,7 @@ async def create_case(
         legal_issues=normalize_optional_text(payload.legal_issues),
         filing_date=payload.filing_date,
         incident_date=payload.incident_date,
+        security_level=payload.security_level or "PRIVATE",
     )
 
     try:
@@ -185,10 +219,12 @@ async def create_case_ai_draft(
 @limiter.limit("30/minute")
 async def list_cases(
     request: Request,
+    limit: int = Query(default=50, ge=1, le=100, description="Maximum number of cases to return"),
+    offset: int = Query(default=0, ge=0, description="Offset for pagination"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CaseResponse]:
-    """List cases owned by or shared with the authenticated user."""
+    """List cases owned by or shared with the authenticated user with pagination."""
 
     shared_case_ids = select(CaseAccess.case_id).where(
         CaseAccess.user_id == user.id,
@@ -204,6 +240,8 @@ async def list_cases(
             )
         )
         .order_by(Case.updated_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
 
     return [serialize_case(case) for case in result.all()]
@@ -267,18 +305,23 @@ async def chat_with_case(
     )
 
     # 2. Retrieve documents belonging exclusively to this case.
-    document_result = await db.scalars(
-        select(Document).where(Document.case_id == case_id)
-    )
-
-    documents = list(document_result.all())
+    document_result = (
+        await db.execute(
+            select(
+                Document.id,
+                Document.status,
+                Document.filename,
+                Document.normalized_text,
+            ).where(Document.case_id == case_id)
+        )
+    ).all()
 
     processed_documents = {
-        str(document.id): document
-        for document in documents
-        if document.status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(document.normalized_text, str)
-        and document.normalized_text.strip()
+        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": normalized_text}
+        for doc_id, doc_status, filename, normalized_text in document_result
+        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
+        and isinstance(normalized_text, str)
+        and normalized_text.strip()
     }
 
     # 3. Do not generate legal answers without processed evidence.
@@ -372,7 +415,7 @@ async def chat_with_case(
         if not quote:
             continue
 
-        source_text = document.normalized_text or ""
+        source_text = document["normalized_text"] or ""
         start_char = source_text.find(quote)
 
         if start_char >= 0:
@@ -381,7 +424,7 @@ async def chat_with_case(
                 "\n", 0, start_char
             ) + 1
             line_end = source_text.count(
-                "\n", 0, end_char
+                "\n", 0, max(start_char, end_char - 1)
             ) + 1
         else:
             start_char = None
@@ -403,7 +446,7 @@ async def chat_with_case(
             CaseChatCitation(
                 source_ref=item.get("source_ref") or f"S{len(citations) + 1}",
                 document_id=document_id,
-                filename=document.filename,
+                filename=document["filename"],
                 page_number=page_number,
                 paragraph_index=paragraph_index,
                 quote=quote[:4000],
@@ -546,6 +589,12 @@ async def delete_case(
             detail="Case not found.",
         )
 
+    # Collect associated document storage paths for disk cleanup
+    doc_paths_result = await db.execute(
+        select(Document.storage_path).where(Document.case_id == case_id)
+    )
+    doc_storage_paths = [path for path in doc_paths_result.scalars().all() if path]
+
     try:
         await db.delete(case)
         await db.commit()
@@ -559,4 +608,640 @@ async def delete_case(
             detail="Unable to delete the case. Please try again.",
         ) from exc
 
+    # Best-effort disk cleanup for deleted case documents
+    for storage_path in doc_storage_paths:
+        try:
+            Path(storage_path).unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    # Best-effort vector store cleanup if available
+    try:
+        qdrant_store = getattr(request.app.state, "qdrant_store", None)
+        if qdrant_store and hasattr(qdrant_store, "delete_by_case_id"):
+            await qdrant_store.delete_by_case_id(str(case_id))
+    except Exception:
+        pass
+
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# ---------------------------------------------------------------------
+# UNIFIED LEGAL DOCUMENT SEARCH
+# ---------------------------------------------------------------------
+
+def _escape_like_wildcards(val: str) -> str:
+    """Escape LIKE wildcards (\\, %, _) for SQL queries."""
+    return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+_SUPPORTED_ADVANCED_FILTER_KEYS = {
+    "court_name",
+    "case_type",
+    "case_number",
+    "document_type",
+    "language",
+    "status",
+    "filing_date_from",
+    "filing_date_to",
+}
+
+_CITATION_HINT = (
+    "No dedicated citation index is configured. This mode runs a case-insensitive "
+    "text-pattern match over indexed document text and may return partial matches."
+)
+_ACT_SECTION_HINT = (
+    "No statutory corpus index is configured. This mode runs a case-insensitive "
+    "text-pattern match for provision references (for example Section or Article "
+    "numbers) over indexed document text."
+)
+
+
+def _excerpt(text: Optional[str], query: str, window: int = 220) -> str:
+    if not text:
+        return ""
+    text = text.strip()
+    q = query.strip()
+    lower = text.lower()
+    probe = q.lower()
+    start = lower.find(probe)
+    if start == -1:
+        start = 0
+    else:
+        start = max(0, start - window // 2)
+    end = min(len(text), start + window)
+    piece = text[start:end]
+    if start > 0:
+        piece = "..." + piece
+    if end < len(text):
+        piece = piece + "..."
+    return piece
+
+
+def _match_terms(text: str, query: str) -> list:
+    found = []
+    lower = text.lower()
+    for token in [t for t in query.split() if len(t) > 2]:
+        if token.lower() in lower and token not in found:
+            found.append(token)
+    return found[:6]
+
+
+async def _search_keyword(db, case_id, query, language, document_ids, top_k):
+    escaped_query = _escape_like_wildcards(query)
+    stmt = (
+        select(DocumentChunk, Document, Case)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .join(Case, Case.id == Document.case_id)
+        .where(
+            Document.case_id == case_id,
+            Document.status.in_(["PROCESSED", "REVIEW_REQUIRED"]),
+            DocumentChunk.text.ilike(f"%{escaped_query}%", escape="\\"),
+        )
+        .order_by(DocumentChunk.chunk_index.asc())
+        .limit(top_k)
+    )
+    if language:
+        stmt = stmt.where(Document.language == language)
+    if document_ids:
+        uuids = [UUID(str(d)) for d in document_ids]
+        stmt = stmt.where(Document.id.in_(uuids))
+
+    rows = (await db.execute(stmt)).all()
+    results = []
+    for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
+        results.append(
+            SearchResultSource(
+                id=str(chunk.id),
+                document_id=str(document.id),
+                document_name=document.filename,
+                filename=document.filename,
+                case_id=str(case_obj.id),
+                case_title=case_obj.title,
+                court=case_obj.court_name,
+                judgment_date=(
+                    case_obj.filing_date.isoformat() if case_obj.filing_date else None
+                ),
+                citation=None,
+                document_type=document.document_type,
+                language=document.language,
+                page_number=chunk.page_number,
+                paragraph_index=chunk.chunk_index,
+                excerpt=_excerpt(chunk.text, query),
+                score=None,
+                rank=rank,
+                retrieval_method="keyword",
+                match_terms=_match_terms(chunk.text, query),
+                relevance_explanation=(
+                    f"Keyword match for '{query}' in {document.filename}"
+                ),
+            )
+        )
+    return results
+
+
+async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
+    unsupported = [k for k in filters if k not in _SUPPORTED_ADVANCED_FILTER_KEYS]
+    applied = {k: v for k, v in filters.items() if k in _SUPPORTED_ADVANCED_FILTER_KEYS}
+
+    conditions = [
+        Document.case_id == case_id,
+        Document.status.in_(["PROCESSED", "REVIEW_REQUIRED"]),
+    ]
+    if language:
+        conditions.append(Document.language == language)
+    if document_ids:
+        uuids = [UUID(str(d)) for d in document_ids]
+        conditions.append(Document.id.in_(uuids))
+
+    court = applied.get("court_name")
+    if court:
+        conditions.append(Case.court_name.ilike(f"%{_escape_like_wildcards(court)}%", escape="\\"))
+    case_type = applied.get("case_type")
+    if case_type:
+        conditions.append(Case.case_type.ilike(f"%{_escape_like_wildcards(case_type)}%", escape="\\"))
+    case_number = applied.get("case_number")
+    if case_number:
+        conditions.append(Case.case_number.ilike(f"%{_escape_like_wildcards(case_number)}%", escape="\\"))
+    doc_type = applied.get("document_type")
+    if doc_type:
+        conditions.append(Document.document_type.ilike(f"%{_escape_like_wildcards(doc_type)}%", escape="\\"))
+    doc_lang = applied.get("language")
+    if doc_lang:
+        conditions.append(Document.language == doc_lang)
+    status_val = applied.get("status")
+    if status_val:
+        conditions.append(Document.status == status_val)
+    filing_from = applied.get("filing_date_from")
+    if filing_from:
+        if isinstance(filing_from, str):
+            try:
+                filing_from = date.fromisoformat(filing_from)
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Invalid filing_date_from: '{filing_from}'. Expected ISO date YYYY-MM-DD.",
+                )
+        conditions.append(Case.filing_date >= filing_from)
+    filing_to = applied.get("filing_date_to")
+    if filing_to:
+        if isinstance(filing_to, str):
+            try:
+                filing_to = date.fromisoformat(filing_to)
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Invalid filing_date_to: '{filing_to}'. Expected ISO date YYYY-MM-DD.",
+                )
+        conditions.append(Case.filing_date <= filing_to)
+
+    doc_stmt = (
+        select(Document, Case)
+        .join(Case, Case.id == Document.case_id)
+        .where(and_(*conditions))
+        .order_by(Document.created_at.desc())
+        .limit(top_k)
+    )
+    doc_rows = (await db.execute(doc_stmt)).all()
+
+    results = []
+    for rank, (document, case_obj) in enumerate(doc_rows, start=1):
+        excerpt = _excerpt(document.normalized_text, "")
+        results.append(
+            SearchResultSource(
+                id=str(document.id),
+                document_id=str(document.id),
+                document_name=document.filename,
+                filename=document.filename,
+                case_id=str(case_obj.id),
+                case_title=case_obj.title,
+                court=case_obj.court_name,
+                judgment_date=(
+                    case_obj.filing_date.isoformat() if case_obj.filing_date else None
+                ),
+                citation=None,
+                document_type=document.document_type,
+                language=document.language,
+                page_number=1,
+                paragraph_index=0,
+                excerpt=excerpt,
+                score=None,
+                rank=rank,
+                retrieval_method="advanced",
+                match_terms=[],
+                relevance_explanation=(
+                    f"Metadata match for {document.filename} in case '{case_obj.title}'"
+                ),
+            )
+        )
+    return results, unsupported
+
+
+async def _search_pattern(db, case_id, pattern, language, document_ids, top_k, hint):
+    escaped_pattern = _escape_like_wildcards(pattern)
+    like = f"%{escaped_pattern}%"
+    stmt = (
+        select(DocumentChunk, Document, Case)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .join(Case, Case.id == Document.case_id)
+        .where(
+            Document.case_id == case_id,
+            Document.status.in_(["PROCESSED", "REVIEW_REQUIRED"]),
+            DocumentChunk.text.ilike(like, escape="\\"),
+        )
+        .order_by(DocumentChunk.chunk_index.asc())
+        .limit(top_k)
+    )
+    if language:
+        stmt = stmt.where(Document.language == language)
+    if document_ids:
+        uuids = [UUID(str(d)) for d in document_ids]
+        stmt = stmt.where(Document.id.in_(uuids))
+
+    rows = (await db.execute(stmt)).all()
+    results = []
+    for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
+        results.append(
+            SearchResultSource(
+                id=str(chunk.id),
+                document_id=str(document.id),
+                document_name=document.filename,
+                filename=document.filename,
+                case_id=str(case_obj.id),
+                case_title=case_obj.title,
+                court=case_obj.court_name,
+                judgment_date=(
+                    case_obj.filing_date.isoformat() if case_obj.filing_date else None
+                ),
+                citation=None,
+                document_type=document.document_type,
+                language=document.language,
+                page_number=chunk.page_number,
+                paragraph_index=chunk.chunk_index,
+                excerpt=_excerpt(chunk.text, pattern),
+                score=None,
+                rank=rank,
+                retrieval_method="pattern",
+                match_terms=_match_terms(chunk.text, pattern),
+                relevance_explanation=(
+                    f"Pattern match for '{pattern}' in {document.filename}"
+                ),
+            )
+        )
+    return results
+
+    rows = (await db.execute(stmt)).all()
+    results = []
+    for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
+        results.append(
+            SearchResultSource(
+                id=str(chunk.id),
+                document_id=str(document.id),
+                document_name=document.filename,
+                filename=document.filename,
+                case_id=str(case_obj.id),
+                case_title=case_obj.title,
+                court=case_obj.court_name,
+                judgment_date=(
+                    case_obj.filing_date.isoformat() if case_obj.filing_date else None
+                ),
+                citation=None,
+                document_type=document.document_type,
+                language=document.language,
+                page_number=chunk.page_number,
+                paragraph_index=chunk.chunk_index,
+                excerpt=_excerpt(chunk.text, pattern),
+                score=None,
+                rank=rank,
+                retrieval_method="pattern",
+                match_terms=_match_terms(chunk.text, pattern),
+                relevance_explanation=(
+                    f"Pattern match for '{pattern}' in {document.filename}"
+                ),
+            )
+        )
+    return results
+
+
+def _capabilities(mode: str) -> list:
+    """Honest capability disclosure per search mode.
+
+    Modes backed by a real index/query path are ``native``. Modes with no
+    dedicated index fall back to case-insensitive text matching over indexed
+    document text and are clearly marked as such; no citations or statutes
+    are invented, and Neo4j is not claimed to contribute.
+    """
+    citation_warning = (
+        "No dedicated citation index is configured. Results are case-insensitive "
+        "text-pattern matches over indexed document text; citations are shown "
+        "exactly as stored and never invented."
+    )
+    act_section_warning = (
+        "No statutory corpus index is configured. Results are case-insensitive "
+        "text-pattern matches for provision references over indexed document "
+        "text; no Acts or sections are inferred."
+    )
+    all_caps = [
+        {
+            "mode": "ai",
+            "supported": True,
+            "implementation": "native",
+            "data_source_required": "Processed case documents indexed in Qdrant with embeddings (BAAI/bge-m3).",
+            "licensing_note": "Uses only documents already authorized for the case and uploaded by the case owner.",
+            "warning": None,
+        },
+        {
+            "mode": "keyword",
+            "supported": True,
+            "implementation": "native",
+            "data_source_required": "Indexed document chunks in PostgreSQL (document_chunks.text / normalized_text).",
+            "licensing_note": "Case-scoped; only documents the user is authorized to view are searched.",
+            "warning": None,
+        },
+        {
+            "mode": "advanced",
+            "supported": True,
+            "implementation": "native",
+            "data_source_required": "Case and Document metadata columns (court_name, case_type, filing_date, document_type, language, status).",
+            "licensing_note": "Case-scoped metadata filtering only.",
+            "warning": None,
+        },
+        {
+            "mode": "citation",
+            "supported": True,
+            "implementation": "text_pattern_fallback",
+            "data_source_required": "Dedicated citation index (case names, reporters, volume/page, year) - not yet ingested.",
+            "licensing_note": "Would require authorized case-law corpus (e.g. court-published judgment repositories); confirm licensing before ingesting.",
+            "warning": citation_warning,
+        },
+        {
+            "mode": "act_section",
+            "supported": True,
+            "implementation": "text_pattern_fallback",
+            "data_source_required": "Statutory corpus index (Acts and sections, e.g. India Code / official gazettes).",
+            "licensing_note": "Official sources only (India Code, court-published repositories); confirm source terms, licensing, and permitted reuse before ingesting. Do not scrape Manupatra or protected content.",
+            "warning": act_section_warning,
+        },
+    ]
+    for cap in all_caps:
+        if cap["mode"] == mode:
+            return [cap]
+    return []
+
+@router.post(
+    "/{case_id}/search",
+    response_model=SearchResponse,
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("30/minute")
+
+
+async def search_case_documents(
+    request: Request,
+    case_id: UUID,
+    payload: SearchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SearchResponse:
+    """Unified legal document search within an authorized case.
+
+    Supported modes:
+    - ai: hybrid semantic + lexical retrieval with an LLM-grounded answer.
+    - keyword: case-insensitive lexical match over indexed document text.
+    - advanced: PostgreSQL metadata filtering over case and document fields.
+    - citation: case-insensitive text-pattern match for citation-like strings.
+    - act_section: case-insensitive text-pattern match for provision references.
+    """
+
+    case = await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+
+    allowed_document_ids = list(payload.document_ids)
+    warnings = []
+
+    if payload.mode == SearchMode.AI:
+        document_rows = await db.scalars(
+            select(Document).where(Document.case_id == case.id)
+        )
+        documents = list(document_rows.all())
+        processed_document_ids = {
+            str(document.id)
+            for document in documents
+            if document.status in {"PROCESSED", "REVIEW_REQUIRED"}
+            and isinstance(document.normalized_text, str)
+            and document.normalized_text.strip()
+        }
+        if payload.document_ids:
+            processed_document_ids &= {str(doc_id) for doc_id in payload.document_ids}
+
+        if not processed_document_ids:
+            return SearchResponse(
+                query=payload.query,
+                mode=payload.mode.value,
+                language=payload.language,
+                case_id=str(case.id),
+                total=0,
+                results=[],
+                warnings=[
+                    "No processed documents with extracted text are available in this case."
+                ],
+                retrieval={
+                    "answer": (
+                        "No processed documents with extracted text are available "
+                        "in this case. Process a document before asking questions."
+                    ),
+                    "evidence_found": False,
+                    "mode": "ai",
+                },
+                capabilities=_capabilities(payload.mode),
+            )
+
+        try:
+            service = get_case_chat_service(request)
+            answer_text, evidence = await service.answer(
+                query=payload.query,
+                case_id=str(case.id),
+                allowed_document_ids=processed_document_ids,
+                language=payload.language,
+                top_k=payload.top_k,
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("AI search failed for case %s.", case.id)
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI retrieval could not complete.",
+            ) from exc
+
+        filename_by_document_id: dict[str, str] = {}
+        if evidence:
+            evidence_document_ids = [
+                UUID(item.get("document_id"))
+                for item in evidence
+                if item.get("document_id")
+            ]
+            if evidence_document_ids:
+                doc_rows = (
+                    await db.execute(
+                        select(Document.id, Document.filename).where(
+                            Document.id.in_(evidence_document_ids),
+                            Document.case_id == case.id,
+                        )
+                    )
+                ).all()
+                filename_by_document_id = {
+                    str(document_id): filename
+                    for document_id, filename in doc_rows
+                }
+
+        results = []
+        for rank, item in enumerate(evidence, start=1):
+            document_id = item.get("document_id")
+            if document_id not in processed_document_ids:
+                continue
+            results.append(
+                SearchResultSource(
+                    id=item.get("chunk_id") or str(len(results) + 1),
+                    document_id=document_id,
+                    document_name=filename_by_document_id.get(document_id),
+                    filename=filename_by_document_id.get(document_id),
+                    case_id=str(case.id),
+                    case_title=case.title,
+                    court=case.court_name,
+                    judgment_date=None,
+                    citation=None,
+                    document_type=None,
+                    language=payload.language,
+                    page_number=item.get("page_number"),
+                    paragraph_index=item.get("paragraph_index"),
+                    excerpt=item.get("text", ""),
+                    score=item.get("score"),
+                    rank=len(results) + 1,
+                    retrieval_method="ai",
+                    match_terms=_match_terms(item.get("text", ""), payload.query),
+                    relevance_explanation=(
+                        "AI-grounded citation from retrieved evidence."
+                    ),
+                )
+            )
+        return SearchResponse(
+            query=payload.query,
+            mode=payload.mode.value,
+            language=payload.language,
+            case_id=str(case.id),
+            total=len(results),
+            results=results,
+            warnings=warnings,
+            retrieval={
+                "answer": answer_text,
+                "evidence_found": len(evidence) > 0,
+                "mode": "ai",
+            },
+            capabilities=_capabilities(payload.mode),
+        )
+
+    if payload.mode == SearchMode.KEYWORD:
+        results = await _search_keyword(
+            db,
+            case.id,
+            payload.query,
+            payload.language,
+            allowed_document_ids,
+            payload.top_k,
+        )
+        return SearchResponse(
+            query=payload.query,
+            mode=payload.mode.value,
+            language=payload.language,
+            case_id=str(case.id),
+            total=len(results),
+            results=results,
+            warnings=warnings,
+            retrieval={"mode": "keyword"},
+            capabilities=_capabilities(payload.mode),
+        )
+
+    if payload.mode == SearchMode.ADVANCED:
+        results, unsupported = await _search_advanced(
+            db,
+            case.id,
+            payload.filters,
+            payload.language,
+            allowed_document_ids,
+            payload.top_k,
+        )
+        warnings.extend(
+            [f"Advanced filter not supported: {k}" for k in unsupported]
+        )
+        return SearchResponse(
+            query=payload.query,
+            mode=payload.mode.value,
+            language=payload.language,
+            case_id=str(case.id),
+            total=len(results),
+            results=results,
+            unsupported_filters=unsupported,
+            warnings=warnings,
+            retrieval={"mode": "advanced"},
+            capabilities=_capabilities(payload.mode),
+        )
+
+    if payload.mode == SearchMode.CITATION:
+        warnings.append(_CITATION_HINT)
+        results = await _search_pattern(
+            db,
+            case.id,
+            payload.query,
+            payload.language,
+            allowed_document_ids,
+            payload.top_k,
+            _CITATION_HINT,
+        )
+        return SearchResponse(
+            query=payload.query,
+            mode=payload.mode.value,
+            language=payload.language,
+            case_id=str(case.id),
+            total=len(results),
+            results=results,
+            warnings=warnings,
+            retrieval={"mode": "citation", "note": _CITATION_HINT},
+            capabilities=_capabilities(payload.mode),
+        )
+
+    if payload.mode == SearchMode.ACT_SECTION:
+        warnings.append(_ACT_SECTION_HINT)
+        results = await _search_pattern(
+            db,
+            case.id,
+            payload.query,
+            payload.language,
+            allowed_document_ids,
+            payload.top_k,
+            _ACT_SECTION_HINT,
+        )
+        return SearchResponse(
+            query=payload.query,
+            mode=payload.mode.value,
+            language=payload.language,
+            case_id=str(case.id),
+            total=len(results),
+            results=results,
+            warnings=warnings,
+            retrieval={"mode": "act_section", "note": _ACT_SECTION_HINT},
+            capabilities=_capabilities(payload.mode),
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=f"Unsupported search mode: {payload.mode}",
+    )
+
+
+__all__ = [
+    "router",
+]

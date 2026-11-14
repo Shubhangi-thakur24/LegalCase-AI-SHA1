@@ -27,6 +27,11 @@ export function useCase(): CaseDetail {
 const TABS = [
   { label: "Overview", path: "", end: true },
   { label: "Documents", path: "documents" },
+  { label: "Analytics", path: "analytics" },
+  { label: "Export", path: "export" },
+  { label: "Archive & restore", path: "archive" },
+  { label: "Team", path: "team" },
+  { label: "Timeline", path: "timeline" },
   { label: "Analysis", path: "analysis" },
   { label: "Similar Cases", path: "similar-cases" },
   { label: "Chat", path: "chat" },
@@ -80,7 +85,9 @@ export default function CaseWorkspaceLayout() {
                   <h1 className="display mt-2 break-words text-[1.8rem] sm:text-[2.2rem]">{detail.title}</h1>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
                     <CaseStatus status={detail.status} />
-                    {detail.privacy && <PrivacyBadge level={detail.privacy} />}
+                    {(detail.securityLevel || detail.security_level || detail.privacy) && (
+                      <PrivacyBadge level={detail.securityLevel || detail.security_level || detail.privacy || "PRIVATE"} />
+                    )}
                     {detail.caseType && <span>{detail.caseType}</span>}
                     {isValidDate(detail.updatedAt) && <span>Updated {formatRelative(detail.updatedAt)}</span>}
                   </div>

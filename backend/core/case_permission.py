@@ -36,15 +36,22 @@ async def get_authorized_case(
     )
 
     if access is None:
+        if getattr(case, "security_level", "PRIVATE") == "PUBLIC" and (
+            allowed_roles is None or "VIEWER" in {role.strip().upper() for role in allowed_roles}
+        ):
+            return case
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Case not found",
         )
 
-    if allowed_roles is not None and access.access_role not in allowed_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient case permissions",
-        )
+    if allowed_roles is not None:
+        normalized_allowed = {role.strip().upper() for role in allowed_roles}
+        user_case_role = (access.access_role or "").strip().upper()
+        if user_case_role not in normalized_allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient case permissions",
+            )
 
     return case
