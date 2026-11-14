@@ -52,7 +52,7 @@ checkpoints/
 *.onnx
 *.h5
 *.keras
-datasets/
+/datasets/
 data/raw/
 data/processed/
 
