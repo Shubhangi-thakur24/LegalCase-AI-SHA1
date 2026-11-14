@@ -1,17 +1,28 @@
 /** Shared authentication domain types. Shaped to match a FastAPI + JWT backend. */
 
-export type UserRole = "member" | "admin" | "reviewer";
+export type UserRole =
+  | "member"
+  | "admin"
+  | "reviewer"
+  | "advocate"
+  | "researcher"
+  | "counsel"
+  | "individual";
 
 export interface AuthUser {
   id: string;
   email: string;
   fullName: string;
   role: UserRole;
+  rawRole?: string;
   /** Backend-issued permission claims. Empty/absent means no explicit grant. */
   permissions?: string[];
   emailVerified: boolean;
   organisation?: string;
+  platformGoal?: string;
+  phone?: string;
   createdAt?: string;
+  avatarUrl?: string;
 }
 
 export interface AuthTokens {
@@ -24,6 +35,7 @@ export interface AuthTokens {
 
 export type AuthErrorCode =
   | "invalid_credentials"
+  | "account_not_found"
   | "email_not_verified"
   | "account_locked"
   | "email_already_registered"
@@ -40,6 +52,7 @@ export interface AuthErrorPayload {
   message: string;
   fieldErrors?: Record<string, string>;
   status: number;
+  email?: string;
 }
 
 export type AuthStatus =

@@ -1,40 +1,37 @@
 import { ApiError, apiRequest, endpoints } from "../apiClient";
-import { tokenStorage } from "../tokenStorage";
 import type { AuthUser } from "@/types/auth";
-import type { AuthProvider } from "./types";
+import type { AuthProvider, SignUpResult, ResetRequestResult, DeliveryPreview } from "./types";
+import { tokenStorage } from "../tokenStorage";
 
-/**
- * HTTP provider for the LegalCase FastAPI service.
- *
- * Expected endpoints (JSON):
- *   POST /auth/login               { email, password, remember } → { access_token, token_type, user }
- *   POST /auth/register            { full_name, email, organisation?, password } → { email, requires_verification }
- *   GET  /auth/me                  → user
- *   POST /auth/refresh             (httpOnly refresh cookie) → { access_token }
- *   POST /auth/logout
- *   POST /auth/verify-email        { token? , code?, email? } → { verified }
- *   POST /auth/resend-verification { email } → { sent }
- *   POST /auth/forgot-password     { email } → 202
- *   POST /auth/reset-password      { token, new_password } → { reset }
- */
-
-function normaliseUser(
-  raw: Partial<AuthUser> & Record<string, unknown>,
-  authenticatedFallback = false
-): AuthUser {
-  const role = raw.role === "admin" || raw.role === "reviewer" || raw.role === "member" ? raw.role : "member";
-  const permissions = Array.isArray(raw.permissions)
-    ? raw.permissions.filter((permission): permission is string => typeof permission === "string" && Boolean(permission.trim()))
-    : undefined;
+export function toAuthUser(raw: Record<string, unknown>): AuthUser {
+  const roleStr = String(raw.role ?? "").trim().toUpperCase();
+  const role: AuthUser["role"] =
+    roleStr === "ADMIN" || roleStr === "SUPERADMIN"
+      ? "admin"
+      : roleStr === "REVIEWER"
+        ? "reviewer"
+        : roleStr === "ADVOCATE"
+          ? "advocate"
+          : roleStr === "RESEARCHER"
+            ? "researcher"
+            : roleStr === "COUNSEL"
+              ? "counsel"
+              : roleStr === "INDIVIDUAL"
+                ? "individual"
+                : "member";
   return {
     id: String(raw.id ?? ""),
     email: String(raw.email ?? ""),
-    fullName: String(raw.full_name ?? raw.fullName ?? raw.name ?? ""),
+    fullName: String(raw.full_name ?? raw.fullName ?? ""),
     role,
-    permissions,
-    emailVerified: Boolean(raw.email_verified ?? raw.emailVerified ?? authenticatedFallback),
-    organisation: raw.organisation ? String(raw.organisation) : undefined,
-    createdAt: raw.created_at ? String(raw.created_at) : undefined,
+    rawRole: roleStr,
+    phone: (raw.phone as string | undefined) ?? undefined,
+    organisation: (raw.organisation as string | undefined) ?? undefined,
+    platformGoal: (raw.platform_goal as string | undefined) ?? (raw.platformGoal as string | undefined) ?? undefined,
+    permissions: Array.isArray(raw.permissions) ? (raw.permissions as string[]) : [],
+    emailVerified: Boolean(raw.is_verified ?? raw.email_verified ?? raw.emailVerified),
+    createdAt: (raw.created_at ?? raw.createdAt) ? String(raw.created_at ?? raw.createdAt) : undefined,
+    avatarUrl: (raw.avatar_url as string | undefined) ?? (raw.avatarUrl as string | undefined) ?? undefined,
   };
 }
 
@@ -44,82 +41,78 @@ export const httpAuthProvider: AuthProvider = {
   async signIn(payload, signal) {
     const data = await apiRequest<Record<string, unknown>>(endpoints.login, {
       method: "POST",
-      body: {
-        email: payload.email.trim().toLowerCase(),
-        password: payload.password,
-        remember: payload.remember ?? true,
-      },
+      body: { email: payload.email, password: payload.password },
       auth: false,
       signal,
     });
-
-    const accessToken = (data.access_token as string | undefined) ?? (data.accessToken as string | undefined);
+    const accessToken = (data.access_token as string | undefined) ?? "";
     if (accessToken) tokenStorage.set(accessToken);
 
-    const user = normaliseUser((data.user as Record<string, unknown>) ?? {}, true);
-    return { user, accessToken };
+    let rawUser = data.user as Record<string, unknown> | undefined;
+    if (!rawUser || !rawUser.id) {
+      try {
+        rawUser = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
+      } catch {
+        rawUser = data;
+      }
+    }
+    return { user: toAuthUser(rawUser), accessToken };
   },
 
-  async signUp(payload, signal) {
+  async signUp(payload, signal): Promise<SignUpResult> {
     const data = await apiRequest<Record<string, unknown>>(endpoints.register, {
       method: "POST",
       body: {
-        full_name: payload.fullName.trim(),
-        email: payload.email.trim().toLowerCase(),
-        organisation: payload.organisation?.trim() || undefined,
+        email: payload.email,
         password: payload.password,
+        full_name: payload.fullName,
+        organisation: payload.organisation,
+        phone: payload.phone,
+        phone_verification_proof: payload.phoneVerificationProof,
       },
       auth: false,
       signal,
     });
-    const email = String(data.email ?? payload.email.trim().toLowerCase());
-    const accessToken = (data.access_token as string | undefined) ?? (data.accessToken as string | undefined);
-    const rawUser = (data.user as Record<string, unknown> | undefined) ?? undefined;
 
-    if (rawUser?.id) {
-      if (accessToken) tokenStorage.set(accessToken);
-      return {
-        email,
-        requiresVerification: false,
-        user: normaliseUser(rawUser, true),
-        accessToken,
-      };
+    let user = toAuthUser(data);
+    let accessToken = (data.access_token as string | undefined);
+
+    if (!accessToken) {
+      try {
+        const loginRes = await httpAuthProvider.signIn({
+          email: payload.email,
+          password: payload.password,
+        }, signal);
+        user = loginRes.user;
+        accessToken = loginRes.accessToken;
+      } catch {
+        // Fallback: registration succeeded, user can proceed to verify or sign in
+      }
     }
 
-    if (accessToken) {
-      tokenStorage.set(accessToken);
-      const user = await httpAuthProvider.getSession(signal);
-      return { email, requiresVerification: false, user, accessToken };
-    }
-
-    // Backends that create the account without returning a session are followed
-    // by a normal credential exchange. No frontend-only authentication is faked.
-    const session = await httpAuthProvider.signIn({
-      email,
-      password: payload.password,
-      remember: true,
-    }, signal);
-    return { email, requiresVerification: false, ...session };
+    return { user, email: String(data.email ?? payload.email), requiresVerification: false, accessToken };
   },
 
   async getSession(signal) {
     const data = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
-    return normaliseUser(data, true);
+    return toAuthUser(data);
   },
 
   async refreshSession() {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.refresh, { method: "POST", auth: false });
-    const token = (data.access_token as string | undefined) ?? null;
+    const data = await apiRequest<Record<string, unknown>>(endpoints.refresh, {
+      method: "POST",
+      auth: false,
+    });
+    const token = (data.access_token as string | undefined);
     if (token) tokenStorage.set(token);
     const me = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET" });
-    return normaliseUser(me, true);
+    return toAuthUser(me);
   },
 
   async signOut() {
     try {
       await apiRequest<void>(endpoints.logout, { method: "POST", body: {} });
     } catch (error) {
-      // Signing out locally must always succeed, even if the server is unreachable.
       if (!(error instanceof ApiError)) throw error;
     } finally {
       tokenStorage.clear();
@@ -127,60 +120,48 @@ export const httpAuthProvider: AuthProvider = {
   },
 
   async verifyEmail(payload, signal) {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.verifyEmail, {
+    return apiRequest<{ verified: boolean; email?: string }>(endpoints.verifyEmail, {
       method: "POST",
-      body: { token: payload.token, code: payload.code, email: payload.email?.trim().toLowerCase() },
-      auth: false,
+      body: payload,
       signal,
     });
-    return { verified: Boolean(data.verified ?? true), email: payload.email?.trim().toLowerCase() };
   },
 
   async resendVerification(email, signal) {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.resendVerification, {
-      method: "POST",
-      body: { email: email.trim().toLowerCase() },
-      auth: false,
-      signal,
-    });
-    return { sent: Boolean(data.sent ?? true) };
+    return apiRequest<{ sent: boolean; delivery?: DeliveryPreview; alreadyVerified?: boolean }>(
+      endpoints.resendVerification,
+      {
+        method: "POST",
+        body: { email },
+        signal,
+      }
+    );
   },
 
-  /** Always resolves, so a caller cannot discover whether an address is registered. */
-  async requestPasswordReset(email, signal) {
-    await apiRequest<Record<string, unknown>>(endpoints.forgotPassword, {
-      method: "POST",
-      body: { email: email.trim().toLowerCase() },
-      auth: false,
-      signal,
-    });
-    return { accepted: true };
+  async requestPasswordReset(email, signal): Promise<ResetRequestResult> {
+    const data = await apiRequest<{ accepted: true; delivery?: { channel: string; code?: string; link?: string; expiresAt: string } }>(
+      endpoints.forgotPassword,
+      { method: "POST", body: { email }, signal },
+    );
+    return {
+      accepted: true,
+      ...(data.delivery ? { delivery: data.delivery as DeliveryPreview } : undefined),
+    };
   },
 
   async resetPassword(payload, signal) {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.resetPassword, {
-      method: "POST",
-      body: { token: payload.token, new_password: payload.password },
-      auth: false,
-      signal,
-    });
-    const reset = Boolean(data.reset ?? true);
-    const accessToken = (data.access_token as string | undefined) ?? (data.accessToken as string | undefined);
-    const rawUser = data.user as Record<string, unknown> | undefined;
-    if (reset && accessToken && rawUser) {
-      tokenStorage.set(accessToken);
-      return { reset, user: normaliseUser(rawUser, true), accessToken };
-    }
-    const email = typeof data.email === "string" ? data.email : undefined;
-    if (reset && email) {
-      try {
-        const session = await httpAuthProvider.signIn({ email, password: payload.password, remember: true }, signal);
-        return { reset, ...session };
-      } catch {
-        // The password was changed successfully. If the API does not permit an
-        // immediate session, the UI safely falls back to the sign-in screen.
-      }
-    }
-    return { reset };
+    const data = await apiRequest<Record<string, unknown>>(
+      endpoints.resetPassword,
+      { method: "POST", body: { token: payload.token, new_password: payload.password }, signal },
+    );
+    const accessToken = (data.access_token as string | undefined);
+    if (accessToken) tokenStorage.set(accessToken);
+
+    const rawUser = data.user ? (data.user as Record<string, unknown>) : undefined;
+    return {
+      reset: Boolean(data.reset),
+      user: rawUser ? toAuthUser(rawUser) : undefined,
+      accessToken,
+    };
   },
 };
