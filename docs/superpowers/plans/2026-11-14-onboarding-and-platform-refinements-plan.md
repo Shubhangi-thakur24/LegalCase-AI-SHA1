@@ -31,11 +31,11 @@
 - Modify: `backend/ecourts/config.py`
 - Test: Live capability retrieval via Python script
 
-- [ ] **Step 1: Update `_ProviderEnvReader` in `backend/ecourts/config.py`**
+- [x] **Step 1: Update `_ProviderEnvReader` in `backend/ecourts/config.py`**
 Allow loading from both `ROOT_DIR / ".env"` and `ROOT_DIR / "backend" / ".env"`.
-- [ ] **Step 2: Verify eCourts API key live response**
+- [x] **Step 2: Verify eCourts API key live response**
 Run a Python one-liner to verify `ECourtsClient.capabilities()` returns HTTP 200 with capabilities from `webapi.ecourtsindia.com`.
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 `git commit -m "fix(ecourts): resolve backend/.env path in provider configuration"`
 
 ---
@@ -47,13 +47,13 @@ Run a Python one-liner to verify `ECourtsClient.capabilities()` returns HTTP 200
 - Modify: `backend/api/auth.py`
 - Test: Verify with Python test script calling `PATCH /api/v1/auth/me`
 
-- [ ] **Step 1: Extend `PatchProfileRequest` in `backend/schemas/auth.py`**
+- [x] **Step 1: Extend `PatchProfileRequest` in `backend/schemas/auth.py`**
 Add `role: Optional[str] = None` and `platform_goal: Optional[str] = None`.
-- [ ] **Step 2: Update `patch_profile` in `backend/api/auth.py`**
+- [x] **Step 2: Update `patch_profile` in `backend/api/auth.py`**
 Persist `role` to `current_user.role` (normalized to upper case e.g. `ADVOCATE`, `RESEARCHER`) and `platform_goal` to `current_user.organisation` (or metadata).
-- [ ] **Step 3: Verify profile patch endpoint**
+- [x] **Step 3: Verify profile patch endpoint**
 Run automated test to ensure `PATCH /api/v1/auth/me` updates the user's role and returns updated `UserResponse`.
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 `git commit -m "feat(auth): support updating user role and platform goal in patch profile"`
 
 ---
@@ -67,19 +67,19 @@ Run automated test to ensure `PATCH /api/v1/auth/me` updates the user's role and
 - Modify: `frontend/src/components/auth/forms/LoginForm.tsx` & `RegisterForm.tsx`
 - Test: Build check via `npm --prefix frontend run build`
 
-- [ ] **Step 1: Build `OnboardingPage.tsx`**
+- [x] **Step 1: Build `OnboardingPage.tsx`**
 Create clean 2-card questionnaire:
   - Header showing welcome with user's Google/Email name and avatar (if available).
   - Card 1: *What describes you?* (Advocate / Lawyer, Legal Researcher / Law Student, In-House Counsel, Individual / Litigant) using `lucide-react` icons.
   - Card 2: *What will you use LegalCase AI for?* (Case Management, Precedent Research, Courtroom Simulation, Document OCR & Analysis) using `lucide-react` icons.
   - Smart logic: checks `user.role` and `user.organisation`. Skips already-answered cards. If both answered, navigates to `/dashboard`.
-- [ ] **Step 2: Register `/onboarding` route in `AppRoutes.tsx`**
+- [x] **Step 2: Register `/onboarding` route in `AppRoutes.tsx`**
 Add `/onboarding` as an authenticated route inside or alongside `AppShell`.
-- [ ] **Step 3: Direct post-auth navigation to `/onboarding`**
+- [x] **Step 3: Direct post-auth navigation to `/onboarding`**
 In `LoginForm.tsx`, `RegisterForm.tsx`, and Google auth callback: if role is default `"USER"` or unassigned, navigate to `/onboarding` instead of `/dashboard`.
-- [ ] **Step 4: Verify build**
+- [x] **Step 4: Verify build**
 Run: `npm --prefix frontend run build`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 `git commit -m "feat(onboarding): add dedicated 2-card onboarding questionnaire with smart skip"`
 
 ---
@@ -93,15 +93,15 @@ Run: `npm --prefix frontend run build`
 - Modify: `frontend/src/components/dashboard/DashboardCaseCard.tsx`
 - Test: Build check via `npm --prefix frontend run build`
 
-- [ ] **Step 1: De-duplicate Dashboard search**
+- [x] **Step 1: De-duplicate Dashboard search**
 Refactor the search bar in `DashboardPage.tsx` into a clean, dedicated in-memory filter bar ("Filter active matters by title, CNR, or court...") so Topbar owns global legal research.
-- [ ] **Step 2: Harmonize Sidebar links**
+- [x] **Step 2: Harmonize Sidebar links**
 In `Sidebar.tsx`, consolidate "Legal Content Explorer" into "Legal Research".
-- [ ] **Step 3: Elevate GSAP micro-interactions**
+- [x] **Step 3: Elevate GSAP micro-interactions**
 In `useDashboardMotion.ts` and `DashboardCaseCard.tsx`, add smooth card hover lift, subtle border glow, and staggered entrance transitions.
-- [ ] **Step 4: Verify build**
+- [x] **Step 4: Verify build**
 Run: `npm --prefix frontend run build`
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 `git commit -m "refactor(dashboard): prune duplicate search, harmonize sidebar, and enhance gsap motion"`
 
 ---
@@ -113,11 +113,11 @@ Run: `npm --prefix frontend run build`
 - Modify: `frontend/src/api/chat.ts`
 - Test: Build check via `npm --prefix frontend run build`
 
-- [ ] **Step 1: Wire web search toggle in `CaseChatPage.tsx`**
+- [x] **Step 1: Wire web search toggle in `CaseChatPage.tsx`**
 Add a real `lucide-react` `Globe` button ("Search Web & Precedents") allowing the user to toggle live statutory and judgment search.
-- [ ] **Step 2: Route chat requests to web research when enabled**
+- [x] **Step 2: Route chat requests to web research when enabled**
 When web search is toggled ON, invoke `/api/v1/cases/{case_id}/web-research` or pass `include_web_research: true`.
-- [ ] **Step 3: Verify build & tests**
+- [x] **Step 3: Verify build & tests**
 Run: `npm --prefix frontend run build`
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 `git commit -m "feat(chat): integrate live web search and precedent discovery in ai case chat"`
