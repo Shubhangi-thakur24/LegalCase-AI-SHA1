@@ -145,15 +145,41 @@ class CaseSubgraphBridge:
                 "type": "PRECEDENT_OVERLAP",
             })
 
-        # Save to local in-memory fallback
-        _LOCAL_CASE_GRAPHS[case_id] = {
-            "case_id": case_id,
-            "nodes": list(nodes_map.values()),
-            "links": links,
-            "connected_precedents": connected_precedents,
-            "connected_sections": connected_sections,
-            "peer_case_ids": list(peer_case_ids),
-        }
+        # Save to local in-memory fallback with incremental merge
+        if case_id in _LOCAL_CASE_GRAPHS:
+            prev = _LOCAL_CASE_GRAPHS[case_id]
+            existing_nodes = {n["id"]: n for n in prev.get("nodes", [])}
+            existing_nodes.update(nodes_map)
+
+            link_keys = {(l["source"], l["target"], l["type"]) for l in prev.get("links", [])}
+            merged_links = list(prev.get("links", []))
+            for l in links:
+                key = (l["source"], l["target"], l["type"])
+                if key not in link_keys:
+                    link_keys.add(key)
+                    merged_links.append(l)
+
+            merged_precedents = list(dict.fromkeys(prev.get("connected_precedents", []) + connected_precedents))
+            merged_sections = list(dict.fromkeys(prev.get("connected_sections", []) + connected_sections))
+            merged_peers = list(dict.fromkeys(prev.get("peer_case_ids", []) + list(peer_case_ids)))
+
+            _LOCAL_CASE_GRAPHS[case_id] = {
+                "case_id": case_id,
+                "nodes": list(existing_nodes.values()),
+                "links": merged_links,
+                "connected_precedents": merged_precedents,
+                "connected_sections": merged_sections,
+                "peer_case_ids": merged_peers,
+            }
+        else:
+            _LOCAL_CASE_GRAPHS[case_id] = {
+                "case_id": case_id,
+                "nodes": list(nodes_map.values()),
+                "links": links,
+                "connected_precedents": connected_precedents,
+                "connected_sections": connected_sections,
+                "peer_case_ids": list(peer_case_ids),
+            }
 
         # If live Neo4j driver is active, merge into graph
         if self.driver is not None:

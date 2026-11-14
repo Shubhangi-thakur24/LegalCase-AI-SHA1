@@ -1,6 +1,7 @@
 
 """API endpoints for legal document management and intelligence."""
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Request,
     UploadFile,
@@ -31,11 +33,12 @@ from backend.api.precedents import (
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
-from backend.database.models import Document, User
+from backend.database.models import Case, Document, DocumentChunk, User
 from backend.database.session import get_db
 from backend.documents.processing_service import process_stored_document
 from backend.documents.storage import store_upload
-from backend.legal_entity.factory import get_pehchaan_service
+from backend.documents.validator import validate_upload_file
+from backend.agents.legal_entity.factory import get_pehchaan_service
 from backend.ml.classification.inference.predictor import (
     ModelNotAvailableError as ClassificationModelNotAvailableError,
 )
@@ -52,10 +55,136 @@ from backend.ml.precedents.inference.predictor import (
 )
 from backend.ml.precedents.src.schemas import PrecedentRequest
 from backend.ml.precedents.src.service import PrecedentService
-from backend.schemas.document import DocumentResponse
 from backend.services.case_chat_factory import get_case_chat_service
 
 logger = logging.getLogger(__name__)
+
+_STATUS_FOR_CLIENT = {
+    "UPLOADED": "queued",
+    "PROCESSING": "processing",
+    "PROCESSED": "processed",
+    "REVIEW_REQUIRED": "needs_review",
+    "FAILED": "failed",
+}
+
+
+def _document_payload(document: Document, *, include_text: bool = False) -> dict[str, Any]:
+    metadata = document.processing_metadata or {}
+    payload: dict[str, Any] = {
+        "id": str(document.id),
+        "case_id": str(document.case_id),
+        "name": document.filename,
+        "type": document.document_type,
+        "language": document.language,
+        "status": _STATUS_FOR_CLIENT.get(document.status, "failed"),
+        "pages": metadata.get("totalPages") or metadata.get("pageCount"),
+        "size_bytes": document.file_size,
+        "uploaded_at": document.created_at,
+        "processed_at": document.updated_at if document.status in {"PROCESSED", "REVIEW_REQUIRED", "FAILED"} else None,
+        "metadata": metadata,
+    }
+    if include_text:
+        payload["extracted_text"] = document.normalized_text
+        payload["raw_text"] = document.raw_text
+    return payload
+
+
+def _entities_and_evidence_from_canonical(document: Document) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    metadata = document.processing_metadata or {}
+    di = metadata.get("document_intelligence") or {}
+    canonical = di.get("canonical_document") or {}
+    legal_ner = di.get("legal_ner") or {}
+    classification = di.get("classification") or {}
+
+    entities: list[dict[str, Any]] = []
+    for entity in legal_ner.get("entities", []):
+        if not isinstance(entity, dict):
+            continue
+        source_text = entity.get("source_text")
+        if not source_text:
+            continue
+        etype = entity.get("entity_type") or "other"
+        eid = str(document.id) + ":" + etype + ":" + source_text[:40]
+        entities.append(
+            {
+                "id": eid,
+                "type": etype,
+                "value": source_text,
+                "page": entity.get("page_number"),
+                "block_id": entity.get("block_id"),
+                "normalized_value": entity.get("normalized_value"),
+                "language": entity.get("language"),
+                "confidence": entity.get("confidence"),
+                "evidence_text": entity.get("evidence_text"),
+                "bbox": entity.get("bbox"),
+            }
+        )
+
+    evidence: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entity in legal_ner.get("entities", []):
+        if not isinstance(entity, dict):
+            continue
+        excerpt = entity.get("evidence_text") or entity.get("source_text")
+        if not excerpt:
+            continue
+        key = str(entity.get("page_number")) + ":" + excerpt[:80]
+        if key in seen:
+            continue
+        seen.add(key)
+        etype = entity.get("entity_type") or "other"
+        source = entity.get("source") or "layout_aware_extraction"
+        evidence.append(
+            {
+                "id": "ev-" + str(document.id) + ":" + key,
+                "label": etype,
+                "documentName": document.filename,
+                "page": entity.get("page_number"),
+                "excerpt": excerpt,
+                "retrievalMethod": source,
+            }
+        )
+
+    for span in classification.get("evidence_spans", []):
+        if span and span not in seen:
+            seen.add(span)
+            evidence.append(
+                {
+                    "id": "ev-cls-" + str(document.id) + ":" + span[:40],
+                    "label": "classification evidence",
+                    "documentName": document.filename,
+                    "page": None,
+                    "excerpt": span,
+                    "retrievalMethod": "llm_classification",
+                }
+            )
+
+    return entities, evidence
+
+
+def _canonical_document_payload(document: Document) -> dict[str, Any]:
+    metadata = document.processing_metadata or {}
+    di = metadata.get("document_intelligence") or {}
+    canonical = di.get("canonical_document") or {}
+    if not canonical:
+        return {}
+    return {
+        "schema_version": canonical.get("schema_version"),
+        "document_id": canonical.get("document_id"),
+        "source": canonical.get("source"),
+        "document_metadata": canonical.get("document_metadata"),
+        "pages": canonical.get("pages"),
+        "tables": canonical.get("tables"),
+        "extraction_warnings": canonical.get("extraction_warnings"),
+        "stages": di.get("stages"),
+        "overall_status": di.get("overall_status"),
+        "total_duration_ms": di.get("total_duration_ms"),
+        "legal_ner": di.get("legal_ner"),
+        "classification": di.get("classification"),
+        "roi_crops": di.get("roi_crops"),
+        "colpali_embeddings": di.get("colpali_embeddings"),
+    }
+
 
 router = APIRouter(
     prefix="/api/v1/cases",
@@ -100,6 +229,107 @@ class DocumentPrecedentRequest(BaseModel):
         return value
 
 
+@router.get("/{case_id}/documents")
+async def list_case_documents(
+    case_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List documents only after checking access to their case."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    documents = await db.scalars(
+        select(Document)
+        .where(Document.case_id == case_id)
+        .order_by(Document.created_at.desc())
+    )
+    return [_document_payload(document) for document in documents.all()]
+
+
+@router.get("/{case_id}/documents/{document_id}")
+async def get_case_document(
+    case_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return extracted text and exact stored passage page references."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.case_id == case_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found in this case.")
+
+    chunks = await db.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.page_number, DocumentChunk.chunk_index)
+    )
+    page_text: dict[int, list[str]] = {}
+    for chunk in chunks.all():
+        if chunk.page_number is not None:
+            page_text.setdefault(chunk.page_number, []).append(chunk.text)
+    page_references = {
+        page.get("pageNumber")
+        for page in (document.processing_metadata or {}).get("pages", [])
+        if isinstance(page, dict) and isinstance(page.get("pageNumber"), int)
+    }
+    page_references.update(page_text)
+    payload = _document_payload(document, include_text=True)
+    payload["pages_text"] = [
+        {"page": page, "text": "\n".join(page_text.get(page, []))}
+        for page in sorted(page_references)
+    ]
+    entities, evidence = _entities_and_evidence_from_canonical(document)
+    payload["entities"] = entities
+    payload["evidence"] = evidence
+    return payload
+
+
+@router.get(
+    "/{case_id}/documents/{document_id}/canonical",
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("10/minute")
+async def get_case_document_canonical(
+    request: Request,
+    case_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.case_id == case_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found in this case.")
+    payload = _canonical_document_payload(document)
+    if not payload:
+        raise HTTPException(
+            status_code=404,
+            detail="Canonical document is not available for this document.",
+        )
+    return payload
+
+
+
+
 
 
 def _classification_service() -> Any:
@@ -123,7 +353,6 @@ def _entity_service() -> Any:
 
 @router.post(
     "/{case_id}/documents",
-    response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
 )
 @limiter.limit("10/minute")
@@ -133,7 +362,7 @@ async def upload_document(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> DocumentResponse:
+) -> dict[str, Any]:
     """Upload a document to a case owned by or shared with the user."""
 
     await get_authorized_case(
@@ -165,13 +394,103 @@ async def upload_document(
         Path(stored.storage_path).unlink(missing_ok=True)
         raise
 
-    return DocumentResponse.from_orm(document)
+    return _document_payload(document)
+
+
+@router.post("/{case_id}/documents/batch", status_code=status.HTTP_200_OK)
+@limiter.limit("5/minute")
+async def upload_document_batch(
+    request: Request,
+    case_id: UUID,
+    files: list[UploadFile] = File(...),
+    batch_id: UUID = Form(...),
+    intake_kinds: list[str] = Form(default=[]),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Accept an ordered, idempotently retryable batch of case documents."""
+    await get_authorized_case(case_id=case_id, user=user, db=db, allowed_roles={"EDITOR"})
+    if not files:
+        raise HTTPException(status_code=400, detail="Select at least one document or image.")
+    if len(files) > 10:
+        for file in files:
+            await file.close()
+        raise HTTPException(status_code=413, detail="A submission can contain at most 10 files.")
+    allowed_kinds = {"document_upload", "image_upload", "camera_capture"}
+    if len(intake_kinds) != len(files) or any(kind not in allowed_kinds for kind in intake_kinds):
+        for file in files:
+            await file.close()
+        raise HTTPException(status_code=422, detail="Unsupported intake type.")
+
+    existing_result = await db.scalars(
+        select(Document).where(
+            Document.case_id == case_id,
+            Document.uploaded_by == user.id,
+            Document.processing_metadata["intakeMetadata"]["batchId"].as_string() == str(batch_id),
+        )
+    )
+    existing_by_order = {
+        (document.processing_metadata or {}).get("intakeMetadata", {}).get("order"): document
+        for document in existing_result.all()
+    }
+    max_batch_bytes = 50 * 1024 * 1024
+    total_bytes = sum(document.file_size for document in existing_by_order.values())
+    items: list[dict[str, Any]] = []
+    for order, file in enumerate(files):
+        prior = existing_by_order.get(order)
+        if prior is not None:
+            items.append({"order": order, "filename": prior.filename, "existing": True, "document": _document_payload(prior)})
+            await file.close()
+            continue
+        try:
+            intake_kind = intake_kinds[order]
+            extension, size = await validate_upload_file(file)
+            if total_bytes + size > max_batch_bytes:
+                raise HTTPException(status_code=413, detail="The combined file size exceeds the 50 MB submission limit.")
+            total_bytes += size
+            stored = await store_upload(file, validated_info=(extension, size))
+            intake_metadata = {"batchId": str(batch_id), "order": order, "kind": intake_kind}
+            document = Document(
+                case_id=case_id,
+                uploaded_by=user.id,
+                filename=stored.original_filename[:255],
+                mime_type=stored.content_type[:100],
+                file_size=stored.size_bytes,
+                storage_path=str(stored.storage_path),
+                status="UPLOADED",
+                processing_metadata={"processingStatus": "queued", "intakeMetadata": intake_metadata},
+            )
+            try:
+                db.add(document)
+                await db.commit()
+                await db.refresh(document)
+            except Exception:
+                await db.rollback()
+                Path(stored.storage_path).unlink(missing_ok=True)
+                raise
+            items.append({"order": order, "filename": document.filename, "existing": False, "document": _document_payload(document)})
+        except HTTPException as exc:
+            items.append({"order": order, "filename": (file.filename or "document")[:255], "error": exc.detail})
+        except Exception:
+            logger.exception("A file in a case intake batch could not be stored.")
+            items.append({"order": order, "filename": (file.filename or "document")[:255], "error": "This file could not be stored. Retry it or choose a different file."})
+        finally:
+            await file.close()
+
+    successes = sum(1 for item in items if "document" in item)
+    failures = len(items) - successes
+    return {
+        "batch_id": str(batch_id),
+        "items": items,
+        "success_count": successes,
+        "failure_count": failures,
+        "partial_success": successes > 0 and failures > 0,
+    }
 
 
 
 @router.post(
     "/{case_id}/documents/{document_id}/process",
-    response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
 )
 @limiter.limit("10/minute")
@@ -181,7 +500,7 @@ async def process_document_endpoint(
     document_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> DocumentResponse:
+) -> dict[str, Any]:
     """Extract and normalize text from an uploaded legal document."""
 
     await get_authorized_case(
@@ -230,6 +549,24 @@ async def process_document_endpoint(
             classification_service=classification_service,
             entity_service=entity_service,
         )
+
+        # Incrementally expand knowledge graph
+        try:
+            from backend.knowledge_graph.incremental_updater import get_incremental_updater
+            case_obj = await db.scalar(select(Case).where(Case.id == case_id))
+            case_title = case_obj.title if case_obj else f"Case {case_id}"
+            case_sec = getattr(case_obj, "security_level", "PRIVATE")
+            doc_text = processed_document.normalized_text or ""
+            await get_incremental_updater().update_from_document(
+                document_id=str(document_id),
+                case_id=str(case_id),
+                case_title=case_title,
+                text=doc_text,
+                security_level=case_sec,
+                language=processed_document.language or "en",
+            )
+        except Exception as kg_exc:
+            logger.warning("Incremental graph update non-fatal notice: %s", kg_exc)
     except HTTPException:
         # Preserve intentional HTTP errors raised by the service factory.
         raise
@@ -255,7 +592,7 @@ async def process_document_endpoint(
             detail="Document processing failed.",
         ) from exc
 
-    return DocumentResponse.from_orm(processed_document)
+    return _document_payload(processed_document)
 
 
 
@@ -316,7 +653,7 @@ async def classify_stored_document(
     )
 
     try:
-        result = service.classify(classification_request)
+        result = await asyncio.to_thread(service.classify, classification_request)
 
     except ClassificationModelNotAvailableError as exc:
         raise HTTPException(
@@ -423,7 +760,7 @@ async def retrieve_document_precedents(
     )
 
     try:
-        result = service.retrieve(precedent_request)
+        result = await asyncio.to_thread(service.retrieve, precedent_request)
 
     except PrecedentModelNotAvailableError as exc:
         raise HTTPException(
@@ -464,3 +801,36 @@ async def retrieve_document_precedents(
         model_name=result.model_name,
         model_version=result.model_version,
     )
+
+
+documents_root_router = APIRouter(
+    prefix="/api/v1/documents",
+    tags=["Documents"],
+)
+
+
+@documents_root_router.get("")
+async def list_documents_across_cases(
+    page_size: int = 50,
+    status: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List documents across all cases accessible by the authenticated user."""
+    accessible_cases = select(Case.id).where(Case.owner_id == user.id).union(
+        select(CaseAccess.case_id).where(
+            CaseAccess.user_id == user.id,
+            CaseAccess.revoked_at.is_(None),
+        )
+    )
+    stmt = (
+        select(Document)
+        .where(Document.case_id.in_(accessible_cases))
+        .order_by(Document.created_at.desc())
+        .limit(min(max(page_size, 1), 100))
+    )
+    if status:
+        stmt = stmt.where(Document.processing_status == status)
+
+    documents = await db.scalars(stmt)
+    return [_document_payload(document) for document in documents.all()]
