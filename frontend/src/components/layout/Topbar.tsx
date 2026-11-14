@@ -7,7 +7,7 @@ import { AuthStatus } from "@/components/auth/AuthStatus";
 import { useShell } from "./AppShell";
 
 const LABELS: Record<string, string> = {
-  dashboard: "Overview",
+  dashboard: "Home",
   cases: "Cases",
   documents: "Documents",
   research: "Legal Research",
@@ -28,7 +28,7 @@ interface Crumb {
 
 function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: string | null): Crumb[] {
   const segments = pathname.split("/").filter(Boolean);
-  if (segments.length === 0) return [{ label: "Overview", to: "/dashboard" }];
+  if (segments.length === 0) return [{ label: "Home", to: "/dashboard" }];
   const crumbs: Crumb[] = [{ label: LABELS[segments[0]] ?? segments[0], to: `/${segments[0]}` }];
 
   if (segments[0] === "cases" && segments[1]) {
@@ -47,12 +47,12 @@ function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: 
 
 function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange: (language: UiLanguage) => void }) {
   return (
-    <div role="group" aria-label="Interface language" className="hidden grid-cols-2 border border-line bg-paper p-0.5 text-[11.5px] font-semibold sm:grid">
+    <div role="group" aria-label="Interface language" className="flex items-center rounded border border-line bg-paper p-0.5 text-[11.5px] font-semibold">
       <button
         type="button"
         aria-pressed={language === "en"}
         onClick={() => onChange("en")}
-        className={cn("px-2.5 py-1.5 transition-colors duration-300", language === "en" ? "bg-navy text-ivory" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-2.5 py-1 transition-colors duration-200", language === "en" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         EN
       </button>
@@ -61,7 +61,7 @@ function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange
         aria-pressed={language === "hi"}
         onClick={() => onChange("hi")}
         lang="hi"
-        className={cn("px-2.5 py-1.5 font-devanagari text-[12.5px] transition-colors duration-300", language === "hi" ? "bg-navy text-ivory" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-2.5 py-1 font-devanagari text-[12px] transition-colors duration-200", language === "hi" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         हिन्दी
       </button>
@@ -143,3 +143,4 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
     </header>
   );
 }
+
