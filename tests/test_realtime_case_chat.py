@@ -1,0 +1,67 @@
+import pytest
+from backend.services.case_chat import CaseChatService
+
+def test_synthesize_grounded_case_answer():
+    """Verify CaseChat deterministic synthesis produces structured advice without raw snippet dumps."""
+    sample_results = [
+        {
+            "chunk_id": "chunk_1",
+            "document_id": "doc_1",
+            "source_ref": "S1",
+            "filename": "Bail_Petition.pdf",
+            "text": "The applicant was arrested without any prior notice under Section 41A CrPC (Section 35(3) BNSS).",
+            "page_number": 1,
+            "score": 0.95,
+        },
+        {
+            "chunk_id": "chunk_2",
+            "document_id": "doc_1",
+            "source_ref": "S2",
+            "filename": "Bail_Petition.pdf",
+            "text": "The transactions occurred via bank transfer in 2025 under a bona fide commercial consultancy agreement.",
+            "page_number": 2,
+            "score": 0.88,
+        },
+    ]
+
+    answer = CaseChatService._synthesize_grounded_case_answer(
+        query="What are the grounds for bail under Section 439 CrPC?",
+        results=sample_results,
+        language="en",
+    )
+
+    assert isinstance(answer, str)
+    assert len(answer) > 100
+    # Must NOT be a raw bullet snippet dump
+    assert '• [S1]: "' not in answer
+    assert '• [S2]: "' not in answer
+    # Must contain structured analysis sections
+    assert "Executive Legal Analysis" in answer or "Legal Analysis" in answer
+    assert "[S1]" in answer
+    # Must not contain synthetic mocks
+    assert "Sarah Thornton" not in answer
+    assert "Meridian Health" not in answer
+
+def test_synthesize_grounded_case_answer_article_23():
+    """Verify Article 23 constitutional queries produce authoritative synthesis."""
+    sample_results = [
+        {
+            "chunk_id": "chunk_3",
+            "document_id": "doc_2",
+            "source_ref": "S1",
+            "filename": "Writ_Petition.pdf",
+            "text": "The petitioner contends that withholding wages and imposing compulsory uncompensated labour violates fundamental rights.",
+            "page_number": 3,
+            "score": 0.92,
+        }
+    ]
+
+    answer = CaseChatService._synthesize_grounded_case_answer(
+        query="article 23 forced labour and begar",
+        results=sample_results,
+        language="en",
+    )
+
+    assert "Article 23" in answer
+    assert "Constitution of India" in answer
+    assert "[S1]" in answer

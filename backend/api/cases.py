@@ -324,7 +324,40 @@ async def chat_with_case(
         and normalized_text.strip()
     }
 
-    # 3. Do not generate legal answers without processed evidence.
+    # 3. Handle Web Research mode directly when requested.
+    if payload.mode == "web":
+        from backend.api.web_research import web_research_case
+        from backend.schemas.web_research import WebResearchRequest
+        web_resp = await web_research_case(
+            request=request,
+            case_id=str(case_id),
+            payload=WebResearchRequest(
+                query=payload.query,
+                language=payload.language if payload.language in {"en", "hi"} else "en",
+                top_k=payload.top_k,
+            ),
+            user=user,
+            db=db,
+        )
+        web_citations = [
+            CaseChatCitation(
+                source_ref=f"W{i+1}",
+                label=s.label or f"Web Source {i+1}",
+                kind="web",
+                source_url=s.url,
+                quote=(s.excerpt or s.label or "")[:4000],
+            )
+            for i, s in enumerate(web_resp.sources)
+        ]
+        return CaseChatResponse(
+            query=payload.query,
+            answer=web_resp.answer or "Web research completed.",
+            citations=web_citations,
+            evidence_found=len(web_citations) > 0,
+            warnings=web_resp.warnings,
+        )
+
+    # Do not generate legal answers without processed evidence in RAG mode.
     if not processed_documents:
         return CaseChatResponse(
             query=payload.query,
@@ -339,7 +372,38 @@ async def chat_with_case(
 
     allowed_document_ids = set(processed_documents.keys())
 
-    # 4. Resolve the shared chat service and execute asynchronous RAG.
+    # Ensure document paragraphs are indexed in BM25 keyword search on demand
+    try:
+        service = get_case_chat_service(request)
+        keyword_search = getattr(request.app.state, "keyword_search", None)
+        if keyword_search is not None:
+            indexed_chunks = getattr(keyword_search, "_chunks", {})
+            missing_docs = [
+                doc_id for doc_id in allowed_document_ids
+                if not any(c.get("document_id") == doc_id for c in indexed_chunks.values())
+            ]
+            if missing_docs:
+                chunks_to_index = []
+                for doc_id in missing_docs:
+                    doc_info = processed_documents[doc_id]
+                    raw_text = doc_info.get("normalized_text") or ""
+                    paras = [p.strip() for p in raw_text.split("\n\n") if len(p.strip()) >= 40]
+                    if not paras:
+                        paras = [raw_text[:1500]]
+                    for idx, para in enumerate(paras):
+                        chunks_to_index.append({
+                            "chunk_id": f"{doc_id}_p{idx}",
+                            "document_id": doc_id,
+                            "case_id": str(case_id),
+                            "text": para,
+                            "filename": doc_info.get("filename"),
+                        })
+                if chunks_to_index:
+                    keyword_search.index_chunks(chunks_to_index)
+    except Exception as exc:
+        logger.debug("Automatic BM25 indexing note: %s", exc)
+
+    # 4. Execute asynchronous grounded RAG retrieval.
     try:
         service = get_case_chat_service(request)
 
@@ -460,6 +524,93 @@ async def chat_with_case(
 
         if len(citations) >= payload.top_k:
             break
+
+    # 5b. Enrich with Knowledge Graph entities if mode is all or graph.
+    if payload.mode in {"all", "graph"}:
+        q_lower = payload.query.lower()
+        from backend.knowledge_graph.nlp.bilingual_entity_extractor import BilingualLegalEntityExtractor
+        from backend.knowledge_graph.nlp.hindi_legal_processor import (
+            extract_hindi_legal_entities,
+            is_devanagari_text,
+        )
+        extractor = BilingualLegalEntityExtractor()
+        for doc_id, doc_item in processed_documents.items():
+            doc_text = doc_item.get("normalized_text", "")
+            if not doc_text:
+                continue
+
+            # Bilingual entity extraction (English & Hindi)
+            entities = extractor.extract_entities(doc_text[:12000])
+            for ent in entities:
+                ent_name_clean = ent.name.lower()
+                if any(term in ent_name_clean for term in q_lower.split() if len(term) >= 3) or ent_name_clean in q_lower:
+                    citations.append(
+                        CaseChatCitation(
+                            source_ref=f"KG-{len(citations) + 1}",
+                            document_id=doc_id,
+                            filename=doc_item["filename"],
+                            kind="graph",
+                            label=f"{ent.entity_type}: {ent.name}",
+                            quote=f"Knowledge Graph Entity [{ent.entity_type}]: {ent.name} linked to {doc_item['filename']}",
+                        )
+                    )
+                    if len(citations) >= payload.top_k + 4:
+                        break
+
+            if is_devanagari_text(doc_text):
+                hindi_ents = extract_hindi_legal_entities(doc_text)
+                for sec in hindi_ents.sections:
+                    if sec.section_number in q_lower or (sec.bns_equivalent and sec.bns_equivalent.lower() in q_lower):
+                        citations.append(
+                            CaseChatCitation(
+                                source_ref=f"KG-{len(citations) + 1}",
+                                document_id=doc_id,
+                                filename=doc_item["filename"],
+                                kind="graph",
+                                label=f"Section {sec.section_number} ({sec.statute_inferred})",
+                                quote=f"BNS Equivalent: {sec.bns_equivalent or 'Under review'}",
+                            )
+                        )
+                if hindi_ents.police_station and hindi_ents.police_station.lower() in q_lower:
+                    citations.append(
+                        CaseChatCitation(
+                            source_ref=f"KG-{len(citations) + 1}",
+                            document_id=doc_id,
+                            filename=doc_item["filename"],
+                            kind="graph",
+                            label=f"Police Station: {hindi_ents.police_station}",
+                            quote=f"Identified Police Station: {hindi_ents.police_station}",
+                        )
+                    )
+
+    # 5c. Multi-source Agent Augmentation: Enrich with live web research when mode is 'all'
+    if payload.mode == "all" and len(citations) < payload.top_k + 2:
+        try:
+            from backend.api.web_research import web_research_case
+            from backend.schemas.web_research import WebResearchRequest
+            web_resp = await web_research_case(
+                request=request,
+                case_id=str(case_id),
+                payload=WebResearchRequest(
+                    query=payload.query,
+                    language=payload.language if payload.language in {"en", "hi"} else "en",
+                    top_k=2,
+                ),
+                user=user,
+                db=db,
+            )
+            for idx, ws in enumerate(web_resp.sources[:2], 1):
+                citations.append(
+                    CaseChatCitation(
+                        source_ref=f"W-{idx}",
+                        label=ws.label or f"Precedent / Law Report {idx}",
+                        kind="web",
+                        source_url=ws.url,
+                        quote=(ws.excerpt or ws.label or "")[:1500],
+                    )
+                )
+        except Exception as web_exc:
+            logger.debug("Live web augmentation note: %s", web_exc)
 
     # 6. Be explicit when evidence or exact citation offsets are missing.
     if not results:
