@@ -4,7 +4,7 @@ import type { Citation, EvidenceItem } from "@/api/types";
 import { cn } from "@/utils/cn";
 import { citationMeta } from "./Badges";
 
-const SURFACE: Record<Citation["kind"], { wrap: string; label: string }> = {
+const SURFACE: Record<string, { wrap: string; label: string }> = {
   evidence: { wrap: "border-brass/45 bg-ivory", label: "text-brass" },
   legal_source: { wrap: "border-navy/25 bg-paper", label: "text-navy" },
   retrieved_case: { wrap: "border-walnut/35 bg-parchment/60", label: "text-walnut" },
@@ -23,14 +23,16 @@ export function evidenceToCitation(item: EvidenceItem): Citation {
   };
 }
 
-/** Source material shown beside analysis or conversation — never styled as AI output. */
+/** Source material shown beside analysis or conversation, never styled as AI output. */
 export function SourceCard({ citation, caseId, index, compact = false, className }: { citation: Citation; caseId?: string; index?: number; compact?: boolean; className?: string }) {
   const meta = citationMeta(citation.kind);
-  const surface = SURFACE[citation.kind] ?? SURFACE.evidence;
+  const surface = (citation.kind && SURFACE[citation.kind]) ? SURFACE[citation.kind] : SURFACE.evidence;
+  const hasPage = citation.page != null && citation.page !== 0 && !isNaN(Number(citation.page));
+  const hasParagraph = citation.paragraph != null && citation.paragraph !== "" && citation.paragraph !== "null";
   const locator = [
     citation.documentName,
-    citation.page !== undefined ? `p. ${citation.page}` : null,
-    citation.paragraph !== undefined ? `¶ ${citation.paragraph}` : null,
+    hasPage ? `p. ${citation.page}` : null,
+    hasParagraph ? `¶ ${citation.paragraph}` : null,
     citation.provision,
     citation.caseTitle,
   ].filter(Boolean);

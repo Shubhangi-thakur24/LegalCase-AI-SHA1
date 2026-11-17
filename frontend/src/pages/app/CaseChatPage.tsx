@@ -1,6 +1,6 @@
-﻿import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Check, Copy, Edit2, Globe, RefreshCw, Send } from "lucide-react";
-import { chatApi } from "@/api/chat";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { BookOpen, Check, Copy, Edit2, FileText, Globe, Network, RefreshCw, Scale, Send } from "lucide-react";
+import { chatApi, type ChatFilterMode } from "@/api/chat";
 import { describeError, type UserFacingError } from "@/api/client";
 import type { ChatMessage, Citation } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
@@ -52,7 +52,53 @@ function UserMessage({ message, onRetry, canRetry }: { message: ChatMessage; onR
   );
 }
 
-function AssistantMessage({ message, caseId, onRegenerate, canRegenerate }: { message: ChatMessage; caseId: string; onRegenerate?: () => void; canRegenerate?: boolean }) {
+function extractFollowUps(text: string): string[] {
+  const suggestions: string[] = [];
+  const lines = text.split("\n");
+  let inSection = false;
+
+  for (const line of lines) {
+    if (
+      line.toLowerCase().includes("suggested next") ||
+      line.toLowerCase().includes("next recommended") ||
+      line.includes("सुझाए गए")
+    ) {
+      inSection = true;
+      continue;
+    }
+    if (inSection) {
+      const cleaned = line.replace(/^[\s*-•\d.)]+/, "").trim();
+      if (cleaned.length > 5 && cleaned.length < 120) {
+        suggestions.push(cleaned);
+      }
+      if (suggestions.length >= 4) break;
+    }
+  }
+
+  if (suggestions.length === 0) {
+    return [
+      "Explore relevant precedents & binding authorities",
+      "Cross-walk statutory articles with 2023 BNS / BNSS",
+      "Draft protective clause & relief grounds",
+      "Analyze legal issues and judicial jurisdiction",
+    ];
+  }
+  return suggestions;
+}
+
+function AssistantMessage({
+  message,
+  caseId,
+  onRegenerate,
+  canRegenerate,
+  onSelectSuggestion,
+}: {
+  message: ChatMessage;
+  caseId: string;
+  onRegenerate?: () => void;
+  canRegenerate?: boolean;
+  onSelectSuggestion?: (suggestion: string) => void;
+}) {
   const [copied, setCopied] = useState<"answer" | "citations" | null>(null);
   const [copiedTimer, setCopiedTimer] = useState<number | null>(null);
 
@@ -73,7 +119,9 @@ function AssistantMessage({ message, caseId, onRegenerate, canRegenerate }: { me
     try {
       const text = (message.citations ?? [])
         .map((citation, index) => {
-          const locator = [citation.page != null ? `p. ${citation.page}` : null, citation.paragraph != null ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
+          const hasPage = citation.page != null && citation.page !== 0 && !isNaN(Number(citation.page));
+          const hasParagraph = citation.paragraph != null && citation.paragraph !== "" && citation.paragraph !== "null";
+          const locator = [hasPage ? `p. ${citation.page}` : null, hasParagraph ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
           const parts = [citation.label, citation.provision && `· ${citation.provision}`, citation.documentName, locator].filter(Boolean).join(", ");
           return `[${index + 1}] ${parts}${citation.url ? ` (${citation.url})` : ""}`;
         })
@@ -84,11 +132,12 @@ function AssistantMessage({ message, caseId, onRegenerate, canRegenerate }: { me
   };
 
   const hasCitations = (message.citations?.length ?? 0) > 0;
+  const followUps = extractFollowUps(message.content);
 
   const coffeeGhost = "inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-kd-coffee-brown transition-colors hover:text-kd-coffee-brown-hover";
 
   return (
-    <li className="flex justify-start">
+    <li className="flex flex-col items-start">
       <div className="max-w-[92%] border border-kd-line bg-paper px-4 py-3.5 sm:max-w-[84%]">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-[10px] font-bold tracking-[0.14em] text-kd-coffee-brown">LEGALCASE</p>
@@ -125,6 +174,27 @@ function AssistantMessage({ message, caseId, onRegenerate, canRegenerate }: { me
           )}
         </div>
       </div>
+
+      {/* Suggested Next Steps / Follow-Up Chips */}
+      {followUps.length > 0 && onSelectSuggestion && (
+        <div className="mt-2.5 max-w-[92%] sm:max-w-[84%] pl-1">
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+            Suggested next steps:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {followUps.map((sug, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => onSelectSuggestion(sug)}
+                className="rounded-full border border-orange-200 bg-orange-50/70 px-2.5 py-1 text-left text-[11.5px] font-medium text-orange-950 transition-colors hover:border-orange-400 hover:bg-orange-100 active:scale-95"
+              >
+                {sug}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -150,7 +220,7 @@ export default function CaseChatPage() {
   const [editingName, setEditingName] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
-  const [useWebSearch, setUseWebSearch] = useState(false);
+  const [mode, setMode] = useState<ChatFilterMode>("all");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<UserFacingError | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -219,7 +289,12 @@ export default function CaseChatPage() {
     };
     thread.setData((previous) => ({ caseId: detail.id, messages: [...(previous?.messages ?? []), local] }));
     try {
-      const replies = await chatApi.send(detail.id, { content: trimmed, language, useWebSearch });
+      const replies = await chatApi.send(detail.id, {
+        content: trimmed,
+        language,
+        mode,
+        caseTitle: detail.title,
+      });
       const assistantReplies = replies.filter((message) => message.role !== "user");
       thread.setData((previous) => ({
         caseId: detail.id,
@@ -260,7 +335,14 @@ export default function CaseChatPage() {
         }
         const previousUser = [...messages.slice(0, index)].reverse().find((message) => message.role === "user");
         return (
-          <AssistantMessage key={message.id} message={message} caseId={detail.id} canRegenerate={Boolean(previousUser) && !sending} onRegenerate={() => previousUser && void send(previousUser.content)} />
+          <AssistantMessage
+            key={message.id}
+            message={message}
+            caseId={detail.id}
+            canRegenerate={Boolean(previousUser) && !sending}
+            onRegenerate={() => previousUser && void send(previousUser.content)}
+            onSelectSuggestion={(sug) => void send(sug)}
+          />
         );
       })}
       {sending && <PendingAnswer />}
@@ -354,6 +436,46 @@ export default function CaseChatPage() {
 
         {/* Composer */}
         <div className="sticky bottom-0 mt-6 bg-ivory pt-3">
+          {/* Quick AI Analysis Actions */}
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => void send("Analyze this document: retrieve relevant precedents and statutory provisions with authentic citations, extract legal entities and statutory citations, and suggest drafting improvements without speculation.")}
+              className="inline-flex items-center gap-1 rounded-full border border-brass/40 bg-paper px-2.5 py-1 text-[11.5px] font-semibold text-courtroom transition-colors hover:bg-ivory disabled:opacity-50"
+            >
+              <FileText className="h-3 w-3 text-courtroom" />
+              <span>Analyze Document</span>
+            </button>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => void send("Retrieve authentic Supreme Court and High Court precedents and statutory articles relevant to this case without unverified assumptions or outcome predictions.")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11.5px] font-medium text-ink transition-colors hover:bg-ivory disabled:opacity-50"
+            >
+              <Scale className="h-3 w-3 text-brass" />
+              <span>Judicial Precedents</span>
+            </button>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => void send("Analyze the legal issues, statutory provisions, and judicial jurisdiction applicable to this matter.")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11.5px] font-medium text-ink transition-colors hover:bg-ivory disabled:opacity-50"
+            >
+              <BookOpen className="h-3 w-3 text-brass" />
+              <span>Legal Issues &amp; Jurisdiction</span>
+            </button>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => void send("Provide actionable legal drafting suggestions, protective clauses, and prayer amendments for this case.")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11.5px] font-medium text-ink transition-colors hover:bg-ivory disabled:opacity-50"
+            >
+              <Edit2 className="h-3 w-3 text-brass" />
+              <span>Drafting Grounds &amp; Reliefs</span>
+            </button>
+          </div>
+
           {sendError && <ErrorState error={sendError} compact className="mb-3" />}
           <form
             onSubmit={(event) => {
@@ -380,28 +502,62 @@ export default function CaseChatPage() {
               )}
             />
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-kd-line-soft px-4 py-2.5">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setUseWebSearch((prev) => !prev)}
-                  aria-pressed={useWebSearch}
+                  onClick={() => setMode("all")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                    useWebSearch
-                      ? "border-navy bg-navy text-ivory shadow-xs"
-                      : "border-line bg-ivory text-muted hover:border-brass hover:text-ink"
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    mode === "all"
+                      ? "bg-orange-600 text-white shadow-xs"
+                      : "border border-kd-line bg-white text-muted hover:border-orange-300 hover:text-ink"
                   )}
-                  title="Search live statutory precedents, High Court, and Supreme Court judgments on the web"
                 >
-                  <Globe className="h-3.5 w-3.5" aria-hidden />
-                  <span>Web & Precedents</span>
-                  {useWebSearch && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                  <Scale className="h-3 w-3" />
+                  <span>All Sources</span>
                 </button>
-                <p className="text-[11.5px] text-muted hidden sm:block">
-                  {useWebSearch
-                    ? "Searching Indian Kanoon, India Code & Web"
-                    : `${draft.length} / ${MESSAGE_MAX_LENGTH} · Scoped to matter record`}
-                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setMode("rag")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    mode === "rag"
+                      ? "bg-orange-600 text-white shadow-xs"
+                      : "border border-kd-line bg-white text-muted hover:border-orange-300 hover:text-ink"
+                  )}
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>Case Docs</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMode("graph")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    mode === "graph"
+                      ? "bg-orange-600 text-white shadow-xs"
+                      : "border border-kd-line bg-white text-muted hover:border-orange-300 hover:text-ink"
+                  )}
+                >
+                  <Network className="h-3 w-3" />
+                  <span>Legal Authorities</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMode("web")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    mode === "web"
+                      ? "bg-orange-600 text-white shadow-xs"
+                      : "border border-kd-line bg-white text-muted hover:border-orange-300 hover:text-ink"
+                  )}
+                >
+                  <Globe className="h-3 w-3" />
+                  <span>Web & Precedents</span>
+                </button>
               </div>
 
               <Button

@@ -71,7 +71,9 @@ export function Pill({
 /* ------------------------------------------------------------ evidence */
 
 export function EvidenceBadge({ page, paragraph, label = "Evidence", className }: { page?: number; paragraph?: number | string; label?: string; className?: string }) {
-  const locator = [page !== undefined ? `p. ${page}` : null, paragraph !== undefined && paragraph !== "" ? `¶ ${paragraph}` : null].filter(Boolean).join(" ");
+  const hasPage = page != null && page !== 0 && !isNaN(Number(page));
+  const hasParagraph = paragraph != null && paragraph !== "" && paragraph !== "null";
+  const locator = [hasPage ? `p. ${page}` : null, hasParagraph ? `¶ ${paragraph}` : null].filter(Boolean).join(" ");
   return (
     <Pill tone="brass" dot className={className}>
       {label}
@@ -92,7 +94,9 @@ export function citationMeta(kind?: string | null) {
 
 export function CitationBadge({ citation, caseId, index, className }: { citation: Citation; caseId?: string; index?: number; className?: string }) {
   const meta = citationMeta(citation.kind);
-  const locator = [citation.page !== undefined ? `p. ${citation.page}` : null, citation.paragraph !== undefined ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
+  const hasPage = citation.page != null && citation.page !== 0 && !isNaN(Number(citation.page));
+  const hasParagraph = citation.paragraph != null && citation.paragraph !== "" && citation.paragraph !== "null";
+  const locator = [hasPage ? `p. ${citation.page}` : null, hasParagraph ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
   const text = (
     <>
       {index !== undefined && <span className="font-serif text-[11px] italic normal-case tracking-normal">[{index}]</span>}

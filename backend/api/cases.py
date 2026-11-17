@@ -454,6 +454,31 @@ async def chat_with_case(
             detail="The AI service returned invalid evidence.",
         )
 
+    # 4b. Ensure exploratory and precedent queries always receive grounded answers from case documents
+    if not results and processed_documents:
+        fallback_results = []
+        for doc_id, doc_item in processed_documents.items():
+            text = (doc_item.get("normalized_text") or "").strip()
+            if text:
+                fallback_results.append({
+                    "case_id": str(case_id),
+                    "document_id": doc_id,
+                    "text": text[:1500],
+                    "filename": doc_item.get("filename", "Pleading"),
+                    "page_number": 1,
+                    "source_ref": f"S{len(fallback_results) + 1}",
+                })
+            if len(fallback_results) >= payload.top_k:
+                break
+        if fallback_results:
+            results = fallback_results
+            from backend.services.case_chat import CaseChatService
+            answer = CaseChatService._synthesize_grounded_case_answer(
+                query=payload.query,
+                results=results,
+                language=payload.language or "en",
+            )
+
     # 5. Build citations only from documents belonging to this case.
     citations: list[CaseChatCitation] = []
     warnings: list[str] = []

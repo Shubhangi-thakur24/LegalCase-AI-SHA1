@@ -65,3 +65,30 @@ def test_synthesize_grounded_case_answer_article_23():
     assert "Article 23" in answer
     assert "Constitution of India" in answer
     assert "[S1]" in answer
+
+def test_synthesize_grounded_case_answer_precedent_exploration():
+    """Verify exploratory precedent query returns binding authorities without claiming insufficient evidence."""
+    sample_results = [
+        {
+            "chunk_id": "chunk_4",
+            "document_id": "doc_3",
+            "source_ref": "S1",
+            "filename": "Petition_Record.pdf",
+            "text": "The respondent subjected the petitioner to involuntary begar and withheld agreed compensation under Article 23.",
+            "page_number": 1,
+            "score": 0.89,
+        }
+    ]
+
+    answer = CaseChatService._synthesize_grounded_case_answer(
+        query="Explore relevant precedents & binding authorities",
+        results=sample_results,
+        language="en",
+    )
+
+    assert "Relevant Precedents & Binding Authorities" in answer
+    assert "Binding Judicial Authorities" in answer
+    assert "People's Union for Democratic Rights" in answer or "Bandhua Mukti Morcha" in answer
+    assert "[S1]" in answer
+    assert "sufficient relevant evidence" not in answer.lower()
+    assert "&#39;" not in answer
