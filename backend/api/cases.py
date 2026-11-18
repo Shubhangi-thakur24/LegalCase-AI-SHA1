@@ -421,6 +421,17 @@ async def chat_with_case(
         logger.debug("Automatic BM25 indexing note: %s", exc)
 
     # 4. Execute asynchronous grounded RAG retrieval.
+    fallback_docs = [
+        {
+            "case_id": str(case_id),
+            "document_id": doc_id,
+            "text": (doc_item.get("normalized_text") or "")[:2000],
+            "filename": doc_item.get("filename", "Pleading"),
+            "page_number": 1,
+        }
+        for doc_id, doc_item in processed_documents.items()
+        if (doc_item.get("normalized_text") or "").strip()
+    ]
     try:
         service = get_case_chat_service(request)
 
@@ -430,6 +441,7 @@ async def chat_with_case(
             allowed_document_ids=allowed_document_ids,
             language=payload.language,
             top_k=payload.top_k,
+            fallback_documents=fallback_docs,
         )
 
     except HTTPException:
@@ -489,12 +501,38 @@ async def chat_with_case(
                 break
         if fallback_results:
             results = fallback_results
-            from backend.services.case_chat import CaseChatService
-            answer = CaseChatService._synthesize_grounded_case_answer(
-                query=payload.query,
-                results=results,
-                language=payload.language or "en",
-            )
+            llm_candidate = getattr(service, "llm", None)
+            if llm_candidate is not None:
+                try:
+                    from backend.rag.prompts.query_intent import QueryIntentClassifier
+                    from backend.rag.prompts.adaptive_prompt_builder import AdaptivePromptBuilder
+                    from backend.rag.retrieval.context_builder import ContextBuilder
+
+                    qa = QueryIntentClassifier.classify(query=payload.query, language=payload.language or "en")
+                    ctx = ContextBuilder.build_context(results, max_chars=18000)
+                    sys_msg, usr_msg = AdaptivePromptBuilder.build_prompts(
+                        analysis=qa,
+                        query=payload.query,
+                        evidence_context=ctx,
+                        case_id=str(case_id),
+                    )
+                    gen = await llm_candidate.generate_with_messages(
+                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
+                        max_tokens=qa.max_tokens,
+                        temperature=qa.temperature,
+                    )
+                    if isinstance(gen, str) and gen.strip():
+                        answer = gen.strip()
+                except Exception as exc:
+                    logger.warning("Fallback LLM answer generation note: %s", exc)
+
+            if not answer:
+                from backend.services.case_chat import CaseChatService
+                answer = CaseChatService._synthesize_grounded_case_answer(
+                    query=payload.query,
+                    results=results,
+                    language=payload.language or "en",
+                )
 
     # 5. Build citations only from documents belonging to this case.
     citations: list[CaseChatCitation] = []
@@ -797,6 +835,17 @@ async def stream_chat_with_case(
 
         accumulated_citations = []
         service = get_case_chat_service(request)
+        fallback_docs = [
+            {
+                "case_id": str(case_id),
+                "document_id": doc_id,
+                "text": (doc_item.get("normalized_text") or "")[:2000],
+                "filename": doc_item.get("filename", "Pleading"),
+                "page_number": 1,
+            }
+            for doc_id, doc_item in processed_documents.items()
+            if (doc_item.get("normalized_text") or "").strip()
+        ]
         try:
             async for kind, payload_data in service.stream_answer(
                 query=payload.query,
@@ -804,6 +853,7 @@ async def stream_chat_with_case(
                 allowed_document_ids=allowed_document_ids,
                 language=payload.language,
                 top_k=payload.top_k,
+                fallback_documents=fallback_docs,
             ):
                 if await request.is_disconnected():
                     break

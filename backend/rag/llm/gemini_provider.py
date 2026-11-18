@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, AsyncIterator
 from backend.core.config import get_settings
 from backend.rag.llm.llm_provider import OpenAICompatibleLLM
 
 logger = logging.getLogger(__name__)
 
-GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview")
+GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash-lite",)
 
 
 class GeminiLLM(OpenAICompatibleLLM):
@@ -71,3 +71,43 @@ class GeminiLLM(OpenAICompatibleLLM):
                 logger.warning("Gemini model %s call failed: %s. Trying next candidate...", candidate, exc)
 
         raise RuntimeError(f"All Gemini models exhausted. Last error: {last_exc}")
+
+    async def stream_with_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int = 1500,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        models_to_try = [self.model] + [m for m in GEMINI_FALLBACK_MODELS if m != self.model]
+        last_exc: Exception | None = None
+
+        for candidate in models_to_try:
+            self.model = candidate
+            try:
+                streamed_any = False
+                async for chunk in super().stream_with_messages(
+                    messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                ):
+                    streamed_any = True
+                    yield chunk
+                if streamed_any:
+                    return
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Gemini stream candidate %s failed: %s. Trying next candidate...", candidate, exc)
+
+        logger.info("Gemini streaming candidates exhausted. Attempting generate_with_messages fallback.")
+        try:
+            full_text = await self.generate_with_messages(
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+            if full_text:
+                yield full_text
+        except Exception as exc:
+            logger.error("Gemini full fallback generation also failed: %s", exc)
+            raise RuntimeError(f"Gemini streaming and generation exhausted: {last_exc or exc}") from exc

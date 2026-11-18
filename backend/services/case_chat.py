@@ -46,6 +46,7 @@ class CaseChatService:
         top_k: int = 5,
         tenant_id: str | None = None,
         workspace_id: str | None = None,
+        fallback_documents: list[dict[str, Any]] | None = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         """Retrieve authorized evidence and generate a grounded answer."""
 
@@ -143,6 +144,17 @@ class CaseChatService:
                             if len(results) >= top_k:
                                 break
 
+        if not results and fallback_documents:
+            for item in fallback_documents:
+                doc_id = item.get("document_id")
+                if not allowed_document_ids or (doc_id and doc_id in allowed_document_ids):
+                    v_item = dict(item)
+                    v_item["text"] = str(item.get("text") or "").strip()
+                    if v_item["text"]:
+                        results.append(v_item)
+                        if len(results) >= top_k:
+                            break
+
         if not results:
             return self._insufficient_evidence(normalized_language), []
 
@@ -175,7 +187,7 @@ class CaseChatService:
                 logger.warning("Live LLM generation failed: %s. Engaging dynamic synthesis fallback.", exc)
                 answer = None
 
-        if not isinstance(answer, str) or not answer.strip() or "sufficient relevant evidence" in answer.lower():
+        if not isinstance(answer, str) or not answer.strip():
             for idx, r in enumerate(results[:top_k], 1):
                 r["source_ref"] = f"S{idx}"
 
@@ -189,6 +201,11 @@ class CaseChatService:
 
         answer = answer.strip()
         cited_results = CitationVerifier.verify(answer, results)
+        if not cited_results and results:
+            for idx, r in enumerate(results[:top_k], 1):
+                if not r.get("source_ref"):
+                    r["source_ref"] = f"S{idx}"
+            cited_results = results[:top_k]
         return answer, cited_results
 
     async def stream_answer(
@@ -201,6 +218,7 @@ class CaseChatService:
         top_k: int = 5,
         tenant_id: str | None = None,
         workspace_id: str | None = None,
+        fallback_documents: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[tuple[str, Any]]:
         """Stream retrieved citations and token-by-token answer deltas."""
         normalized_query = query.strip()
@@ -254,6 +272,17 @@ class CaseChatService:
                             if len(results) >= top_k:
                                 break
 
+        if not results and fallback_documents:
+            for item in fallback_documents:
+                doc_id = item.get("document_id")
+                if not allowed_document_ids or (doc_id and doc_id in allowed_document_ids):
+                    v_item = dict(item)
+                    v_item["text"] = str(item.get("text") or "").strip()
+                    if v_item["text"]:
+                        results.append(v_item)
+                        if len(results) >= top_k:
+                            break
+
         for idx, r in enumerate(results[:top_k], 1):
             r["source_ref"] = f"S{idx}"
 
@@ -288,6 +317,22 @@ class CaseChatService:
                         yield ("token", chunk)
             except Exception as stream_err:
                 logger.warning("Streaming LLM generation failed: %s. Engaging dynamic fallback.", stream_err)
+
+        if not streamed and self.llm is not None and hasattr(self.llm, "generate_with_messages"):
+            try:
+                full_ans = await self.llm.generate_with_messages(
+                    [
+                        {"role": "system", "content": system_message},
+                        {"role": "user", "content": user_message},
+                    ],
+                    max_tokens=query_analysis.max_tokens,
+                    temperature=query_analysis.temperature,
+                )
+                if isinstance(full_ans, str) and full_ans.strip():
+                    streamed = True
+                    yield ("token", full_ans.strip())
+            except Exception as gen_err:
+                logger.warning("Fallback non-streaming LLM generation failed: %s", gen_err)
 
         if not streamed:
             answer = self._synthesize_grounded_case_answer(

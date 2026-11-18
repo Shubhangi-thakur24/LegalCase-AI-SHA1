@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, AsyncIterator
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,44 @@ class FailoverLLM:
             temperature=temperature,
             response_format=response_format,
         )
+
+    async def stream_with_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int = 1500,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        """Stream token deltas from primary or failover directly to fallback."""
+        if not self._is_primary_on_cooldown() and hasattr(self.primary, "stream_with_messages"):
+            try:
+                streamed_any = False
+                async for chunk in self.primary.stream_with_messages(
+                    messages, max_tokens=max_tokens, temperature=temperature
+                ):
+                    streamed_any = True
+                    yield chunk
+                if streamed_any:
+                    return
+            except Exception as exc:
+                if self._is_failover_trigger(exc):
+                    self._mark_primary_rate_limited(str(exc))
+                else:
+                    logger.warning("Primary LLM streaming error: %s. Engaging fallback.", exc)
+                    self._mark_primary_rate_limited(str(exc))
+
+        logger.info("Routing streaming LLM request to fallback provider (%s)", getattr(self.fallback, "model", "gemini"))
+        if hasattr(self.fallback, "stream_with_messages"):
+            async for chunk in self.fallback.stream_with_messages(
+                messages, max_tokens=max_tokens, temperature=temperature
+            ):
+                yield chunk
+        elif hasattr(self.fallback, "generate_with_messages"):
+            full_text = await self.fallback.generate_with_messages(
+                messages, max_tokens=max_tokens, temperature=temperature
+            )
+            if full_text:
+                yield full_text
 
     async def generate(self, prompt: str) -> str:
         return await self.generate_with_messages([{"role": "user", "content": prompt}])

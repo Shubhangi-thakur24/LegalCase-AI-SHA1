@@ -1,4 +1,4 @@
-﻿"""Redis connection management for KanoonDrishti AI."""
+"""Redis connection management for LegalCase AI."""
 
 import logging
 
@@ -28,11 +28,13 @@ async def check_redis_connection(client: Redis) -> bool:
     """Return False when Redis is unavailable."""
     try:
         return bool(await client.ping())
-    except RedisError:
-        logger.warning("Redis health check failed", exc_info=True)
+    except RedisError as exc:
+        logger.warning("Redis health check failed (%s: %s)", type(exc).__name__, exc)
         return False
 
 
 async def close_redis_client(client: Redis) -> None:
     """Close the Redis client and its connections."""
     await client.aclose()
+
+
