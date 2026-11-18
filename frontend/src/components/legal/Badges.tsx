@@ -207,7 +207,16 @@ export function CaseStatus({ status, className }: { status: CaseStatusValue | st
 
 const PROCESSING: Record<ProcessingStatusValue, { tone: Tone; label: string; icon: ReactNode }> = {
   queued: { tone: "neutral", label: "Queued", icon: <Clock className="h-3 w-3" aria-hidden /> },
-  processing: { tone: "indigo", label: "Processing", icon: <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> },
+  processing: {
+    tone: "indigo",
+    label: "Processing",
+    icon: (
+      <span className="relative flex items-center justify-center">
+        <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden />
+        <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-copper animate-ping" aria-hidden />
+      </span>
+    ),
+  },
   processed: { tone: "success", label: "Processed", icon: <Check className="h-3 w-3" aria-hidden /> },
   failed: { tone: "danger", label: "Failed", icon: <CircleAlert className="h-3 w-3" aria-hidden /> },
   needs_review: { tone: "warning", label: "Needs review", icon: <TriangleAlert className="h-3 w-3" aria-hidden /> },

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { EASE } from "@/components/ui/Motion";
 
@@ -10,6 +11,12 @@ export function AuthLoading({
   label?: string;
   fullScreen?: boolean;
 }) {
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div
       role="status"
@@ -36,6 +43,11 @@ export function AuthLoading({
 
       <p className="mt-8 font-serif text-[1.4rem] font-medium text-ink">{label}</p>
       <p className="mt-2 text-[13.5px] text-muted">This takes only a moment.</p>
+      {seconds >= 3 && (
+        <p className="mt-2 text-[12px] italic text-amber-800">
+          Connecting to chamber servers ({seconds}s)… Setting up secure environment.
+        </p>
+      )}
 
       <div className="mt-6 h-px w-40 overflow-hidden bg-line" aria-hidden>
         <motion.div

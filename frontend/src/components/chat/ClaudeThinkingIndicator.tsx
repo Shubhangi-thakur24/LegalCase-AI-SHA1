@@ -290,8 +290,13 @@ export function ClaudeThinkingIndicator({
             {isGenerating ? (
               <span className="flex items-center gap-2">
                 <span className="font-semibold text-amber-950">
-                  {isHindi ? `विधिक विश्लेषण प्रक्रिया جاری है (${displayTime}s)...` : `Thinking (${displayTime}s)...`}
+                  {isHindi ? `विधिक विश्लेषण प्रक्रिया जारी है (${displayTime}s)...` : `Thinking (${displayTime}s)...`}
                 </span>
+                {displayTime >= 4 && (
+                  <span className="hidden sm:inline text-[11px] italic text-amber-800 font-normal">
+                    · Synthesizing precedents & statutory provisions
+                  </span>
+                )}
                 {role && (
                   <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
                     {role}

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/utils/cn";
 import { EASE } from "./Motion";
@@ -21,6 +22,12 @@ export function LegalObjectLoader({
   className?: string;
 }) {
   const reduce = useReducedMotion();
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <div
@@ -75,6 +82,16 @@ export function LegalObjectLoader({
 
       <p className={cn("font-serif font-medium text-ink", compact ? "mt-2 text-[15px]" : "mt-3 text-[1.15rem]")}>{label}</p>
       {detail && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed text-muted">{detail}</p>}
+      {seconds >= 3 && (
+        <motion.p
+          initial={reduce ? false : { opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] italic text-amber-800"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-brass animate-ping" aria-hidden />
+          Service is retrieving records ({seconds}s) · Still working on your request…
+        </motion.p>
+      )}
       <span className="sr-only">Please wait.</span>
     </div>
   );

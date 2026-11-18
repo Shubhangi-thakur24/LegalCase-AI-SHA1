@@ -26,11 +26,14 @@ import {
 import type { AnalysisReport, CaseDetail } from "@/api/types";
 import { useCase } from "@/components/layout/CaseWorkspaceLayout";
 import { Button } from "@/components/ui/Button";
+import { AnimatedWorkingIcon } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
 import { formatDate } from "@/utils/format";
 import {
   getEnhancedCaseAnalysis,
   getCachedAnalysis,
+  createInitialReport,
+  askCaseAnalysisCopilot,
 } from "@/services/legalAnalysisService";
 
 type ActiveTab = "document" | "summary" | "review" | "qa";
@@ -39,8 +42,8 @@ export default function CaseAnalysisPage() {
   const caseDetail = useCase();
   const [activeTab, setActiveTab] = useState<ActiveTab>("document");
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState<AnalysisReport>(() =>
-    getEnhancedCaseAnalysis(caseDetail) as unknown as AnalysisReport
+  const [report, setReport] = useState<AnalysisReport>(
+    () => getCachedAnalysis(caseDetail.id) ?? createInitialReport(caseDetail)
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedClauseId, setSelectedClauseId] = useState<string | null>(null);
@@ -84,19 +87,19 @@ export default function CaseAnalysisPage() {
     }
   };
 
-  const handleAskQa = (queryText: string) => {
+  const handleAskQa = async (queryText: string) => {
     if (!queryText.trim() || qaLoading) return;
     setQaLoading(true);
     setQaAnswer(null);
-    setTimeout(() => {
+    try {
+      const activeCtx = report.summary || caseDetail.description || caseDetail.facts || "";
+      const ans = await askCaseAnalysisCopilot(caseDetail.id, queryText, activeCtx);
+      setQaAnswer(ans);
+    } catch {
+      setQaAnswer("Unable to synthesize real-time answer at this moment.");
+    } finally {
       setQaLoading(false);
-      setQaAnswer(
-        `Analysis for "${queryText}": Based on Indian jurisprudence and statutory provisions, ` +
-          `the clause in question must strictly conform with Section 27 of the Indian Contract Act, 1872 ` +
-          `and procedural mandates under the 2023 enacted criminal/civil codes. ` +
-          `Any restrictive covenant operating post-termination is prima facie void as held in Percept D'Mark v. Zaheer Khan (2006).`
-      );
-    }, 700);
+    }
   };
 
   const distribution = report.clauseDistribution ?? {
@@ -150,6 +153,20 @@ export default function CaseAnalysisPage() {
           </Link>
         </div>
       </div>
+
+      {loading && (
+        <div className="flex items-center gap-3 rounded-xl border border-brass/45 bg-paper p-4 shadow-sm" role="status">
+          <AnimatedWorkingIcon variant="scale" size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="font-serif text-[14px] font-semibold text-ink">
+              Re-analyzing case matter & statutes…
+            </p>
+            <p className="text-[12px] text-muted">
+              Extracting provisions, evaluating precedent risk score, and synthesizing judicial issues…
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-Column Interface Matching Uploaded Reference Layout */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -476,6 +493,13 @@ export default function CaseAnalysisPage() {
                 </Button>
               </div>
 
+              {qaLoading && (
+                <div className="flex items-center gap-2.5 rounded-lg border border-brass/40 bg-paper/80 p-3 text-[12.5px] text-muted" role="status">
+                  <AnimatedWorkingIcon variant="ai" size="xs" />
+                  <span>Analyzing inquiry against document clauses and statutory provisions…</span>
+                </div>
+              )}
+
               {qaAnswer && (
                 <div className="rounded-xl border border-orange-200 bg-orange-50/60 p-4 font-serif text-[14px] leading-relaxed text-ink">
                   <div className="mb-2 flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase text-orange-800">
@@ -592,17 +616,17 @@ export default function CaseAnalysisPage() {
               {/* Stacked Progress Bar */}
               <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
-                  style={{ width: `${(distribution.high / distribution.total) * 100}%` }}
+                  style={{ width: `${distribution.total > 0 ? (distribution.high / distribution.total) * 100 : 0}%` }}
                   className="bg-red-500"
                   title={`${distribution.high} high risk clauses`}
                 />
                 <div
-                  style={{ width: `${(distribution.medium / distribution.total) * 100}%` }}
+                  style={{ width: `${distribution.total > 0 ? (distribution.medium / distribution.total) * 100 : 0}%` }}
                   className="bg-amber-500"
                   title={`${distribution.medium} medium risk clauses`}
                 />
                 <div
-                  style={{ width: `${(distribution.low / distribution.total) * 100}%` }}
+                  style={{ width: `${distribution.total > 0 ? (distribution.low / distribution.total) * 100 : 0}%` }}
                   className="bg-emerald-500"
                   title={`${distribution.low} low risk clauses`}
                 />

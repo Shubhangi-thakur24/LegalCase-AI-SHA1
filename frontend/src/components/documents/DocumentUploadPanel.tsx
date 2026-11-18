@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { motion } from "framer-motion";
 import { FileText, Upload, X } from "lucide-react";
 import type { CaseDocument } from "@/api/types";
 import type { UserFacingError } from "@/api/client";
@@ -6,7 +7,8 @@ import { formatBytes } from "@/utils/format";
 import { cn } from "@/utils/cn";
 import { ProcessingStatus } from "@/components/legal/Badges";
 import { Button } from "@/components/ui/Button";
-import { ErrorState, InlineNotice } from "@/components/ui/States";
+import { ErrorState, InlineNotice, AnimatedWorkingIcon } from "@/components/ui/States";
+import { CaseCameraCapture } from "@/components/documents/CaseCameraCapture";
 
 interface DocumentUploadPanelProps {
   connected: boolean;
@@ -108,10 +110,21 @@ export function DocumentUploadPanel({ connected, uploading, error, uploaded, onU
             disabled={uploading || !connected}
             onChange={handleInput}
           />
-          <Button type="button" variant="secondary" size="sm" disabled={uploading || !connected} onClick={() => inputRef.current?.click()}>
-            Choose file
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={uploading || !connected} onClick={() => inputRef.current?.click()}>
+              Choose file
+            </Button>
+          </div>
         </div>
+
+        {connected && (
+          <div className="mt-4 border-t border-line pt-4">
+            <CaseCameraCapture
+              disabled={uploading}
+              onConfirm={(file) => selectFile(file)}
+            />
+          </div>
+        )}
 
         {selected && (
           <div className="mt-5 flex flex-col gap-4 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -133,6 +146,29 @@ export function DocumentUploadPanel({ connected, uploading, error, uploaded, onU
           </div>
         )}
 
+        {uploading && (
+          <div className="mt-4 rounded border border-brass/40 bg-paper/90 p-4" role="status" aria-live="polite">
+            <div className="flex items-center gap-3">
+              <AnimatedWorkingIcon variant="upload" size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="font-serif text-[14px] font-semibold text-ink">
+                  Uploading and ingesting document…
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-muted">
+                  Streaming file payload · Validating format · Queuing for OCR text extraction & indexing
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-line" aria-hidden>
+              <motion.div
+                className="h-full bg-brass"
+                animate={{ width: ["15%", "85%", "95%"] }}
+                transition={{ duration: 3.5, ease: "easeInOut", repeat: Infinity }}
+              />
+            </div>
+          </div>
+        )}
+
         {validation && <p role="alert" className="field-error">{validation}</p>}
       </div>
 
@@ -142,12 +178,27 @@ export function DocumentUploadPanel({ connected, uploading, error, uploaded, onU
         </InlineNotice>
       )}
       {uploaded && (
-        <InlineNotice tone="success" className="mt-4">
-          <span className="inline-flex flex-wrap items-center gap-2">
-            The document was accepted by the service.
+        <div className="mt-4 rounded border border-brass/40 bg-paper p-3.5">
+          <div className="flex items-center gap-3">
+            <AnimatedWorkingIcon
+              variant={uploaded.status === "processing" ? "document" : "service"}
+              size="xs"
+            />
+            <div className="min-w-0 flex-1 text-[12.5px] text-muted">
+              <span className="font-medium text-ink">
+                {uploaded.name} was accepted by the service.
+              </span>{" "}
+              {uploaded.status === "processing" ? (
+                <span className="text-copper font-medium">
+                  OCR extraction & semantic legal indexing actively in progress…
+                </span>
+              ) : (
+                <span>Queued in processing pipeline.</span>
+              )}
+            </div>
             <ProcessingStatus status={uploaded.status} />
-          </span>
-        </InlineNotice>
+          </div>
+        </div>
       )}
       {error && (
         <ErrorState

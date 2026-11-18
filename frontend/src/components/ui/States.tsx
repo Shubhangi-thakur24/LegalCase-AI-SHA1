@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CircleAlert, Inbox, RefreshCw, Unplug } from "lucide-react";
 import { notConnectedError, type FailureKind, type UserFacingError } from "@/api/client";
@@ -6,21 +6,66 @@ import type { Resource } from "@/hooks/useResource";
 import { cn } from "@/utils/cn";
 import { EASE } from "./Motion";
 import { Button, ButtonLink } from "./Button";
+import { AnimatedWorkingIcon, type WorkingIconVariant } from "./AnimatedWorkingIcon";
+export { AnimatedWorkingIcon, WorkingIndicator, type WorkingIconVariant, type WorkingIconSize } from "./AnimatedWorkingIcon";
 
 /* ------------------------------------------------------------ loading */
 
-export function LoadingState({ label = "Loading", compact = false, className }: { label?: string; compact?: boolean; className?: string }) {
+export function LoadingState({
+  label = "Loading",
+  detail,
+  compact = false,
+  variant = "scale",
+  className,
+}: {
+  label?: string;
+  detail?: string;
+  compact?: boolean;
+  variant?: WorkingIconVariant;
+  className?: string;
+}) {
   const reduce = useReducedMotion();
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const isSlow = seconds >= 3;
+
   return (
-    <div role="status" aria-live="polite" className={cn("flex flex-col items-start gap-3", compact ? "py-4" : "py-12", className)}>
-      <div className="h-px w-32 overflow-hidden bg-line" aria-hidden>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "flex flex-col items-center justify-center text-center gap-3",
+        compact ? "py-4" : "py-10",
+        className
+      )}
+    >
+      <AnimatedWorkingIcon variant={variant} size={compact ? "sm" : "md"} />
+      <div className="max-w-md">
+        <p className="font-serif text-[15px] italic text-ink">{label}…</p>
+        {detail && <p className="mt-1 text-[12px] text-muted">{detail}</p>}
+        {isSlow && (
+          <motion.p
+            initial={reduce ? false : { opacity: 0, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] italic text-amber-800"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-brass animate-ping" aria-hidden />
+            Service is processing ({seconds}s) · Still working on your request…
+          </motion.p>
+        )}
+      </div>
+      <div className="h-px w-28 overflow-hidden bg-line" aria-hidden>
         <motion.div
           className="h-full w-1/3 bg-brass"
           animate={reduce ? undefined : { x: ["-100%", "300%"] }}
           transition={{ duration: 1.4, ease: EASE, repeat: Infinity }}
         />
       </div>
-      <p className="font-serif text-[15px] italic text-muted">{label}…</p>
     </div>
   );
 }
@@ -163,6 +208,8 @@ interface BoundaryProps<T> {
   resource: Resource<T> & { reload: () => void };
   children: (data: T) => ReactNode;
   loadingLabel?: string;
+  loadingDetail?: string;
+  loadingVariant?: WorkingIconVariant;
   loading?: ReactNode;
   isEmpty?: (data: T) => boolean;
   empty?: ReactNode;
@@ -175,9 +222,26 @@ interface BoundaryProps<T> {
 }
 
 /** Renders the right state for a resource so pages never re-implement it. */
-export function ResourceBoundary<T>({ resource, children, loadingLabel, loading, isEmpty, empty, idle, notFound, forbidden, unauthorized, notConnected, compact }: BoundaryProps<T>) {
+export function ResourceBoundary<T>({
+  resource,
+  children,
+  loadingLabel,
+  loadingDetail,
+  loadingVariant,
+  loading,
+  isEmpty,
+  empty,
+  idle,
+  notFound,
+  forbidden,
+  unauthorized,
+  notConnected,
+  compact,
+}: BoundaryProps<T>) {
   if (resource.status === "idle") return <>{idle ?? null}</>;
-  if (resource.status === "loading" && resource.data === undefined) return <>{loading ?? <LoadingState label={loadingLabel} compact={compact} />}</>;
+  if (resource.status === "loading" && resource.data === undefined) {
+    return <>{loading ?? <LoadingState label={loadingLabel} detail={loadingDetail} variant={loadingVariant} compact={compact} />}</>;
+  }
   if (resource.status === "error") {
     if (resource.error.kind === "not_found" && notFound) return <>{notFound}</>;
     if (resource.error.kind === "forbidden" && forbidden) return <>{forbidden}</>;
