@@ -1,4 +1,4 @@
-"""Multilingual embedding service for KanoonDrishti AI."""
+"""Multilingual embedding service for LegalCase AI."""
 
 from __future__ import annotations
 
@@ -49,9 +49,14 @@ class EmbeddingService:
 
         # Avoid initializing TensorFlow as an unnecessary dependency.
         os.environ.setdefault("USE_TF", "0")
+        os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
 
-        self.tokenizer = AutoTokenizer.from_pretrained(self._model_name)
-        self.model = AutoModel.from_pretrained(self._model_name)
+        try:
+            self.tokenizer = AutoTokenizer.from_pretrained(self._model_name, local_files_only=True)
+            self.model = AutoModel.from_pretrained(self._model_name, local_files_only=True)
+        except Exception:
+            self.tokenizer = AutoTokenizer.from_pretrained(self._model_name)
+            self.model = AutoModel.from_pretrained(self._model_name)
         self.model.to(self.device)
         self.model.eval()
 
@@ -164,3 +169,4 @@ class EmbeddingService:
     ) -> list[list[float]]:
         """Compatibility alias for document embedding."""
         return self.embed_documents(texts)
+

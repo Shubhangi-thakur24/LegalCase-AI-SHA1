@@ -92,6 +92,27 @@ def ensure_database_running(
         return False
 
     pg_ctl, data_dir, log_file = install
+
+    # Clean up stale postmaster.pid from ungraceful shutdown/restarts
+    pid_file = data_dir / "postmaster.pid"
+    if pid_file.exists():
+        try:
+            with open(pid_file, "r", encoding="utf-8") as f:
+                first_line = f.readline().strip()
+            if first_line.isdigit():
+                stale_pid = int(first_line)
+                is_alive = False
+                try:
+                    import psutil
+                    is_alive = psutil.pid_exists(stale_pid)
+                except Exception:
+                    pass
+                if not is_alive:
+                    logger.info("Cleaning up stale PostgreSQL postmaster.pid (PID %d is dead).", stale_pid)
+                    pid_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+
     logger.info("Attempting automatic background start of PostgreSQL using %s...", pg_ctl)
 
     try:

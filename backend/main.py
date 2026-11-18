@@ -1,9 +1,10 @@
 
 """FastAPI application entry point for LegalCase AI."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, cast
+from typing import Any, AsyncIterator, cast
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -106,12 +107,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             if app.state.qdrant_available:
                 logger.info("Qdrant connection established.")
-                try:
-                    from backend.services.case_chat_factory import _create_case_chat_service
-                    _create_case_chat_service(app.state)
-                    logger.info("RAG and Case Chat pipeline pre-warmed successfully.")
-                except Exception as rag_err:
-                    logger.warning("RAG pre-warm deferred to first request: %s", rag_err)
+                
+                async def _background_rag_prewarm(state: Any) -> None:
+                    try:
+                        from backend.services.case_chat_factory import _create_case_chat_service
+                        await asyncio.to_thread(_create_case_chat_service, state)
+                        logger.info("RAG and Case Chat pipeline pre-warmed in background.")
+                    except Exception as rag_err:
+                        logger.debug("Background RAG pre-warm deferred: %s", rag_err)
+
+                asyncio.create_task(_background_rag_prewarm(app.state))
             else:
                 logger.warning(
                     "Qdrant is unavailable. "
@@ -148,11 +153,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from backend.knowledge_graph.connection import verify_neo4j_connection
             kg_status = await verify_neo4j_connection()
             if kg_status.get("connected"):
-                logger.info("Neo4j Knowledge Graph connected.")
+                logger.info("Knowledge Graph: Neo4j cluster connected.")
             else:
-                logger.info("Neo4j Knowledge Graph status: %s (RAG will use dense vector fallback).", kg_status.get("reason", "offline"))
+                logger.info("Knowledge Graph status: %s", kg_status.get("reason", "Local in-memory graph active."))
         except Exception as kg_err:
-            logger.info("Neo4j Knowledge Graph check deferred: %s", kg_err)
+            logger.info("Knowledge Graph status check deferred: %s", kg_err)
 
         yield
 

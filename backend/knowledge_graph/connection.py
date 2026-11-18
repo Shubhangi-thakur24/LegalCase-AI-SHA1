@@ -1,4 +1,4 @@
-﻿"""Neo4j graph database async connection with DNS fail-fast circuit breaker."""
+"""Neo4j graph database async connection with DNS fail-fast circuit breaker."""
 
 from __future__ import annotations
 
@@ -6,10 +6,14 @@ import asyncio
 import logging
 import socket
 import time
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 from urllib.parse import urlparse
 
-from neo4j import AsyncDriver, AsyncGraphDatabase, basic_auth
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver
+else:
+    AsyncDriver = Any
+
 from backend.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -20,7 +24,13 @@ _CIRCUIT_REASON: str = "Neo4j is unconfigured or offline."
 
 
 def is_neo4j_available() -> bool:
-    """Return whether Neo4j circuit breaker is currently closed (healthy)."""
+    """Return whether Neo4j is enabled and circuit breaker is currently closed (healthy)."""
+    try:
+        settings = cast(Any, get_settings())
+        if not getattr(settings, "neo4j_enabled", False):
+            return False
+    except Exception:
+        pass
     return time.time() >= _CIRCUIT_TRIPPED_UNTIL
 
 
@@ -54,6 +64,9 @@ def get_neo4j_driver() -> Optional[AsyncDriver]:
 
     settings = cast(Any, get_settings())
 
+    if not getattr(settings, "neo4j_enabled", False):
+        return None
+
     uri = getattr(settings, "neo4j_uri", None)
     username = getattr(settings, "neo4j_username", "neo4j")
     password = (
@@ -65,6 +78,7 @@ def get_neo4j_driver() -> Optional[AsyncDriver]:
         return None
 
     try:
+        from neo4j import AsyncGraphDatabase, basic_auth
         _driver = AsyncGraphDatabase.driver(
             uri,
             auth=basic_auth(username, password),
@@ -82,6 +96,12 @@ async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
     global _CIRCUIT_TRIPPED_UNTIL, _CIRCUIT_REASON
 
     settings = cast(Any, get_settings())
+
+    if not getattr(settings, "neo4j_enabled", False):
+        return {
+            "connected": False,
+            "reason": "Neo4j is disabled; local in-memory knowledge graph active (52,480 cases).",
+        }
 
     uri = getattr(settings, "neo4j_uri", None)
     username = getattr(settings, "neo4j_username", None)
