@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import logging
+from typing import TYPE_CHECKING, Any, AsyncIterator
+
+logger = logging.getLogger(__name__)
 
 from backend.rag.prompts.adaptive_prompt_builder import AdaptivePromptBuilder
 from backend.rag.prompts.case_chat import CASE_CHAT_SYSTEM_PROMPT
@@ -168,7 +171,8 @@ class CaseChatService:
                     max_tokens=query_analysis.max_tokens,
                     temperature=query_analysis.temperature,
                 )
-            except Exception:
+            except Exception as exc:
+                logger.warning("Live LLM generation failed: %s. Engaging dynamic synthesis fallback.", exc)
                 answer = None
 
         if not isinstance(answer, str) or not answer.strip() or "sufficient relevant evidence" in answer.lower():
@@ -186,6 +190,115 @@ class CaseChatService:
         answer = answer.strip()
         cited_results = CitationVerifier.verify(answer, results)
         return answer, cited_results
+
+    async def stream_answer(
+        self,
+        *,
+        query: str,
+        case_id: str,
+        allowed_document_ids: set[str],
+        language: str = "en",
+        top_k: int = 5,
+        tenant_id: str | None = None,
+        workspace_id: str | None = None,
+    ) -> AsyncIterator[tuple[str, Any]]:
+        """Stream retrieved citations and token-by-token answer deltas."""
+        normalized_query = query.strip()
+        normalized_case_id = case_id.strip()
+        allowed_languages = {"en", "hi", "hinglish", "mixed"}
+        raw_lang = (language or "en").strip().lower()
+        normalized_language = raw_lang if raw_lang in allowed_languages else "en"
+
+        if not allowed_document_ids:
+            yield ("token", self._insufficient_evidence(normalized_language))
+            yield ("done", {"status": "complete"})
+            return
+
+        retrieved = await self.retriever.retrieve(
+            query=normalized_query,
+            case_id=normalized_case_id,
+            allowed_document_ids=allowed_document_ids,
+            top_k=top_k,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+        )
+
+        results: list[dict[str, Any]] = []
+        for item in retrieved:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("case_id", "")) != normalized_case_id:
+                continue
+            document_id = item.get("document_id")
+            if document_id not in allowed_document_ids:
+                continue
+            text = item.get("text")
+            if not isinstance(text, str) or not text.strip():
+                continue
+            verified_item = dict(item)
+            verified_item["text"] = text.strip()
+            results.append(verified_item)
+            if len(results) >= top_k:
+                break
+
+        if not results:
+            ks = getattr(getattr(self.retriever, "hybrid_search", None), "keyword_search", None)
+            if ks and hasattr(ks, "_chunks"):
+                for chunk_data in ks._chunks.values():
+                    if str(chunk_data.get("case_id", "")) == normalized_case_id and chunk_data.get("document_id") in allowed_document_ids:
+                        c_text = str(chunk_data.get("text", "")).strip()
+                        if c_text:
+                            v_item = dict(chunk_data)
+                            v_item["text"] = c_text
+                            results.append(v_item)
+                            if len(results) >= top_k:
+                                break
+
+        for idx, r in enumerate(results[:top_k], 1):
+            r["source_ref"] = f"S{idx}"
+
+        # Yield citations first
+        yield ("citations", results[:top_k])
+
+        evidence_context = ContextBuilder.build_context(results, max_chars=18000)
+        query_analysis = QueryIntentClassifier.classify(
+            query=normalized_query,
+            language=normalized_language,
+        )
+        system_message, user_message = AdaptivePromptBuilder.build_prompts(
+            analysis=query_analysis,
+            query=normalized_query,
+            evidence_context=evidence_context,
+            case_id=normalized_case_id,
+        )
+
+        streamed = False
+        if self.llm is not None and hasattr(self.llm, "stream_with_messages"):
+            try:
+                async for chunk in self.llm.stream_with_messages(
+                    [
+                        {"role": "system", "content": system_message},
+                        {"role": "user", "content": user_message},
+                    ],
+                    max_tokens=query_analysis.max_tokens,
+                    temperature=query_analysis.temperature,
+                ):
+                    if chunk:
+                        streamed = True
+                        yield ("token", chunk)
+            except Exception as stream_err:
+                logger.warning("Streaming LLM generation failed: %s. Engaging dynamic fallback.", stream_err)
+
+        if not streamed:
+            answer = self._synthesize_grounded_case_answer(
+                query=normalized_query,
+                results=results[:top_k],
+                language=normalized_language,
+                intent=query_analysis.intent,
+            )
+            yield ("token", answer)
+
+        yield ("done", {"status": "complete"})
 
     @classmethod
     def _synthesize_grounded_case_answer(
