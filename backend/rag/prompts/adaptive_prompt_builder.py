@@ -30,6 +30,19 @@ class AdaptivePromptBuilder:
             "2. Key Parties & Roles: Complainant/victim, accused/petitioners, and investigative officers.\n"
             "3. Core Charges & Status: Sections invoked, current stage (FIR, charge-sheet, trial, appeal)."
         ),
+        LegalQueryIntent.DRAFTING: (
+            "\n\n### LEGAL DOCUMENT DRAFTING & TEMPLATE DIRECTIVE\n"
+            "1. Formal Pleading Conventions: Draft a comprehensive, professionally structured legal petition, notice, or affidavit.\n"
+            "   - Header: Forum / Hon'ble Court Designation\n"
+            "   - Case Title & Cause Details: FIR No., P.S., Offence Sections, District\n"
+            "   - Memo of Parties: Petitioner / Applicant vs. Respondent / State\n"
+            "   - Synopsis & Chronological List of Dates\n"
+            "   - Ground-by-Ground Numbered Assertions citing facts of record [S1], [S2]\n"
+            "   - Specific Prayer Clause: Clearly articulated prayers for interim and final relief\n"
+            "   - Verification & Affidavit Clause\n"
+            "2. Custom Template Execution: If the user supplied an existing template or format, strictly adopt that structure and fill all placeholders using the verified case facts.\n"
+            "3. Supportive Demeanor: Provide encouraging, actionable advice on document filing prerequisites (court fee, annexures, process fee)."
+        ),
         LegalQueryIntent.GENERAL: (
             "\n\n### GENERAL LEGAL ANALYSIS DIRECTIVE\n"
             "1. Provide a direct, authoritative legal explanation strictly anchored to the supplied evidence.\n"

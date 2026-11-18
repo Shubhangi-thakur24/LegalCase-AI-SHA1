@@ -86,6 +86,7 @@ const CITATION_TONE: Record<string, { tone: Tone; label: string }> = {
   evidence: { tone: "brass", label: "Evidence" },
   legal_source: { tone: "navy", label: "Legal source" },
   retrieved_case: { tone: "walnut", label: "Retrieved case" },
+  web: { tone: "navy", label: "Live Web" },
 };
 
 export function citationMeta(kind?: string | null) {

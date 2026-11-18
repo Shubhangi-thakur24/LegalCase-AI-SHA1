@@ -92,3 +92,38 @@ def test_synthesize_grounded_case_answer_precedent_exploration():
     assert "[S1]" in answer
     assert "sufficient relevant evidence" not in answer.lower()
     assert "&#39;" not in answer
+
+def test_web_search_settings_and_connectors_enabled():
+    """Verify live web research settings and connectors are enabled by default."""
+    from backend.core.config import get_settings
+    from backend.web_research.bootstrap import build_registry
+
+    settings = get_settings()
+    assert settings.web_search_enabled is True
+    assert "indiankanoon.org" in settings.web_search_host_allowlist
+    assert "duckduckgo.com" in settings.web_search_host_allowlist
+
+    registry = build_registry()
+    ddg = registry.get("duckduckgo")
+    assert ddg is not None
+    assert ddg.enabled is True
+    ik = registry.get("indian_kanoon")
+    assert ik is not None
+    assert ik.enabled is True
+
+def test_case_chat_web_citation_schema():
+    """Verify CaseChatCitation supports live web citations with kind and source_url."""
+    from backend.schemas.case_chat import CaseChatCitation
+
+    cit = CaseChatCitation(
+        source_ref="W1",
+        label="Supreme Court Landmark Judgment on Section 482",
+        kind="web",
+        source_url="https://indiankanoon.org/doc/123456/",
+        quote="Inherent powers of the High Court to prevent abuse of judicial process.",
+    )
+
+    assert cit.source_ref == "W1"
+    assert cit.kind == "web"
+    assert cit.source_url == "https://indiankanoon.org/doc/123456/"
+    assert "Inherent powers" in cit.quote

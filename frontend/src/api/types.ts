@@ -194,6 +194,10 @@ export interface ChatMessage {
   agent?: string | null;
   confidence?: number | null;
   thoughtDurationSeconds?: number | null;
+  thinkingProcess?: string[] | null;
+  rolePersona?: string | null;
+  attachedFiles?: Array<{ name: string; size?: number; type?: string }> | null;
+  attachedImages?: Array<{ name: string; url?: string }> | null;
 }
 
 /* --------------------------------------------------------- legal document search */

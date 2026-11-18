@@ -117,6 +117,17 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from_email: str = "noreply@legalcase.local"
     smtp_use_tls: bool = True
+    # Live web research & search connectors configuration
+    web_search_enabled: bool = True
+    web_search_provider: str = "duckduckgo"
+    web_search_timeout_seconds: int = 15
+    web_search_max_results: int = 10
+    web_search_max_retries: int = 2
+    web_search_rate_limit_per_minute: int = 30
+    web_search_host_allowlist: str = (
+        "firecrawl.com,html.firecrawl.com,indiacode.nic.in,main.sci.gov.in,"
+        "services.ecourts.gov.in,ecourts.gov.in,indiankanoon.org,duckduckgo.com,html.duckduckgo.com"
+    )
 
     @field_validator("environment")
     @classmethod

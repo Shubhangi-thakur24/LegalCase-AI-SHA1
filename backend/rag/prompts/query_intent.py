@@ -10,6 +10,7 @@ class LegalQueryIntent(str, Enum):
     EVIDENTIARY = "evidentiary"
     STRATEGY = "strategy"
     SUMMARY = "summary"
+    DRAFTING = "drafting"
     GENERAL = "general"
 
 
@@ -34,8 +35,13 @@ class QueryIntentClassifier:
         re.IGNORECASE,
     )
     _STRATEGY_RE = re.compile(
-        r"\b(bail|anticipatory|quash|discharge|maintainab|ground|draft|relief|prayer|interim|stay|appeal|revision|zamanat)\b|"
+        r"\b(bail|anticipatory|quash|discharge|maintainab|ground|relief|prayer|interim|stay|appeal|revision|zamanat)\b|"
         r"(जमानत|खारिज|याचिका|रणनीति|अपील)",
+        re.IGNORECASE,
+    )
+    _DRAFTING_RE = re.compile(
+        r"\b(template|format|petition|pleading|legal notice|affidavit|vakalatnama|plaint|written statement|draft contract|draft agreement|draft document)\b|"
+        r"(प्रारूप|टेम्प्लेट|नोटिस प्रारूप|हलफनामा|याचिका प्रारूप)",
         re.IGNORECASE,
     )
     _SUMMARY_RE = re.compile(
@@ -50,9 +56,23 @@ class QueryIntentClassifier:
         text = query.strip()
         detected_lang = "hi" if (cls._DEVANAGARI_RE.search(text) and language == "en") else language
 
-        # Order of precedence: Strategy/Bail -> Statutory -> Evidentiary -> Summary -> General
-        # If query asks "grounds for bail under Section 483", strategy takes precedence
+        # Order of precedence: Strategy/Bail -> Drafting -> Statutory -> Evidentiary -> Summary -> General
         if cls._STRATEGY_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.STRATEGY,
+                language=detected_lang,
+                temperature=0.2,
+                max_tokens=1800,
+                suggested_structure=["procedural_posture", "legal_contentions", "strategic_risks"],
+            )
+        if cls._DRAFTING_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.DRAFTING,
+                language=detected_lang,
+                temperature=0.25,
+                max_tokens=2200,
+                suggested_structure=["court_header", "parties_and_case_details", "synopsis_and_dates", "grounds_for_relief", "prayer_clause", "verification"],
+            )
             return QueryAnalysis(
                 intent=LegalQueryIntent.STRATEGY,
                 language=detected_lang,

@@ -1,6 +1,7 @@
 
 """Case management, AI case drafting, and evidence-grounded case chat."""
 
+import json
 import logging
 import re
 from datetime import date
@@ -17,6 +18,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -324,38 +326,53 @@ async def chat_with_case(
         and normalized_text.strip()
     }
 
-    # 3. Handle Web Research mode directly when requested.
-    if payload.mode == "web":
+    # 3. Handle Web Research mode directly or when no case documents are yet processed.
+    if payload.mode == "web" or (not processed_documents and payload.mode == "all"):
         from backend.api.web_research import web_research_case
         from backend.schemas.web_research import WebResearchRequest
-        web_resp = await web_research_case(
-            request=request,
-            case_id=str(case_id),
-            payload=WebResearchRequest(
-                query=payload.query,
-                language=payload.language if payload.language in {"en", "hi"} else "en",
-                top_k=payload.top_k,
-            ),
-            user=user,
-            db=db,
-        )
-        web_citations = [
-            CaseChatCitation(
-                source_ref=f"W{i+1}",
-                label=s.label or f"Web Source {i+1}",
-                kind="web",
-                source_url=s.url,
-                quote=(s.excerpt or s.label or "")[:4000],
+        try:
+            web_resp = await web_research_case(
+                request=request,
+                case_id=case_id,
+                payload=WebResearchRequest(
+                    query=payload.query,
+                    language=payload.language if payload.language in {"en", "hi"} else "en",
+                    top_k=payload.top_k,
+                ),
+                user=user,
+                db=db,
             )
-            for i, s in enumerate(web_resp.sources)
-        ]
-        return CaseChatResponse(
-            query=payload.query,
-            answer=web_resp.answer or "Web research completed.",
-            citations=web_citations,
-            evidence_found=len(web_citations) > 0,
-            warnings=web_resp.warnings,
-        )
+            web_citations = [
+                CaseChatCitation(
+                    source_ref=f"W{i+1}",
+                    label=s.label or f"Web Source {i+1}",
+                    kind="web",
+                    source_url=s.url,
+                    quote=(s.excerpt or s.label or "")[:4000],
+                )
+                for i, s in enumerate(web_resp.sources)
+            ]
+            ans_text = web_resp.answer or "Web research completed."
+            if not processed_documents and payload.mode == "all":
+                ans_text += "\n\n> *Note: Grounded in real-time legal web research. Upload case documents to cross-examine against specific case filings.*"
+
+            return CaseChatResponse(
+                query=payload.query,
+                answer=ans_text,
+                citations=web_citations,
+                evidence_found=len(web_citations) > 0,
+                warnings=web_resp.warnings,
+            )
+        except Exception as web_err:
+            logger.warning("Direct web research mode failed: %s", web_err)
+            if not processed_documents:
+                return CaseChatResponse(
+                    query=payload.query,
+                    answer="No processed documents available in this case and real-time web research is currently unreachable.",
+                    citations=[],
+                    evidence_found=False,
+                    warnings=["NO_PROCESSED_DOCUMENTS", "WEB_RESEARCH_UNAVAILABLE"],
+                )
 
     # Do not generate legal answers without processed evidence in RAG mode.
     if not processed_documents:
@@ -363,7 +380,7 @@ async def chat_with_case(
             query=payload.query,
             answer=(
                 "No processed documents with extracted text are available "
-                "in this case. Process a document before asking questions."
+                "in this case. Process a document or switch to Web mode."
             ),
             citations=[],
             evidence_found=False,
@@ -609,31 +626,33 @@ async def chat_with_case(
                     )
 
     # 5c. Multi-source Agent Augmentation: Enrich with live web research when mode is 'all'
-    if payload.mode == "all" and len(citations) < payload.top_k + 2:
+    if payload.mode == "all":
         try:
             from backend.api.web_research import web_research_case
             from backend.schemas.web_research import WebResearchRequest
             web_resp = await web_research_case(
                 request=request,
-                case_id=str(case_id),
+                case_id=case_id,
                 payload=WebResearchRequest(
                     query=payload.query,
                     language=payload.language if payload.language in {"en", "hi"} else "en",
-                    top_k=2,
+                    top_k=4,
                 ),
                 user=user,
                 db=db,
             )
-            for idx, ws in enumerate(web_resp.sources[:2], 1):
+            for idx, ws in enumerate(web_resp.sources[:4], 1):
                 citations.append(
                     CaseChatCitation(
-                        source_ref=f"W-{idx}",
+                        source_ref=f"W{idx}",
                         label=ws.label or f"Precedent / Law Report {idx}",
                         kind="web",
                         source_url=ws.url,
                         quote=(ws.excerpt or ws.label or "")[:1500],
                     )
                 )
+            if web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
+                answer = f"{answer}\n\n### Real-Time Legal Web Research & Precedents\n{web_resp.answer}"
         except Exception as web_exc:
             logger.debug("Live web augmentation note: %s", web_exc)
 
@@ -656,6 +675,203 @@ async def chat_with_case(
         citations=citations,
         evidence_found=bool(citations),
         warnings=warnings,
+    )
+
+
+@router.post(
+    "/{case_id}/chat/stream",
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("20/minute")
+async def stream_chat_with_case(
+    request: Request,
+    case_id: UUID,
+    payload: CaseChatRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """Stream real-time LLM token answers and citations for authorized case via SSE."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+
+    document_result = (
+        await db.execute(
+            select(
+                Document.id,
+                Document.status,
+                Document.filename,
+                Document.normalized_text,
+            ).where(Document.case_id == case_id)
+        )
+    ).all()
+
+    processed_documents = {
+        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": normalized_text}
+        for doc_id, doc_status, filename, normalized_text in document_result
+        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
+        and isinstance(normalized_text, str)
+        and normalized_text.strip()
+    }
+
+    allowed_document_ids = set(processed_documents.keys())
+
+    async def event_generator():
+        # 1. If Web Research mode requested OR (no processed documents and mode is 'all'):
+        if payload.mode == "web" or (not processed_documents and payload.mode == "all"):
+            try:
+                from backend.api.web_research import web_research_case
+                from backend.schemas.web_research import WebResearchRequest
+                web_resp = await web_research_case(
+                    request=request,
+                    case_id=case_id,
+                    payload=WebResearchRequest(
+                        query=payload.query,
+                        language=payload.language if payload.language in {"en", "hi"} else "en",
+                        top_k=payload.top_k,
+                    ),
+                    user=user,
+                    db=db,
+                )
+                web_citations_payload = [
+                    {
+                        "id": f"W{i+1}",
+                        "sourceRef": f"W{i+1}",
+                        "label": s.label or f"Web Source {i+1}",
+                        "filename": s.label or f"Web Precedent {i+1}",
+                        "sourceUrl": s.url,
+                        "kind": "web",
+                        "quote": (s.excerpt or s.label or "")[:400],
+                    }
+                    for i, s in enumerate(web_resp.sources)
+                ]
+                yield f"event: citations\ndata: {json.dumps(web_citations_payload, ensure_ascii=False)}\n\n"
+
+                ans_text = web_resp.answer or "Real-time web research completed."
+                if not processed_documents and payload.mode == "all":
+                    ans_text += "\n\n> *Note: Grounded in real-time legal web research. Upload case documents to cross-examine against specific case filings.*"
+
+                chunk_size = 24
+                for k in range(0, len(ans_text), chunk_size):
+                    if await request.is_disconnected():
+                        break
+                    yield f"event: token\ndata: {json.dumps({'delta': ans_text[k : k + chunk_size]}, ensure_ascii=False)}\n\n"
+                    await asyncio.sleep(0.01)
+
+                yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
+                return
+            except Exception as web_stream_err:
+                logger.warning("Web research stream error: %s", web_stream_err)
+                if not processed_documents:
+                    yield f"event: token\ndata: {json.dumps({'delta': 'No processed documents available in this case and real-time web research is currently unreachable.'})}\n\n"
+                    yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
+                    return
+
+        if not processed_documents:
+            no_docs_msg = "No processed documents with extracted text are available in this case. Process a document or switch to Web mode."
+            yield f"event: token\ndata: {json.dumps({'delta': no_docs_msg})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
+            return
+
+        # 2. Run local document stream and concurrently launch web research if mode is 'all'
+        web_task = None
+        if payload.mode == "all":
+            from backend.api.web_research import web_research_case
+            from backend.schemas.web_research import WebResearchRequest
+            web_task = asyncio.create_task(
+                web_research_case(
+                    request=request,
+                    case_id=case_id,
+                    payload=WebResearchRequest(
+                        query=payload.query,
+                        language=payload.language if payload.language in {"en", "hi"} else "en",
+                        top_k=4,
+                    ),
+                    user=user,
+                    db=db,
+                )
+            )
+
+        accumulated_citations = []
+        service = get_case_chat_service(request)
+        try:
+            async for kind, payload_data in service.stream_answer(
+                query=payload.query,
+                case_id=str(case_id),
+                allowed_document_ids=allowed_document_ids,
+                language=payload.language,
+                top_k=payload.top_k,
+            ):
+                if await request.is_disconnected():
+                    break
+                if kind == "citations":
+                    citations_payload = [
+                        {
+                            "id": r.get("source_ref") or f"S{i+1}",
+                            "sourceRef": r.get("source_ref") or f"S{i+1}",
+                            "documentId": str(r.get("document_id") or ""),
+                            "filename": r.get("filename") or "Case Document",
+                            "pageNumber": r.get("page_number", 1),
+                            "quote": (r.get("text") or "")[:400],
+                            "kind": "evidence",
+                        }
+                        for i, r in enumerate(payload_data)
+                    ]
+                    accumulated_citations = citations_payload
+                    yield f"event: citations\ndata: {json.dumps(citations_payload, ensure_ascii=False)}\n\n"
+                elif kind == "token":
+                    yield f"event: token\ndata: {json.dumps({'delta': payload_data}, ensure_ascii=False)}\n\n"
+                elif kind == "done":
+                    # Before sending done, attach completed web research if mode is 'all'
+                    if web_task and not await request.is_disconnected():
+                        try:
+                            web_resp = await asyncio.wait_for(asyncio.shield(web_task), timeout=10.0)
+                            if web_resp and web_resp.sources:
+                                web_cits = [
+                                    {
+                                        "id": f"W{i+1}",
+                                        "sourceRef": f"W{i+1}",
+                                        "label": s.label or f"Web Source {i+1}",
+                                        "filename": s.label or f"Web Precedent {i+1}",
+                                        "sourceUrl": s.url,
+                                        "kind": "web",
+                                        "quote": (s.excerpt or s.label or "")[:400],
+                                    }
+                                    for i, s in enumerate(web_resp.sources[:4])
+                                ]
+                                yield f"event: citations\ndata: {json.dumps(accumulated_citations + web_cits, ensure_ascii=False)}\n\n"
+
+                            if web_resp and web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
+                                web_header = "\n\n### Real-Time Legal Web Research & Precedents\n"
+                                yield f"event: token\ndata: {json.dumps({'delta': web_header}, ensure_ascii=False)}\n\n"
+                                for k in range(0, len(web_resp.answer), 24):
+                                    if await request.is_disconnected():
+                                        break
+                                    yield f"event: token\ndata: {json.dumps({'delta': web_resp.answer[k : k + 24]}, ensure_ascii=False)}\n\n"
+                                    await asyncio.sleep(0.01)
+                        except Exception as web_stream_err:
+                            logger.debug("Streaming web augmentation deferred: %s", web_stream_err)
+
+                    yield f"event: done\ndata: {json.dumps(payload_data)}\n\n"
+        except Exception as exc:
+            logger.warning("Stream chat error: %s", exc)
+            yield f"event: error\ndata: {json.dumps({'detail': 'Streaming interrupted due to a server error.'})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
+        finally:
+            if web_task and not web_task.done():
+                web_task.cancel()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

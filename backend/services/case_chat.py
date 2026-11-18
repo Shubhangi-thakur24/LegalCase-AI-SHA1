@@ -353,6 +353,14 @@ class CaseChatService:
                 "Who are the primary accused and what specific roles are attributed to each?",
                 "What is the current stage of investigation or trial?",
             ]
+        elif intent_val == "drafting":
+            en_header = "### Formal Legal Pleading & Document Draft"
+            hi_header = "### औपचारिक विधिक याचिका एवं प्रारूपण"
+            findings_heading = "**Pleading Grounds & Factual Assertions:**"
+            follow_ups = [
+                "Would you like customized prayer clauses for interim stay or protective relief?",
+                "Do you want to verify the supporting affidavit and verification clause format?",
+            ]
         else:
             en_header = "### Case Evidence & Legal Analysis"
             hi_header = "### अभिलेख साक्ष्य एवं कानूनी विश्लेषण"
