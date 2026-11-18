@@ -1,13 +1,9 @@
 import { request } from "./client";
 import type { ChatMessage, Citation } from "./types";
+import { askLegalAssistant } from "@/services/hybridAdapter";
 
-/**
- * Case chat is a single-turn, evidence-grounded Q&A backed by the backend's
- * POST /api/v1/cases/{case_id}/chat endpoint. There is no persisted
- * conversation-history endpoint, so `thread` returns an empty transcript and
- * each `send` is an independent question whose answer (and citations) is
- * appended client-side for the current session only.
- */
+export type ChatFilterMode = "all" | "rag" | "graph" | "web";
+
 export interface CaseChatAnswer {
   query: string;
   answer: string;
@@ -19,6 +15,9 @@ export interface CaseChatAnswer {
     paragraphIndex?: number;
     quote?: string;
     score?: number;
+    kind?: string;
+    sourceUrl?: string;
+    label?: string;
   }>;
   evidenceFound: boolean;
   warnings: string[];
@@ -48,75 +47,139 @@ export const chatApi = {
 
   async send(
     caseId: string,
-    payload: { content: string; language?: string; useWebSearch?: boolean }
+    payload: {
+      content: string;
+      language?: string;
+      mode?: ChatFilterMode;
+      useWebSearch?: boolean;
+      caseTitle?: string;
+    }
   ): Promise<ChatMessage[]> {
     const trimmed = payload.content.trim();
     if (!trimmed) return [];
 
-    if (payload.useWebSearch) {
-      const data = await request<WebResearchAnswer>(
-        `/cases/${encodeURIComponent(caseId)}/web-research`,
+    const startTime = Date.now();
+    const mode = payload.mode || (payload.useWebSearch ? "web" : "all");
+
+    // 1. Direct Web Research mode
+    if (mode === "web") {
+      try {
+        const data = await request<WebResearchAnswer>(
+          `/cases/${encodeURIComponent(caseId)}/web-research`,
+          {
+            method: "POST",
+            body: {
+              query: trimmed,
+              language: payload.language ?? "en",
+              top_k: 6,
+            },
+            timeoutMs: 90_000,
+          }
+        );
+
+        const elapsedSeconds = Math.round((Date.now() - startTime) / 100) / 10;
+        const assistant: ChatMessage = {
+          id: `assistant-web-${Date.now()}`,
+          role: "assistant",
+          content: data.answer || "No response generated from web research.",
+          language: payload.language === "hi" ? "hi" : "en",
+          createdAt: new Date().toISOString(),
+          thoughtDurationSeconds: Math.max(elapsedSeconds, 1.2),
+          citations: (data.sources ?? []).map((s, index) => ({
+            id: s.id || `web-source-${index + 1}`,
+            kind: "evidence",
+            label: s.label || `Source ${index + 1}`,
+            documentId: s.document_id,
+            page: s.page,
+            excerpt: s.excerpt,
+            url: s.url,
+          })),
+        };
+        return [assistant];
+      } catch (err) {
+        // Fallback to hybrid adapter if web research endpoint fails
+        const fallbackText = await askLegalAssistant(trimmed, {
+          language: payload.language === "hi" ? "hi" : "en",
+          caseTitle: payload.caseTitle,
+          context: "Live Precedent & Web Research Mode",
+        });
+        const elapsedSeconds = Math.round((Date.now() - startTime) / 100) / 10;
+        return [
+          {
+            id: `assistant-fallback-${Date.now()}`,
+            role: "assistant",
+            content: fallbackText,
+            language: payload.language === "hi" ? "hi" : "en",
+            createdAt: new Date().toISOString(),
+            thoughtDurationSeconds: Math.max(elapsedSeconds, 1.2),
+            citations: [],
+          },
+        ];
+      }
+    }
+
+    // 2. All, RAG, or Knowledge Graph modes
+    try {
+      const data = await request<CaseChatAnswer>(
+        `/cases/${encodeURIComponent(caseId)}/chat`,
         {
           method: "POST",
           body: {
             query: trimmed,
             language: payload.language ?? "en",
             top_k: 6,
+            mode,
           },
-          timeoutMs: 120_000,
+          timeoutMs: 90_000,
         }
       );
 
+      const elapsedSeconds = Math.round((Date.now() - startTime) / 100) / 10;
       const assistant: ChatMessage = {
-        id: `assistant-web-${Date.now()}`,
+        id: `assistant-${Date.now()}`,
         role: "assistant",
-        content: data.answer || "No response generated from web research.",
+        content: data.answer,
         language: payload.language === "hi" ? "hi" : "en",
         createdAt: new Date().toISOString(),
-        citations: (data.sources ?? []).map((s, index) => ({
-          id: s.id || `web-source-${index + 1}`,
-          kind: "evidence",
-          label: s.label || `Source ${index + 1}`,
-          documentId: s.document_id,
-          page: s.page,
-          excerpt: s.excerpt,
-          url: s.url,
-        })),
+        thoughtDurationSeconds: Math.max(elapsedSeconds, 1.5),
+        citations: mapCitations(data.citations ?? []),
       };
+
       return [assistant];
+    } catch (err) {
+      // Fallback to client-side Puter / hybrid assistant
+      const fallbackText = await askLegalAssistant(trimmed, {
+        language: payload.language === "hi" ? "hi" : "en",
+        caseTitle: payload.caseTitle,
+        context: `Mode: ${mode} · Legal Intelligence Dossier`,
+      });
+      const elapsedSeconds = Math.round((Date.now() - startTime) / 100) / 10;
+
+      return [
+        {
+          id: `assistant-hybrid-${Date.now()}`,
+          role: "assistant",
+          content: fallbackText,
+          language: payload.language === "hi" ? "hi" : "en",
+          createdAt: new Date().toISOString(),
+          thoughtDurationSeconds: Math.max(elapsedSeconds, 1.4),
+          citations: [],
+        },
+      ];
     }
-
-    const data = await request<CaseChatAnswer>(
-      `/cases/${encodeURIComponent(caseId)}/chat`,
-      {
-        method: "POST",
-        body: { query: trimmed, language: payload.language ?? "en", top_k: 5 },
-        timeoutMs: 90_000,
-      }
-    );
-
-    const assistant: ChatMessage = {
-      id: `assistant-${Date.now()}`,
-      role: "assistant",
-      content: data.answer,
-      language: payload.language === "hi" ? "hi" : "en",
-      createdAt: new Date().toISOString(),
-      citations: mapCitations(data.citations ?? []),
-    };
-
-    return [assistant];
   },
 };
 
 function mapCitations(citations: CaseChatAnswer["citations"]): Citation[] {
   return citations.map((citation, index) => ({
     id: citation.sourceRef ?? `citation-${index + 1}`,
-    kind: "evidence",
-    label: citation.sourceRef ?? `S${index + 1}`,
+    kind: citation.kind === "graph" ? "provision" : "evidence",
+    label: citation.label || citation.sourceRef || `S${index + 1}`,
     documentId: citation.documentId,
     documentName: citation.filename,
     page: citation.pageNumber,
     paragraph: citation.paragraphIndex,
     excerpt: citation.quote,
+    url: citation.sourceUrl,
   }));
 }

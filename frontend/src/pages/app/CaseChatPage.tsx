@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, ResourceBoundary } from "@/components/ui/States
 import { AgentBadge, CitationBadge, PrivacyBadge } from "@/components/legal/Badges";
 import { SourceCard } from "@/components/legal/SourceCard";
 import { SafeMarkdown } from "@/components/chat/safeMarkdown";
+import { ClaudeThinkingIndicator } from "@/components/chat/ClaudeThinkingIndicator";
 
 const MESSAGE_MAX_LENGTH = 10_000;
 const COMPOSER_MAX_HEIGHT = 180;
@@ -144,6 +145,16 @@ function AssistantMessage({
           {message.agent && <AgentBadge name={message.agent} />}
           {message.createdAt && <span className="text-[11px] text-muted">{formatDate(message.createdAt, { time: true })}</span>}
         </div>
+        {message.thoughtDurationSeconds != null && (
+          <div className="my-2.5">
+            <ClaudeThinkingIndicator
+              isGenerating={false}
+              durationSeconds={message.thoughtDurationSeconds}
+              language={message.language}
+              defaultExpanded={false}
+            />
+          </div>
+        )}
         <SafeMarkdown markdown={message.content} citations={message.citations ?? []} caseId={caseId} />
         {hasCitations ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -199,15 +210,15 @@ function AssistantMessage({
   );
 }
 
-function PendingAnswer() {
+function PendingAnswer({ language }: { language?: string }) {
   return (
     <li className="flex justify-start">
-      <div className="flex max-w-[80%] items-center gap-2 border border-kd-coffee-brown/25 bg-paper px-4 py-3">
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-kd-coffee-brown/40 motion-reduce:animate-none" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-kd-coffee-brown" />
-        </span>
-        <p className="text-[13px] italic text-muted">Waiting for the service to respond…</p>
+      <div className="w-full max-w-[92%] sm:max-w-[84%]">
+        <ClaudeThinkingIndicator
+          isGenerating={true}
+          language={language}
+          defaultExpanded={true}
+        />
       </div>
     </li>
   );
@@ -345,7 +356,7 @@ export default function CaseChatPage() {
           />
         );
       })}
-      {sending && <PendingAnswer />}
+      {sending && <PendingAnswer language={language} />}
       <li aria-hidden ref={endRef} />
     </ul>
   );

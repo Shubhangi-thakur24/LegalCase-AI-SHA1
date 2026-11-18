@@ -193,6 +193,7 @@ export interface ChatMessage {
   citations?: Citation[];
   agent?: string | null;
   confidence?: number | null;
+  thoughtDurationSeconds?: number | null;
 }
 
 /* --------------------------------------------------------- legal document search */
@@ -540,5 +541,80 @@ export interface AnalysisReport {
   }>;
   evidenceCount: number;
   warnings: string[];
+  documentTitle?: string | null;
+  documentReference?: string | null;
+  documentClassification?: {
+    label: string;
+    category?: string;
+    confidence: number;
+    description?: string;
+    needsReview?: boolean;
+  } | null;
+  overallRiskScore?: number | null;
+  overallRiskLevel?: "high" | "medium" | "low" | null;
+  favorabilityScore?: number | null;
+  favorabilityLabel?: string | null;
+  clauseDistribution?: {
+    high: number;
+    medium: number;
+    low: number;
+    total: number;
+  } | null;
+  topIssues?: Array<{
+    id: number;
+    title: string;
+    detail: string;
+    severity?: "high" | "medium" | "low";
+  }> | null;
+  missingChecklist?: Array<{
+    id: number;
+    title: string;
+    expected?: string;
+    severity?: "high" | "medium" | "low";
+  }> | null;
+  legalNerEntities?: Array<{
+    text: string;
+    label: string;
+    confidence?: number;
+    start?: number;
+    end?: number;
+  }> | null;
+  precedentsWithConfidence?: Array<{
+    id?: string;
+    title: string;
+    citation: string;
+    court: string;
+    year?: string;
+    confidence: number;
+    relevance: string;
+    ratioDecidendi?: string;
+    url?: string;
+  }> | null;
+  statutoryProvisionsWithConfidence?: Array<{
+    act: string;
+    provision: string;
+    crosswalk2023?: string;
+    title: string;
+    confidence: number;
+    rationale: string;
+  }> | null;
+  draftingSuggestions?: Array<{
+    id: string;
+    title: string;
+    category: string;
+    rationale: string;
+    suggestedClause: string;
+    severity: "critical" | "recommended" | "optional";
+  }> | null;
+  documentClauses?: Array<{
+    id: string;
+    title: string;
+    category: string;
+    severity: "high" | "medium" | "low";
+    originalText: string;
+    issueSummary?: string;
+    recommendation?: string;
+  }> | null;
+  proactiveSuggestions?: Array<string> | null;
 }
 
