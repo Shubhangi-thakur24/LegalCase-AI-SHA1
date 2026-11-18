@@ -28,7 +28,7 @@ async def check_redis_connection(client: Redis) -> bool:
     """Return False when Redis is unavailable."""
     try:
         return bool(await client.ping())
-    except RedisError as exc:
+    except Exception as exc:
         logger.warning("Redis health check failed (%s: %s)", type(exc).__name__, exc)
         return False
 

@@ -16,6 +16,7 @@ const DEFAULT_STAGES: LegalObjectStage[] = [
   { variant: "document", name: "Records", emoji: "📄", label: "Reading case documents & filings" },
   { variant: "ai", name: "Precedents", emoji: "✨", label: "Synthesizing judicial precedents & citations" },
   { variant: "service", name: "Service", emoji: "⚡", label: "Synchronizing chamber cloud services" },
+  { variant: "upload", name: "Upload", emoji: "📤", label: "Uploading case files & filings" },
 ];
 
 /**
@@ -49,6 +50,10 @@ export function LegalObjectLoader({
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    setSelectedMode(icon);
+  }, [icon]);
 
   // Cycle animated icon in a continuous loop every 2.4 seconds
   useEffect(() => {
