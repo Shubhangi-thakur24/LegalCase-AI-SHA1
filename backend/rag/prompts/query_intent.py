@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import Enum
+
+
+class LegalQueryIntent(str, Enum):
+    STATUTORY = "statutory"
+    EVIDENTIARY = "evidentiary"
+    STRATEGY = "strategy"
+    SUMMARY = "summary"
+    GENERAL = "general"
+
+
+@dataclass(frozen=True)
+class QueryAnalysis:
+    intent: LegalQueryIntent
+    language: str
+    temperature: float
+    max_tokens: int
+    suggested_structure: list[str]
+
+
+class QueryIntentClassifier:
+    _STATUTORY_RE = re.compile(
+        r"\b(section|sec|article|art|bns|bnss|bsa|ipc|crpc|cpc|iea|amendment|ingredient|penalty|punishment|offence|cognizable|bailable)\b|"
+        r"(धारा|अनुच्छेद|सज़ा|अपराध|बीएनएस|आईपीसी)",
+        re.IGNORECASE,
+    )
+    _EVIDENTIARY_RE = re.compile(
+        r"\b(witness|statement|cross[- ]examination|fir|panchnama|recovery|timeline|exhibit|deposite|testimony|inquest|post[- ]mortem|gawah|bayan)\b|"
+        r"(गवाह|बयान|साक्ष्य|पंचनामा|पोस्टमार्टम)",
+        re.IGNORECASE,
+    )
+    _STRATEGY_RE = re.compile(
+        r"\b(bail|anticipatory|quash|discharge|maintainab|ground|draft|relief|prayer|interim|stay|appeal|revision|zamanat)\b|"
+        r"(जमानत|खारिज|याचिका|रणनीति|अपील)",
+        re.IGNORECASE,
+    )
+    _SUMMARY_RE = re.compile(
+        r"\b(summar|overview|gist|brief|background|parties|facts|timeline of events)\b|"
+        r"(संक्षेप|सारांश|विवरण)",
+        re.IGNORECASE,
+    )
+    _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+
+    @classmethod
+    def classify(cls, query: str, language: str = "en") -> QueryAnalysis:
+        text = query.strip()
+        detected_lang = "hi" if (cls._DEVANAGARI_RE.search(text) and language == "en") else language
+
+        # Order of precedence: Strategy/Bail -> Statutory -> Evidentiary -> Summary -> General
+        # If query asks "grounds for bail under Section 483", strategy takes precedence
+        if cls._STRATEGY_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.STRATEGY,
+                language=detected_lang,
+                temperature=0.2,
+                max_tokens=1800,
+                suggested_structure=["procedural_posture", "legal_contentions", "strategic_risks"],
+            )
+        if cls._STATUTORY_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.STATUTORY,
+                language=detected_lang,
+                temperature=0.0,
+                max_tokens=1500,
+                suggested_structure=["statutory_crosswalk", "statutory_ingredients", "case_application"],
+            )
+        if cls._EVIDENTIARY_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.EVIDENTIARY,
+                language=detected_lang,
+                temperature=0.0,
+                max_tokens=1500,
+                suggested_structure=["chronological_timeline", "witness_depositions", "evidentiary_contradictions"],
+            )
+        if cls._SUMMARY_RE.search(text):
+            return QueryAnalysis(
+                intent=LegalQueryIntent.SUMMARY,
+                language=detected_lang,
+                temperature=0.1,
+                max_tokens=1200,
+                suggested_structure=["executive_brief", "key_parties", "core_allegations", "procedural_stage"],
+            )
+
+        return QueryAnalysis(
+            intent=LegalQueryIntent.GENERAL,
+            language=detected_lang,
+            temperature=0.1,
+            max_tokens=1200,
+            suggested_structure=["direct_answer", "case_evidence_analysis", "conclusions"],
+        )
