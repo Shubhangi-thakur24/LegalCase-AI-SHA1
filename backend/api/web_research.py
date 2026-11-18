@@ -48,7 +48,7 @@ router = APIRouter(
 )
 
 STATUS_BY_ERROR_KIND: Dict[str, int] = {
-    "invalid_request": status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "invalid_request": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "unauthorized": status.HTTP_403_FORBIDDEN,
     "service_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "retrieval_unavailable": status.HTTP_502_BAD_GATEWAY,

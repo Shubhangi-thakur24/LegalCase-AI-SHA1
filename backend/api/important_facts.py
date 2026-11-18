@@ -1,13 +1,13 @@
 """API for source-grounded important-fact extraction and line highlighting."""
-from typing import Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
+from backend.core.rate_limit import limiter
 from backend.database.models import Document, User
 from backend.database.session import get_db
 from backend.schemas.important_facts import ImportantFactsResponse
@@ -24,12 +24,14 @@ router = APIRouter(prefix="/api/v1/cases", tags=["Important Facts"])
     response_model=ImportantFactsResponse,
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("10/minute")
 async def analyse_important_facts(
+    request: Request,
     case_id: UUID,
     document_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
+) -> ImportantFactsResponse:
     """Return exact text spans for highlighting in a processed case document.
 
     This endpoint does not change the document or save the generated analysis.
@@ -66,13 +68,13 @@ async def analyse_important_facts(
             text=source_text,
             language=document.language,
         )
-        return cast(dict[str, Any], result)
+        return result
     except ImportantFactsError as exc:
         message = str(exc)
-        if message.startswith("AI configuration is missing"):
+        if message.startswith("AI configuration is missing") or "not configured" in message:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=message,
+                detail="AI extraction service is not configured or unavailable.",
             ) from exc
         if "exceeds the current analysis limit" in message:
             raise HTTPException(
@@ -81,10 +83,10 @@ async def analyse_important_facts(
             ) from exc
         if "has no text" in message:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=message,
             ) from exc
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=message,
+            detail="AI extraction failed to analyze document text.",
         ) from exc

@@ -19,10 +19,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.agent_orchestration.agents.ecourts_agent import ECourtsAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import AgentStatus
-from backend.agent_orchestration.schemas import AgentInput
+from backend.agents.case_retrieval.agent import MilaanAgent
+from backend.agents.context import AgentContext
+from backend.agents.enums import AgentStatus
+from backend.agents.schemas import AgentInput
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
@@ -56,7 +56,7 @@ STATUS_BY_ERROR_KIND: Dict[str, int] = {
     "provider_request_rejected": status.HTTP_502_BAD_GATEWAY,
     "provider_invalid_response": status.HTTP_502_BAD_GATEWAY,
     "provider_error": status.HTTP_502_BAD_GATEWAY,
-    "invalid_request": status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "invalid_request": status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
 
 DEFAULT_ERROR_STATUS = status.HTTP_502_BAD_GATEWAY
@@ -125,6 +125,7 @@ async def search_court_records(
         case_id=case_id,
         db=db,
         ecourts_service=get_ecourts_client(request),
+        case_retrieval_agent=MilaanAgent(),
     )
 
     agent_input = AgentInput(
@@ -135,10 +136,21 @@ async def search_court_records(
         authorized_context={
             "page_size": payload.page_size,
             "page_number": payload.page_number,
+            "filters": {
+                key: value
+                for key, value in (
+                    ("court", payload.court),
+                    ("document_type", payload.document_type),
+                    ("jurisdiction", payload.jurisdiction),
+                    ("date_from", payload.date_from),
+                    ("date_to", payload.date_to),
+                )
+                if value is not None
+            },
         },
     )
 
-    result = await ECourtsAgent().execute(
+    result = await MilaanAgent().execute(
         agent_input,
         trace_id=agent_input.request_id,
         context=context,
@@ -158,6 +170,12 @@ async def search_court_records(
         total_pages=structured.get("total_pages"),
         has_more=bool(structured.get("has_more")),
         case_count=int(structured.get("case_count") or 0),
+        records_returned_by_register=int(
+            structured.get("records_returned_by_register") or 0
+        ),
+        applied_filters=list(structured.get("applied_filters") or []),
+        supported_filters=list(structured.get("supported_filters") or []),
+        ranking=str(structured.get("ranking") or ""),
         metadata_only_count=int(structured.get("metadata_only_count") or 0),
         text_available_count=int(structured.get("text_available_count") or 0),
         full_text_retrieved=bool(structured.get("full_text_retrieved")),

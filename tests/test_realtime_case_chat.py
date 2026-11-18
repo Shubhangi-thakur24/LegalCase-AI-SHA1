@@ -127,3 +127,10 @@ def test_case_chat_web_citation_schema():
     assert cit.kind == "web"
     assert cit.source_url == "https://indiankanoon.org/doc/123456/"
     assert "Inherent powers" in cit.quote
+
+
+def test_cases_module_asyncio_import():
+    """Verify backend.api.cases imports asyncio cleanly and exports router without NameError."""
+    import backend.api.cases as cases_mod
+    assert hasattr(cases_mod, "asyncio")
+    assert cases_mod.router is not None

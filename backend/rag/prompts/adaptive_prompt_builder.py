@@ -66,12 +66,11 @@ class AdaptivePromptBuilder:
     )
 
     _FOLLOW_UP_DIRECTIVE = (
-        "\n\n### INQUIRY CONTINUATION DIRECTIVE\n"
-        "At the conclusion of your response, always append exactly 2-3 logical, context-relevant follow-up questions under the heading:\n"
-        "### Suggested Next Inquiries\n"
-        "- [First specific evidentiary, statutory, or tactical question]\n"
-        "- [Second specific evidentiary, statutory, or tactical question]\n"
-        "- [Third specific evidentiary, statutory, or tactical question]"
+        "\n\n### STRATEGIC NEXT STEPS DIRECTIVE\n"
+        "At the end of your advice, naturally outline 2-3 concise, practical next strategic questions or actions for the matter under the heading:\n"
+        "### Key Strategic Next Steps / Suggested Next Inquiries\n"
+        "- [Practical legal inquiry or action 1]\n"
+        "- [Practical legal inquiry or action 2]"
     )
 
     @classmethod
@@ -102,7 +101,7 @@ class AdaptivePromptBuilder:
             f"Query Archetype: {analysis.intent.value.upper()}\n\n"
             f"User Question:\n{query.strip()}\n\n"
             f"Available Evidence Context:\n{evidence_context.strip() if evidence_context else 'No documentary evidence available.'}\n\n"
-            f"Please deliver your answer strictly following the system guidelines, attaching citations like [S1] where facts appear."
+            f"Please deliver a direct, articulate, human legal response grounded in the record above without AI preambles or pleasantries, naturally weaving in source references like [S1], [S2] where facts appear."
         )
 
         return system_prompt, user_prompt

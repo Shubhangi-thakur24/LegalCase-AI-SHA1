@@ -33,7 +33,7 @@ from backend.api.precedents import (
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
-from backend.database.models import Case, Document, DocumentChunk, User
+from backend.database.models import Case, CaseAccess, Document, DocumentChunk, User
 from backend.database.session import get_db
 from backend.documents.processing_service import process_stored_document
 from backend.documents.storage import store_upload
@@ -579,7 +579,7 @@ async def process_document_endpoint(
 
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 "The document could not be processed. "
                 "Check its format and contents."
@@ -642,7 +642,7 @@ async def classify_stored_document(
 
     if not text or not text.strip():
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="The document has no extracted text to classify.",
         )
 
@@ -740,7 +740,7 @@ async def retrieve_document_precedents(
 
     if not text or not text.strip():
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="The document has no extracted text for precedent retrieval.",
         )
 
@@ -808,6 +808,14 @@ documents_root_router = APIRouter(
     tags=["Documents"],
 )
 
+_STATUS_FROM_CLIENT = {
+    "queued": "UPLOADED",
+    "processing": "PROCESSING",
+    "processed": "PROCESSED",
+    "needs_review": "REVIEW_REQUIRED",
+    "failed": "FAILED",
+}
+
 
 @documents_root_router.get("")
 async def list_documents_across_cases(
@@ -830,7 +838,13 @@ async def list_documents_across_cases(
         .limit(min(max(page_size, 1), 100))
     )
     if status:
-        stmt = stmt.where(Document.processing_status == status)
+        tokens = [s.strip() for s in status.split(",") if s.strip()]
+        db_statuses = [
+            _STATUS_FROM_CLIENT.get(s.lower(), s.upper())
+            for s in tokens
+        ]
+        if db_statuses:
+            stmt = stmt.where(Document.status.in_(db_statuses))
 
     documents = await db.scalars(stmt)
     return [_document_payload(document) for document in documents.all()]

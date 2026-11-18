@@ -1,6 +1,7 @@
 
 """Case management, AI case drafting, and evidence-grounded case chat."""
 
+import asyncio
 import json
 import logging
 import re
@@ -123,7 +124,7 @@ async def create_case(
 
     if not title:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Case title cannot be empty.",
         )
 
@@ -963,7 +964,7 @@ async def update_case(
 
         if not isinstance(title, str) or not title.strip():
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Case title cannot be empty.",
             )
 
@@ -1220,7 +1221,7 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
                 filing_from = date.fromisoformat(filing_from)
             except (ValueError, TypeError):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Invalid filing_date_from: '{filing_from}'. Expected ISO date YYYY-MM-DD.",
                 )
         conditions.append(Case.filing_date >= filing_from)
@@ -1231,7 +1232,7 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
                 filing_to = date.fromisoformat(filing_to)
             except (ValueError, TypeError):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Invalid filing_date_to: '{filing_to}'. Expected ISO date YYYY-MM-DD.",
                 )
         conditions.append(Case.filing_date <= filing_to)
@@ -1679,7 +1680,7 @@ async def search_case_documents(
         )
 
     raise HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail=f"Unsupported search mode: {payload.mode}",
     )
 

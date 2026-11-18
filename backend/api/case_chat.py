@@ -10,7 +10,9 @@ rather than hidden.
 """
 
 import asyncio
+import json
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
@@ -22,12 +24,14 @@ from fastapi import (
     Request,
     status,
 )
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.orchestrator import CaseAnalysisOrchestrator
-from backend.agent_orchestration.schemas import AgentInput
+from backend.agents.context import AgentContext
+from backend.agents.orchestrator import CaseAnalysisOrchestrator
+from backend.agents.schemas import AgentInput
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
@@ -105,6 +109,18 @@ async def _run_analysis(
 
     async with SessionLocal() as session:
         try:
+            from backend.services.ecourts_factory import get_ecourts_client
+            ecourts_service = get_ecourts_client()
+        except Exception:
+            ecourts_service = None
+
+        status_value = STATUS_FAILED
+        payload = build_failed_report(
+            case_id,
+            "The analysis could not be completed.",
+        )
+
+        try:
             context = AgentContext(
                 user_id=user_id,
                 case_id=case_id,
@@ -112,6 +128,7 @@ async def _run_analysis(
                 db=session,
                 llm=llm,
                 legal_research_service=research_service,
+                ecourts_service=ecourts_service,
                 options={"top_k": top_k, "include_graph": True},
             )
 
@@ -128,10 +145,40 @@ async def _run_analysis(
             result = await CaseAnalysisOrchestrator().run(agent_input, context)
 
             if result.status.value == "failed":
-                reason = "; ".join(result.errors) or "The analysis did not complete."
-                payload = build_failed_report(case_id, reason, result.warnings)
+                logger.warning(
+                    "Case analysis run reported failure: %s",
+                    result.errors,
+                )
+                payload = build_failed_report(
+                    case_id,
+                    "The analysis did not complete.",
+                    result.warnings,
+                )
                 status_value = STATUS_FAILED
             else:
+                try:
+                    from backend.services.case_analyzer import LLMCaseAnalyzer
+                    docs_text = {}
+                    if document_ids:
+                        doc_uuids = [UUID(d) if len(d) == 36 else d for d in document_ids]
+                        doc_rows = (await session.scalars(select(Document).where(Document.id.in_(doc_uuids)))).all()
+                        for dr in doc_rows:
+                            docs_text[str(dr.id)] = dr.normalized_text or dr.raw_text or ""
+                    
+                    llm_analyzer = LLMCaseAnalyzer(llm=llm)
+                    llm_analysis = await llm_analyzer.analyze(
+                        case_title=case_context.get("case_title") or "Legal Matter",
+                        court=case_context.get("court"),
+                        case_number=case_context.get("case_number"),
+                        documents_text=docs_text,
+                        query=query,
+                    )
+                    if not isinstance(result.structured_data, dict):
+                        result.structured_data = {}
+                    result.structured_data["llm_analysis"] = llm_analysis
+                except Exception as llm_err:
+                    logger.warning("LLM structured case analysis integration note: %s", llm_err)
+
                 payload = build_report(
                     case_id=case_id,
                     result=result,
@@ -139,8 +186,17 @@ async def _run_analysis(
                 )
                 status_value = STATUS_READY
 
+            if status_value == STATUS_READY:
+                payload = await _attach_similar_cases(
+                    payload,
+                    precedent_service=precedent_service,
+                    query=similar_cases_query,
+                    language=language,
+                )
+
         except Exception as exc:  # noqa: BLE001 - stored as a failure
             logger.exception("The case analysis run failed.")
+            await session.rollback()
 
             payload = build_failed_report(
                 case_id,
@@ -148,25 +204,18 @@ async def _run_analysis(
             )
             status_value = STATUS_FAILED
 
-        if status_value == STATUS_READY:
-            payload = await _attach_similar_cases(
-                payload,
-                precedent_service=precedent_service,
-                query=similar_cases_query,
-                language=language,
+        try:
+            row = await session.scalar(
+                select(Analysis).where(Analysis.id == analysis_id)
             )
 
-        row = await session.scalar(
-            select(Analysis).where(Analysis.id == analysis_id)
-        )
-
-        if row is None:
-            return
-
-        row.status = status_value
-        row.result = payload
-
-        await session.commit()
+            if row is not None:
+                row.status = status_value
+                row.result = payload
+                await session.commit()
+        except Exception:
+            logger.exception("Failed to update analysis status for %s", analysis_id)
+            await session.rollback()
 
 
 async def _attach_similar_cases(
@@ -225,7 +274,8 @@ def _similar_cases_query(
     """Build the query used to retrieve the similar cases of a case.
 
     The focus of the analysis is used when one was given. Otherwise the
-    query is built from the case itself and the text of its documents.
+    query is built strictly from non-sensitive case metadata to preserve
+    document confidentiality.
     """
 
     if isinstance(focus, str) and focus.strip():
@@ -236,16 +286,11 @@ def _similar_cases_query(
     for value in (
         getattr(case, "title", None),
         getattr(case, "case_number", None),
+        getattr(case, "court_name", None),
+        getattr(case, "case_type", None),
     ):
         if isinstance(value, str) and value.strip():
             parts.append(value.strip())
-
-    for document in documents:
-        text = getattr(document, "normalized_text", None)
-
-        if isinstance(text, str) and text.strip():
-            parts.append(text.strip()[:2_000])
-            break
 
     query = " ".join(parts).strip()
 
@@ -283,7 +328,9 @@ def _report_from_row(row: Analysis) -> Dict[str, Any]:
     response_model=CaseAnalysisReportResponse,
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("30/minute")
 async def get_case_analysis(
+    request: Request,
     case_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -299,7 +346,10 @@ async def get_case_analysis(
 
     row = await db.scalar(
         select(Analysis)
-        .where(Analysis.case_id == case_id)
+        .where(
+            Analysis.case_id == case_id,
+            Analysis.analysis_type == ANALYSIS_TYPE,
+        )
         .order_by(Analysis.created_at.desc())
         .limit(1)
     )
@@ -310,9 +360,15 @@ async def get_case_analysis(
             detail="No analysis has been generated for this case.",
         )
 
-    return CaseAnalysisReportResponse.model_validate(
-        _report_from_row(row)
-    )
+    try:
+        return CaseAnalysisReportResponse.model_validate(
+            _report_from_row(row)
+        )
+    except Exception as exc:
+        logger.warning("Stored analysis payload failed validation: %s", exc)
+        return CaseAnalysisReportResponse.model_validate(
+            build_failed_report(str(case_id), "Analysis data could not be parsed.")
+        )
 
 
 @router.post(
@@ -340,8 +396,25 @@ async def start_case_analysis(
         case_id=case_id,
         user=user,
         db=db,
-        allowed_roles={"VIEWER", "EDITOR"},
+        allowed_roles={"EDITOR"},
     )
+
+    # Concurrency guard: return active pending analysis if one was started recently
+    pending = await db.scalar(
+        select(Analysis)
+        .where(
+            Analysis.case_id == case_id,
+            Analysis.analysis_type == ANALYSIS_TYPE,
+            Analysis.status == STATUS_PENDING,
+            Analysis.created_at >= datetime.now(timezone.utc) - timedelta(minutes=15),
+        )
+        .order_by(Analysis.created_at.desc())
+        .limit(1)
+    )
+    if pending is not None:
+        return CaseAnalysisReportResponse.model_validate(
+            _report_from_row(pending)
+        )
 
     document_result = await db.scalars(
         select(Document).where(Document.case_id == case_id)
@@ -367,19 +440,18 @@ async def start_case_analysis(
     selected = documents
 
     if payload.document_ids:
-        requested = {str(item) for item in payload.document_ids}
-        selected = [
-            document for document in documents if str(document.id) in requested
-        ]
-
-        if not selected:
+        requested_ids = set(payload.document_ids)
+        valid_ids = {doc.id for doc in documents}
+        invalid_ids = requested_ids - valid_ids
+        if invalid_ids:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(
-                    "None of the requested documents belong to this case "
-                    "or have been processed."
+                    f"One or more requested documents do not exist in this case "
+                    f"or have not been processed: {[str(i) for i in invalid_ids]}"
                 ),
             )
+        selected = [doc for doc in documents if doc.id in requested_ids]
 
     filenames = {str(document.id): document.filename for document in selected}
 
@@ -425,9 +497,17 @@ async def start_case_analysis(
         result=None,
     )
 
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
+    try:
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        logger.exception("Failed to persist pending analysis row.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not initiate case analysis.",
+        ) from exc
 
     background_tasks.add_task(
         _run_analysis,
@@ -452,4 +532,52 @@ async def start_case_analysis(
 
     return CaseAnalysisReportResponse.model_validate(
         _report_from_row(row)
+    )
+
+
+@router.get(
+    "/{case_id}/agent-events",
+    status_code=status.HTTP_200_OK,
+)
+async def stream_case_agent_events(
+    request: Request,
+    case_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """Stream real-time agent activity events for an authorized case via SSE.
+
+    Emits typed events with schema:
+    event: agent_activity
+    data: {"trace_id": "...", "case_id": "...", "agent_name": "...", "status": "...", ...}
+    """
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+
+    async def event_generator():
+        from backend.agents.events import event_bus
+        try:
+            async for evt in event_bus.subscribe(str(case_id)):
+                if await request.is_disconnected():
+                    break
+                if evt.get("type") == "ping":
+                    yield ": keep-alive\n\n"
+                else:
+                    payload = json.dumps(evt, ensure_ascii=False)
+                    yield f"event: agent_activity\ndata: {payload}\n\n"
+        except asyncio.CancelledError:
+            pass
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

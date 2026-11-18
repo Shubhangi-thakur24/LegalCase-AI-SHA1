@@ -3,8 +3,13 @@
 
 import asyncio
 import logging
+import warnings
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, cast
+
+# Filter benign deprecation and unauthenticated HF hub rate-limit notices
+warnings.filterwarnings("ignore", message=".*unauthenticated requests to the HF Hub.*")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="starlette")
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
