@@ -1,10 +1,25 @@
 import { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/utils/cn";
 import { EASE } from "./Motion";
+import { AnimatedWorkingIcon, type WorkingIconVariant } from "./AnimatedWorkingIcon";
+
+export interface LegalObjectStage {
+  variant: WorkingIconVariant;
+  name: string;
+  emoji: string;
+  label: string;
+}
+
+const DEFAULT_STAGES: LegalObjectStage[] = [
+  { variant: "scale", name: "Scales", emoji: "⚖️", label: "Weighing case merits & statutory evidence" },
+  { variant: "document", name: "Records", emoji: "📄", label: "Reading case documents & filings" },
+  { variant: "ai", name: "Precedents", emoji: "✨", label: "Synthesizing judicial precedents & citations" },
+  { variant: "service", name: "Service", emoji: "⚡", label: "Synchronizing chamber cloud services" },
+];
 
 /**
- * Shared lightweight 3D legal loader.
+ * Shared lightweight 3D legal loader with cycling animated icons in a loop.
  *
  * The leather-bound book is CSS-only: there is no WebGL startup cost, network
  * asset or blank failure state. Reduced-motion users receive the same static
@@ -15,19 +30,39 @@ export function LegalObjectLoader({
   detail,
   compact = false,
   className,
+  icon = "loop",
+  allowChoose = true,
 }: {
   label?: string;
   detail?: string;
   compact?: boolean;
   className?: string;
+  icon?: WorkingIconVariant | "loop";
+  allowChoose?: boolean;
 }) {
   const reduce = useReducedMotion();
   const [seconds, setSeconds] = useState(0);
+  const [selectedMode, setSelectedMode] = useState<WorkingIconVariant | "loop">(icon);
+  const [loopIndex, setLoopIndex] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Cycle animated icon in a continuous loop every 2.4 seconds
+  useEffect(() => {
+    if (selectedMode !== "loop") return;
+    const interval = setInterval(() => {
+      setLoopIndex((prev) => (prev + 1) % DEFAULT_STAGES.length);
+    }, 2400);
+    return () => clearInterval(interval);
+  }, [selectedMode]);
+
+  const activeStage =
+    selectedMode === "loop"
+      ? DEFAULT_STAGES[loopIndex]
+      : DEFAULT_STAGES.find((s) => s.variant === selectedMode) ?? DEFAULT_STAGES[0];
 
   return (
     <div
@@ -80,13 +115,73 @@ export function LegalObjectLoader({
         />
       </div>
 
+      {/* Active animated icon in a loop */}
+      <div className="mt-3 flex items-center justify-center gap-2 rounded-full border border-brass/40 bg-paper/95 px-3 py-1 shadow-xs">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeStage.variant}
+            initial={reduce ? false : { opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reduce ? undefined : { opacity: 0, scale: 0.8 }}
+            transition={{ duration: 0.24 }}
+            className="flex items-center justify-center"
+          >
+            <AnimatedWorkingIcon variant={activeStage.variant} size="xs" />
+          </motion.div>
+        </AnimatePresence>
+        <span className="font-serif text-[12px] font-medium text-ink">
+          {activeStage.label}
+        </span>
+        {selectedMode === "loop" && (
+          <span className="h-1.5 w-1.5 rounded-full bg-brass animate-pulse" title="Loop active" />
+        )}
+      </div>
+
       <p className={cn("font-serif font-medium text-ink", compact ? "mt-2 text-[15px]" : "mt-3 text-[1.15rem]")}>{label}</p>
       {detail && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed text-muted">{detail}</p>}
+
+      {/* Interactive animated icon selection chips */}
+      {allowChoose && !compact && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label="Choose animated icon">
+          <button
+            type="button"
+            onClick={() => setSelectedMode("loop")}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+              selectedMode === "loop"
+                ? "bg-courtroom text-white shadow-xs"
+                : "border border-line bg-paper text-muted hover:border-brass/60 hover:text-ink"
+            )}
+            aria-pressed={selectedMode === "loop"}
+          >
+            <span>🔁</span>
+            <span>Loop</span>
+          </button>
+          {DEFAULT_STAGES.map((stage) => (
+            <button
+              key={stage.variant}
+              type="button"
+              onClick={() => setSelectedMode(stage.variant)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                selectedMode === stage.variant
+                  ? "bg-courtroom text-white shadow-xs"
+                  : "border border-line bg-paper text-muted hover:border-brass/60 hover:text-ink"
+              )}
+              aria-pressed={selectedMode === stage.variant}
+            >
+              <span>{stage.emoji}</span>
+              <span>{stage.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {seconds >= 3 && (
         <motion.p
           initial={reduce ? false : { opacity: 0, y: 3 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] italic text-amber-800"
+          className="mt-2.5 inline-flex items-center gap-1.5 text-[11.5px] italic text-amber-800"
         >
           <span className="h-1.5 w-1.5 rounded-full bg-brass animate-ping" aria-hidden />
           Service is retrieving records ({seconds}s) · Still working on your request…
