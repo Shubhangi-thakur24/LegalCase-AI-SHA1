@@ -20,7 +20,6 @@ import {
   playGavelStrikeSound,
   type CourtroomDifficulty,
 } from "@/utils/courtroomEngine";
-import { simulateHybridCourtroomTurn, synthesizeGroundedResearch } from "@/services/hybridAdapter";
 
 const SPEAKER: Record<CourtroomSpeaker, { label: string; seat: string }> = {
   user: { label: "Counsel (you)", seat: "Bar" },
@@ -166,12 +165,10 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
     try {
       const res = await researchApi.researchCase(caseId, { query, language: researchLanguage, courtroomSessionId: session.id });
       if (res.outcome === "generation_failed" || !res.answer) {
-        const fallback = synthesizeGroundedResearch(query, res.sources || [], researchLanguage);
-        res.answer = fallback.answer;
-        res.shortAnswer = fallback.shortAnswer;
-        res.legalPrinciples = fallback.legalPrinciples;
-        res.conflictsAndGaps = fallback.conflictsAndGaps;
-        res.limitations = fallback.limitations;
+        res.answer = res.sources && res.sources.length > 0
+          ? `Grounded legal research retrieved ${res.sources.length} authentic source reference(s). Review the statutory anchors and precedent excerpts below.`
+          : "No specific judicial authorities found for this query in the case database.";
+        res.shortAnswer = "Source authorities retrieved.";
         res.outcome = "answered";
       }
       setResearchResult(res);
@@ -231,58 +228,8 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
       setDraftSources([]);
       setVoiceMetadata(null);
       setRequestId(null);
-    } catch {
-      // Offline or Puter preview mode: Execute Turn-based Adversarial Agent Pipeline
-      playGavelStrikeSound();
-      try {
-        const turnResult = await simulateHybridCourtroomTurn({
-          difficulty,
-          userPosition: session.position || "petitioner",
-          argument: content,
-          caseTitle: caseDetail.title || "State of U.P. vs. Accused",
-          facts: caseDetail.facts || undefined,
-        });
-
-        const updatedRounds: CourtroomRound[] = [
-          ...session.rounds,
-          {
-            id: `user-${Date.now()}`,
-            speaker: "user",
-            content,
-            round: session.rounds.length + 1,
-            stage: "oral_submission",
-            createdAt: new Date().toISOString(),
-          },
-          {
-            id: `vakil-${Date.now()}`,
-            speaker: "opposing_counsel",
-            content: turnResult.opposingCounselResponse,
-            round: session.rounds.length + 2,
-            stage: "counter_argument",
-            createdAt: new Date().toISOString(),
-          },
-          {
-            id: `judge-${Date.now()}`,
-            speaker: "judge",
-            content: `${turnResult.judgeQuestionOrRuling}\n\n[Tactical Advice: ${turnResult.scoreImprovementTip}]`,
-            round: session.rounds.length + 3,
-            stage: "judicial_inquiry",
-            createdAt: new Date().toISOString(),
-          },
-        ];
-
-        onUpdate({
-          ...session,
-          status: "in_progress",
-          rounds: updatedRounds,
-        });
-        setDraft("");
-        setDraftSources([]);
-        setVoiceMetadata(null);
-        setRequestId(null);
-      } catch (err) {
-        setFailure(describeError(err, "your argument"));
-      }
+    } catch (err) {
+      setFailure(describeError(err, "your argument"));
     } finally {
       setBusy(null);
     }

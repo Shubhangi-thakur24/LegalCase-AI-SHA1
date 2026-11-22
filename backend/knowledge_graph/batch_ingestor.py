@@ -119,7 +119,7 @@ class BatchKnowledgeGraphIngestor:
                                 sec.year = item.year,
                                 sec.updated_at = datetime()
                             WITH sec, item
-                            MATCH (s:Statute {act_id: item.act_id})
+                            MERGE (s:Statute {act_id: item.act_id})
                             MERGE (sec)-[:PART_OF_ACT]->(s)
                             """,
                             {"batch": sections_batch},
@@ -150,6 +150,60 @@ class BatchKnowledgeGraphIngestor:
             "sections": len(sections_batch),
             "precedents": len(precedents_batch),
         }
+
+    async def ingest_pehchaan_entities(self, case_id: str, entities: list[dict[str, Any]]) -> dict[str, int]:
+        """Ingest entities extracted by Pehchaan (NER) and wire them to the Case node."""
+        if not entities or not case_id:
+            return {"nodes": 0, "relationships": 0}
+
+        case_node_id = f"Case:{case_id}"
+        self._cached_nodes[case_node_id] = {"id": case_node_id, "label": f"Case {case_id}", "type": "Case"}
+        node_count = 0
+        rel_count = 0
+
+        for ent in entities:
+            text = ent.get("text", "").strip()
+            label = ent.get("label", "ENTITY").upper()
+            if not text:
+                continue
+
+            node_id = f"{label}:{text.replace(' ', '_')}"
+            self._cached_nodes[node_id] = {"id": node_id, "label": text, "type": label}
+            node_count += 1
+
+            rel_type = "CITES" if "STATUTE" in label or "SECTION" in label else "HEARD_BY" if "BENCH" in label or "JUDGE" in label else "PARTY_TO"
+            self._cached_links.append({"source": case_node_id, "target": node_id, "type": rel_type})
+            rel_count += 1
+
+        if self.driver is not None:
+            try:
+                async with self.driver.session(database=self.database) as session:
+                    await session.run(
+                        """
+                        MERGE (c:Case {case_id: $case_id})
+                        WITH c
+                        UNWIND $entities AS item
+                        MERGE (e:LegalEntity {entity_id: item.node_id})
+                        SET e.name = item.text, e.type = item.label
+                        MERGE (c)-[r:ASSOCIATED_WITH {relationship: item.rel_type}]->(e)
+                        """,
+                        {
+                            "case_id": case_id,
+                            "entities": [
+                                {
+                                    "node_id": f"{e.get('label', 'ENTITY').upper()}:{e.get('text', '').strip().replace(' ', '_')}",
+                                    "text": e.get("text", "").strip(),
+                                    "label": e.get("label", "ENTITY").upper(),
+                                    "rel_type": "CITES" if "STATUTE" in e.get("label", "").upper() else "PARTY_TO",
+                                }
+                                for e in entities if e.get("text", "").strip()
+                            ],
+                        },
+                    )
+            except Exception as exc:
+                logger.warning("Neo4j Pehchaan entity ingestion fell back to cache: %s", exc)
+
+        return {"nodes": node_count, "relationships": rel_count}
 
     def get_cached_graph(self) -> dict[str, Any]:
         """Return the in-memory cached graph of statutes and precedents."""
