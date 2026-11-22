@@ -44,6 +44,23 @@ class LegalCorpusLoader:
         self.data_dir = data_dir or Path("data/legal_corpus")
         self.extractor = BilingualLegalEntityExtractor()
 
+    def load_open_india_law_records(
+        self,
+        file_path: Path | str,
+        record_type: str = "statute",
+    ) -> Iterator[RawLegalRecord]:
+        """Stream parsed records from an Open India Law JSONL file."""
+        from backend.knowledge_graph.datasets.open_india_law_loader import OpenIndiaLawLoader
+
+        loader = OpenIndiaLawLoader(self.data_dir)
+        for raw in loader.stream_jsonl(file_path):
+            if record_type == "statute":
+                yield loader.parse_legislation_record(raw)
+            elif record_type == "judgment":
+                yield loader.parse_judgment_chunk(raw)
+            elif record_type == "tribunal":
+                yield loader.parse_tribunal_record(raw, forum=raw.get("forum", "TRIBUNAL"))
+
     def generate_central_acts_corpus(self) -> Iterator[RawLegalRecord]:
         """Yield authentic statutory provisions for major Indian central acts."""
         # Key provisions across core Indian codes with genuine statutory text in EN & HI
