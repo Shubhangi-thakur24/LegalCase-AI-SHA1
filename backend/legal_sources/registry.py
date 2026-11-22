@@ -1,4 +1,4 @@
-﻿"""The registry of legal sources the explorer can reach.
+"""The registry of legal sources the explorer can reach.
 
 The registry is the single place that says what a source is, what may be
 done with it, and how much of it may be reproduced. Nothing else in the
@@ -37,6 +37,7 @@ import os
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Optional
+from urllib.parse import urlparse
 
 from backend.legal_sources.schemas import (
     ContentAccess,
@@ -55,6 +56,9 @@ ECOURTSINDIA = "ecourtsindia"
 # The two implemented adapters, and the source identifiers they answer for.
 ECOURTSINDIA_CASES = "ecourtsindia_cases"
 ECOURTSINDIA_INDIA_CODE = "ecourtsindia_india_code"
+INDIAN_KANOON = "indian_kanoon"
+INDIA_CODE_LIVE = "india_code_live"
+OPEN_INDIA_LAW = "open_india_law"
 
 # Endpoints confirmed against the published provider documentation and
 # against the live service. Anything not listed here is not called.
@@ -355,10 +359,11 @@ def _high_court_descriptors() -> list[SourceDescriptor]:
                 if not source_id or not base_url:
                     continue
 
-                if not base_url.startswith("https://"):
+                parsed = urlparse(base_url)
+                if parsed.scheme != "https" or not parsed.hostname:
                     logger.warning(
                         "High Court source '%s' was ignored: the base URL "
-                        "must use https.",
+                        "must use https with a valid hostname.",
                         source_id,
                     )
                     continue
@@ -388,10 +393,134 @@ def _high_court_descriptors() -> list[SourceDescriptor]:
     return descriptors
 
 
+def _indian_kanoon_descriptor() -> SourceDescriptor:
+    """Describe the live judgment search served by Indian Kanoon."""
+
+    return SourceDescriptor(
+        source_id=INDIAN_KANOON,
+        display_name="Indian Kanoon — Judgments & Precedents",
+        provider_class=ProviderClass.THIRD_PARTY_PROVIDER,
+        upstream_authority="Supreme Court of India and High Courts",
+        base_url="https://indiankanoon.org",
+        permitted_url_prefixes=["https://indiankanoon.org/"],
+        source_types=[SourceType.JUDGMENT, SourceType.COURT_ORDER],
+        languages=["en", "hi"],
+        discovery_methods=[DiscoveryMethod.DOCUMENTED_API],
+        content_access=ContentAccess.FULL_TEXT_READABLE,
+        permits_full_text_reading=True,
+        permits_local_reproduction=True,
+        permits_indexing=True,
+        permits_redistribution=False,
+        verified_endpoints=["/search/?formInput={query}", "/doc/{id}/"],
+        official_search_url_template="https://indiankanoon.org/search/?formInput={query}",
+        max_page_size=20,
+        max_page_number=20,
+        requests_per_minute=60,
+        request_timeout_seconds=15.0,
+        attribution=(
+            "Judgments and orders indexed from court repositories, served "
+            "through the open Indian Kanoon database."
+        ),
+        notes=(
+            "Provides free search over reported Supreme Court and High Court "
+            "judgments, citations, and holdings without requiring API keys."
+        ),
+        env_enabled_var="INDIAN_KANOON_ENABLED",
+    )
+
+
+def _india_code_live_descriptor() -> SourceDescriptor:
+    """Describe the live legislation repository served by India Code."""
+
+    return SourceDescriptor(
+        source_id=INDIA_CODE_LIVE,
+        display_name="India Code — Live Central & State Acts",
+        provider_class=ProviderClass.THIRD_PARTY_PROVIDER,
+        upstream_authority=(
+            "India Code, Ministry of Law and Justice, Government of India"
+        ),
+        base_url="https://indiacode.nic.in",
+        permitted_url_prefixes=["https://indiacode.nic.in/"],
+        source_types=[SourceType.LEGISLATION, SourceType.RULES, SourceType.REGULATION],
+        languages=["en", "hi"],
+        discovery_methods=[DiscoveryMethod.DOCUMENTED_API],
+        content_access=ContentAccess.FULL_TEXT_READABLE,
+        permits_full_text_reading=True,
+        permits_local_reproduction=True,
+        permits_indexing=True,
+        permits_redistribution=False,
+        verified_endpoints=["/handle/123456789/1362?query={query}"],
+        official_search_url_template=(
+            "https://www.indiacode.nic.in/handle/123456789/1362/simple-search"
+        ),
+        max_page_size=20,
+        max_page_number=20,
+        requests_per_minute=60,
+        request_timeout_seconds=15.0,
+        attribution=(
+            "Statutory text from the official India Code repository, "
+            "Ministry of Law and Justice, Government of India."
+        ),
+        notes=(
+            "Live open search over central and state acts, enactments, "
+            "and statutory sections."
+        ),
+        env_enabled_var="INDIA_CODE_LIVE_ENABLED",
+    )
+
+
+def _open_india_law_descriptor() -> SourceDescriptor:
+    """Describe the Open India Law repository (judgments, provisions, tribunals)."""
+    return SourceDescriptor(
+        source_id=OPEN_INDIA_LAW,
+        display_name="Open India Law — Judgments, Legislation & Tribunals",
+        provider_class=ProviderClass.THIRD_PARTY_PROVIDER,
+        upstream_authority="Supreme Court of India, High Courts, India Code, Tribunals & Regulators",
+        base_url="https://oss-data-in.vaquill.ai",
+        permitted_url_prefixes=[
+            "https://oss-data-in.vaquill.ai/",
+            "https://www.indiacode.nic.in/",
+            "https://huggingface.co/datasets/vaquill/open-india-law",
+        ],
+        source_types=[
+            SourceType.LEGISLATION,
+            SourceType.JUDGMENT,
+            SourceType.COURT_ORDER,
+            SourceType.RULES,
+            SourceType.REGULATION,
+        ],
+        languages=["en", "hi"],
+        discovery_methods=[DiscoveryMethod.DOCUMENTED_API],
+        content_access=ContentAccess.FULL_TEXT_READABLE,
+        permits_full_text_reading=True,
+        permits_local_reproduction=True,
+        permits_indexing=True,
+        permits_redistribution=True,
+        verified_endpoints=["/index.html", "/browse.html"],
+        official_search_url_template="https://oss-data-in.vaquill.ai/browse.html",
+        max_page_size=50,
+        max_page_number=50,
+        requests_per_minute=120,
+        request_timeout_seconds=20.0,
+        attribution=(
+            "Open, structured Indian primary law dataset by Vaquill AI under CC BY 4.0 license, "
+            "sourced directly from official government repositories."
+        ),
+        notes=(
+            "Contains 12.8M+ court judgments across the Supreme Court and all 25 High Courts, "
+            "813K+ tribunal and regulator matters, and 1.1M+ legislation provisions down to individual sections."
+        ),
+        env_enabled_var="OPEN_INDIA_LAW_ENABLED",
+    )
+
+
 def _provider_descriptors() -> list[SourceDescriptor]:
     """Describe the sources served by a documented provider API."""
 
     return [
+        _open_india_law_descriptor(),
+        _indian_kanoon_descriptor(),
+        _india_code_live_descriptor(),
         _ecourtsindia_descriptor(),
         _india_code_descriptor(),
     ]
@@ -437,6 +566,9 @@ def enabled_by_environment(source: SourceDescriptor) -> bool:
         if raw is not None and raw.strip():
             return raw.strip().lower() in {"1", "true", "yes", "on"}
 
+    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW):
+        return True
+
     if source.source_id.startswith("ecourtsindia"):
         raw = os.getenv("ECOURTSINDIA_ENABLED")
         if raw is not None and raw.strip():
@@ -451,9 +583,15 @@ def is_configured(source: SourceDescriptor) -> bool:
     if source.provider_class == ProviderClass.OFFICIAL_SOURCE:
         return True
 
+    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW):
+        return True
+
     if source.source_id.startswith("ecourtsindia"):
         from backend.ecourts.config import get_ecourts_config
 
+        api_key = os.getenv("ECOURTSINDIA_API_KEY", "").strip()
+        if not api_key:
+            return False
         return get_ecourts_config().is_configured
 
     return False
@@ -479,6 +617,9 @@ __all__ = [
     "ECOURTSINDIA_CASES",
     "ECOURTSINDIA_INDIA_CODE",
     "ECOURTSINDIA_VERIFIED_ENDPOINTS",
+    "INDIAN_KANOON",
+    "INDIA_CODE_LIVE",
+    "OPEN_INDIA_LAW",
     "REGISTRY_BUILT_AT",
     "enabled_by_environment",
     "get_source",

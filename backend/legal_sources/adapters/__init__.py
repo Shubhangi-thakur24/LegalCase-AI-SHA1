@@ -1,4 +1,4 @@
-﻿"""The factory that hands out the adapter for a registered source.
+"""The factory that hands out the adapter for a registered source.
 
 Nothing outside this package builds an adapter. The registry decides
 which sources exist, and the factory decides which adapter serves each
@@ -18,9 +18,14 @@ from backend.legal_sources.adapters.base import (
 from backend.legal_sources.adapters.ecourtsindia import ECourtsIndiaAdapter
 from backend.legal_sources.adapters.india_code import IndiaCodeAdapter
 from backend.legal_sources.adapters.official_link import OfficialLinkAdapter
+from backend.legal_sources.adapters.open_india_law import OpenIndiaLawSourceAdapter
+from backend.legal_sources.adapters.open_legal import OpenLegalSourceAdapter
 from backend.legal_sources.registry import (
     ECOURTSINDIA_CASES,
     ECOURTSINDIA_INDIA_CODE,
+    INDIAN_KANOON,
+    INDIA_CODE_LIVE,
+    OPEN_INDIA_LAW,
     enabled_by_environment,
     get_source,
     list_sources,
@@ -47,6 +52,12 @@ def get_adapter(
 
     if enabled is None:
         enabled = enabled_by_environment(descriptor)
+
+    if descriptor.source_id == OPEN_INDIA_LAW:
+        return OpenIndiaLawSourceAdapter(descriptor, enabled=enabled)
+
+    if descriptor.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE):
+        return OpenLegalSourceAdapter(descriptor, enabled=enabled)
 
     if descriptor.source_id == ECOURTSINDIA_CASES:
         return ECourtsIndiaAdapter(enabled=enabled, descriptor=descriptor)
@@ -83,6 +94,7 @@ __all__ = [
     "IndiaCodeAdapter",
     "LegalSourceAdapter",
     "OfficialLinkAdapter",
+    "OpenIndiaLawSourceAdapter",
     "SourceDocumentRef",
     "available_adapters",
     "get_adapter",
