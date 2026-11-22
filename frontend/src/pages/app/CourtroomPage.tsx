@@ -20,6 +20,8 @@ import {
   playGavelStrikeSound,
   type CourtroomDifficulty,
 } from "@/utils/courtroomEngine";
+import { motion, useReducedMotion } from "framer-motion";
+import { EASE } from "@/components/ui/Motion";
 
 const SPEAKER: Record<CourtroomSpeaker, { label: string; seat: string }> = {
   user: { label: "Counsel (you)", seat: "Bar" },
@@ -38,13 +40,19 @@ function expectedSpeaker(session: CourtroomSession): CourtroomSpeaker {
 }
 
 function Round({ round, caseId, sessionId, autoSpeak, muted }: { round: CourtroomRound; caseId: string; sessionId: string; autoSpeak: boolean; muted: boolean }) {
+  const reduce = useReducedMotion();
   const meta = SPEAKER[round.speaker] ?? { label: titleCase(round.speaker), seat: "Bar" };
   const right = round.speaker === "opposing_counsel" || round.speaker === "witness";
   const bench = round.speaker === "judge" || round.speaker === "evaluator";
 
   if (bench) {
     return (
-      <li className="flex justify-center">
+      <motion.li
+        initial={reduce ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduce ? 0 : 0.3, ease: EASE }}
+        className="flex justify-center"
+      >
         <div className={cn("w-full max-w-2xl rounded-[3px] border p-5 shadow-sm", round.speaker === "evaluator" ? "border-brass/35 bg-paper" : "border-brass/40 bg-ivory")}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -56,12 +64,17 @@ function Round({ round, caseId, sessionId, autoSpeak, muted }: { round: Courtroo
           <p className="mt-3 whitespace-pre-line font-serif text-[16.5px] leading-[1.65] text-ink">{round.content}</p>
           <AgentSpeechControls id={round.id ?? `${round.speaker}-${round.round ?? 0}`} text={round.content} caseId={caseId} sessionId={sessionId} voiceRole={round.speaker === "judge" ? "judge" : "evaluator"} autoSpeak={autoSpeak} muted={muted} />
         </div>
-      </li>
+      </motion.li>
     );
   }
 
   return (
-    <li className={cn("flex", right ? "justify-end" : "justify-start")}>
+    <motion.li
+      initial={reduce ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduce ? 0 : 0.3, ease: EASE }}
+      className={cn("flex", right ? "justify-end" : "justify-start")}
+    >
       <div className="relative w-full max-w-[92%] sm:max-w-[78%]">
         <div aria-hidden className={cn("absolute -top-1.5 h-full w-[94%] rounded-[3px] bg-parchment/70", right ? "right-1.5 rotate-[1.2deg]" : "left-1.5 -rotate-[1.2deg]")} />
         <div className="paper-sheet relative rounded-[3px] p-5">
@@ -100,7 +113,7 @@ function Round({ round, caseId, sessionId, autoSpeak, muted }: { round: Courtroo
           {round.agentResult?.structuredData && <AgentNotes data={round.agentResult.structuredData} />}
         </div>
       </div>
-    </li>
+    </motion.li>
   );
 }
 

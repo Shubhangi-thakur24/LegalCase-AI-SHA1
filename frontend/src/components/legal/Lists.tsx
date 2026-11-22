@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
 import { ChevronRight, FileText } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { EASE } from "@/components/ui/Motion";
 import type { CaseDocument, CaseSummary, HistoryEntry } from "@/api/types";
 import { cn } from "@/utils/cn";
 import { formatDate, formatRelative, titleCase } from "@/utils/format";
@@ -8,12 +10,18 @@ import { CaseStatus, LanguageBadge, Pill, ProcessingStatus } from "./Badges";
 /* --------------------------------------------------------------- cases */
 
 export function CaseList({ cases, compact = false }: { cases: CaseSummary[]; compact?: boolean }) {
+  const reduce = useReducedMotion();
   return (
     <ul className="divide-y divide-line-soft">
-      {cases.map((item) => {
+      {cases.map((item, index) => {
         const court = item.court || item.courtName;
         return (
-          <li key={item.id}>
+          <motion.li
+            key={item.id}
+            initial={reduce ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reduce ? 0 : 0.25, ease: EASE, delay: reduce ? 0 : Math.min(index, 6) * 0.03 }}
+          >
             <Link to={`/cases/${item.id}`} className="group -mx-3 flex items-center gap-4 px-3 py-4 transition-colors duration-300 hover:bg-paper">
               <div className="min-w-0 flex-1">
                 <p className={cn("truncate font-serif font-medium text-ink", compact ? "text-[16px]" : "text-[18px]")}>{item.title}</p>
@@ -43,7 +51,7 @@ export function CaseList({ cases, compact = false }: { cases: CaseSummary[]; com
               </div>
               <ChevronRight className="h-4 w-4 shrink-0 text-line transition-all duration-300 group-hover:translate-x-0.5 group-hover:text-brass" aria-hidden />
             </Link>
-          </li>
+          </motion.li>
         );
       })}
     </ul>

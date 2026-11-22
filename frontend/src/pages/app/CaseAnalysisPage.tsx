@@ -24,6 +24,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AnalysisReport, CaseDetail } from "@/api/types";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { EASE } from "@/components/ui/Motion";
 import { useCase } from "@/components/layout/CaseWorkspaceLayout";
 import { Button } from "@/components/ui/Button";
 import { AnimatedWorkingIcon } from "@/components/ui/States";
@@ -40,6 +42,7 @@ type ActiveTab = "document" | "summary" | "review" | "qa" | "agents";
 
 export default function CaseAnalysisPage() {
   const caseDetail = useCase();
+  const reduce = useReducedMotion();
   const [activeTab, setActiveTab] = useState<ActiveTab>("document");
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<AnalysisReport>(
@@ -263,7 +266,15 @@ export default function CaseAnalysisPage() {
             </div>
           </div>
 
-          {/* TAB 1: Document View Styled Like Physical Printed Paper */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={reduce ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? false : { opacity: 0, y: -8 }}
+              transition={{ duration: reduce ? 0 : 0.22, ease: EASE }}
+            >
+              {/* TAB 1: Document View Styled Like Physical Printed Paper */}
           {activeTab === "document" && (
             <div className="rounded-xl border border-slate-200/80 bg-slate-100/60 p-4 sm:p-6">
               {/* White Document Paper Sheet */}
@@ -664,6 +675,8 @@ export default function CaseAnalysisPage() {
               </div>
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Right Sidebar: "Insights" Panel Matching Uploaded Screenshot (4 Cols) */}
