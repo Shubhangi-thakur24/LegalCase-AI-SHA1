@@ -1,6 +1,6 @@
 import { request, toList, withQuery } from "./client";
 import { ApiError } from "@/services/apiClient";
-import type { CaseDocument, DocumentDetail, ProcessingStatusValue } from "./types";
+import type { CaseDocument, DocumentDetail, ImportantFactsResponse, ProcessingStatusValue } from "./types";
 
 const PROCESSING_STATUSES: ProcessingStatusValue[] = ["queued", "processing", "processed", "failed", "needs_review"];
 
@@ -65,9 +65,30 @@ function requireDocumentDetail(value: DocumentDetail, caseId: string, documentId
  * GET  /documents?status=failed,needs_review&page_size=   (across the user's cases)
  */
 export const documentsApi = {
+  async getViewUrl(caseId: string, documentId: string): Promise<string> {
+    const data = await request<{ view_url: string }>(
+      `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/view`,
+      { method: "GET" }
+    );
+    return data.view_url;
+  },
   async list(caseId: string, signal?: AbortSignal): Promise<CaseDocument[]> {
     const data = await request<unknown>(`/cases/${encodeURIComponent(caseId)}/documents`, { signal });
     return toList<CaseDocument>(data).map((document) => requireDocument(document, caseId));
+  },
+
+  process(caseId: string, documentId: string): Promise<CaseDocument> {
+    return request<CaseDocument>(
+      `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/process`,
+      { method: "POST", timeoutMs: 120_000 }
+    ).then((document) => requireDocument(document, caseId));
+  },
+
+  retry(caseId: string, documentId: string): Promise<CaseDocument> {
+    return request<CaseDocument>(
+      `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/retry`,
+      { method: "POST", timeoutMs: 120_000 }
+    ).then((document) => requireDocument(document, caseId));
   },
 
   get(caseId: string, documentId: string, signal?: AbortSignal): Promise<DocumentDetail> {
@@ -87,11 +108,33 @@ export const documentsApi = {
     }).then((document) => requireDocument(document, caseId));
   },
 
+  uploadBatch(caseId: string, files: Array<{ file: File; kind: "document_upload" | "image_upload" | "camera_capture" }>, batchId: string) {
+    const form = new FormData();
+    files.forEach(({ file, kind }) => { form.append("files", file, file.name); form.append("intake_kinds", kind); });
+    form.append("batch_id", batchId);
+    return request<{
+      batchId: string;
+      items: Array<{ order: number; filename: string; existing: boolean; document?: CaseDocument; error?: string }>;
+      successCount: number;
+      failureCount: number;
+      partialSuccess: boolean;
+    }>(`/cases/${encodeURIComponent(caseId)}/documents/batch`, { method: "POST", body: form, timeoutMs: 180_000 });
+  },
+
   async listAcrossCases(
     params: { status?: ProcessingStatusValue[]; pageSize?: number } = {},
     signal?: AbortSignal
   ): Promise<CaseDocument[]> {
     const data = await request<unknown>(withQuery("/documents", { status: params.status, page_size: params.pageSize }), { signal });
     return toList<CaseDocument>(data);
+  },
+};
+
+export const importantFactsApi = {
+  async extract(caseId: string, documentId: string): Promise<ImportantFactsResponse> {
+    return request<ImportantFactsResponse>(
+      `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/important-facts`,
+      { method: "POST", timeoutMs: 120_000 }
+    );
   },
 };

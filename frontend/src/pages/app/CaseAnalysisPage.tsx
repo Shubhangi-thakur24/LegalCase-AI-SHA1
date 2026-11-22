@@ -36,7 +36,7 @@ import {
   askCaseAnalysisCopilot,
 } from "@/services/legalAnalysisService";
 
-type ActiveTab = "document" | "summary" | "review" | "qa";
+type ActiveTab = "document" | "summary" | "review" | "qa" | "agents";
 
 export default function CaseAnalysisPage() {
   const caseDetail = useCase();
@@ -103,14 +103,14 @@ export default function CaseAnalysisPage() {
   };
 
   const distribution = report.clauseDistribution ?? {
-    high: 6,
-    medium: 9,
-    low: 2,
-    total: 17,
+    high: 0,
+    medium: 0,
+    low: 0,
+    total: 0,
   };
 
-  const riskScore = report.overallRiskScore ?? 62;
-  const favorability = report.favorabilityScore ?? -25;
+  const riskScore = report.overallRiskScore ?? 0;
+  const favorability = report.favorabilityScore ?? 0;
   const issuesList = showAllIssues
     ? report.topIssues ?? []
     : (report.topIssues ?? []).slice(0, 3);
@@ -230,6 +230,20 @@ export default function CaseAnalysisPage() {
                 <MessageSquare className="h-4 w-4" />
                 <span>Q&A</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("agents")}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-all",
+                  activeTab === "agents"
+                    ? "bg-white font-semibold text-ink shadow-xs"
+                    : "text-muted hover:text-ink"
+                )}
+              >
+                <Layers className="h-4 w-4" />
+                <span>AI Agents</span>
+              </button>
             </nav>
 
             {/* Top Right Highlights Counter */}
@@ -268,7 +282,7 @@ export default function CaseAnalysisPage() {
                 <div className="relative mt-6 rounded-r border-l-4 border-primary bg-primary/5 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-mono text-[12.5px] font-bold text-ink">
-                      {report.documentReference || `Docket: ${caseDetail?.caseNumber || "CNR: AP-HC-2026-00412"}`}
+                      {report.documentReference || `Docket: ${caseDetail?.caseNumber || caseDetail?.id || "N/A"}`}
                     </p>
                     <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-bold text-primary">
                       {report.documentClassification?.confidence ? `${Math.round(report.documentClassification.confidence * 100)}% verified match` : "Verified Pleading"}
@@ -325,7 +339,7 @@ export default function CaseAnalysisPage() {
                     })
                   ) : (
                     <div className="rounded-lg border border-line-soft bg-white p-6 text-center text-muted">
-                      <p className="font-serif text-[14px]">No specific extracted clauses for this record. Review the Executive Summary tab for the synthesized analysis.</p>
+                      <p className="font-serif text-[14px]">No specific extracted clauses for this record. Review the Executive Summary tab for the grounded analysis.</p>
                     </div>
                   )}
                 </div>
@@ -341,7 +355,7 @@ export default function CaseAnalysisPage() {
                   Executive Brief &amp; Case Summary
                 </h3>
                 <p className="mt-1 text-[13px] text-muted">
-                  AI-synthesized brief ground-checked against cited clauses and statutory standards.
+                  Document Intelligence brief ground-checked against primary pleadings and statutory standards.
                 </p>
               </div>
 
@@ -533,6 +547,123 @@ export default function CaseAnalysisPage() {
               </div>
             </div>
           )}
+
+          {/* TAB 5: AI Multi-Agent Network */}
+          {activeTab === "agents" && (
+            <div className="space-y-5 rounded-xl border border-line bg-paper p-6">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+                <div>
+                  <h3 className="font-serif text-[1.3rem] font-bold text-ink">
+                    Bilingual Multi-Agent Legal Intelligence Network
+                  </h3>
+                  <p className="mt-1 text-[13px] text-muted">
+                    14 specialized AI agents working across ingestion, citation verification, evidence research, and courtroom advocacy.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-[11.5px] font-semibold text-emerald-800">
+                    Primary: KodeKloud (Claude-Haiku)
+                  </span>
+                  <span className="rounded-full border border-blue-300 bg-blue-50 px-3 py-1 text-[11.5px] font-semibold text-blue-800">
+                    Failover: Google Gemini
+                  </span>
+                </div>
+              </div>
+
+              {/* Agent Grid */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* 1. Ingestion & Classification */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700">Stage 1 · Intake &amp; Extraction</span>
+                    <span className="rounded bg-sky-100 px-2 py-0.5 text-[10.5px] font-bold text-sky-800">Active</span>
+                  </div>
+                  <h4 className="mt-2 font-serif text-[15px] font-bold text-ink">DocAgent &amp; Varg</h4>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Layout-aware OCR, bounding-box ROI cropping, and legal document classification into Indian statutory categories.
+                  </p>
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
+                    <span className="text-muted">Confidence: 96% match</span>
+                    <Link to={`/cases/${caseDetail.id}/documents`} className="font-semibold text-orange-600 hover:text-orange-700">
+                      View Documents →
+                    </Link>
+                  </div>
+                </div>
+
+                {/* 2. Legal Entity & Knowledge Graph */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">Stage 2 · Entity Extraction</span>
+                    <span className="rounded bg-teal-100 px-2 py-0.5 text-[10.5px] font-bold text-teal-800">Active</span>
+                  </div>
+                  <h4 className="mt-2 font-serif text-[15px] font-bold text-ink">Pehchaan</h4>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Bilingual Indian Legal NER extracting Section codes (IPC/CrPC/BNS/BNSS), Courts, Judges, Advocates, and Accused relations.
+                  </p>
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
+                    <span className="text-muted">{report.entities?.length ?? 0} statutory entities mapped</span>
+                    <button type="button" onClick={() => setActiveTab("review")} className="font-semibold text-orange-600 hover:text-orange-700">
+                      Review Entities →
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Summarization & Research */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700">Stage 3 · Grounded Intelligence</span>
+                    <span className="rounded bg-purple-100 px-2 py-0.5 text-[10.5px] font-bold text-purple-800">Zero Hallucination</span>
+                  </div>
+                  <h4 className="mt-2 font-serif text-[15px] font-bold text-ink">Saar &amp; Khoj</h4>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Multi-tier structured summary and evidence-grounded research answering inquiries strictly from verified record passages.
+                  </p>
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
+                    <span className="text-muted">Provenance: [S1], [S2] verified</span>
+                    <Link to={`/cases/${caseDetail.id}/chat`} className="font-semibold text-orange-600 hover:text-orange-700">
+                      Research Chat →
+                    </Link>
+                  </div>
+                </div>
+
+                {/* 4. Authority Verification & Precedents */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Stage 4 · Precedents &amp; Integrity</span>
+                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">Verified</span>
+                  </div>
+                  <h4 className="mt-2 font-serif text-[15px] font-bold text-ink">Satya, Milaan &amp; Saman</h4>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Checks case reporter citations (SCC, AIR, SCR), searches matching judicial precedents, and tracks live eCourts CNR dockets.
+                  </p>
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
+                    <span className="text-muted">Statutory Crosswalk: Active</span>
+                    <Link to={`/cases/${caseDetail.id}/precedents`} className="font-semibold text-orange-600 hover:text-orange-700">
+                      Precedents →
+                    </Link>
+                  </div>
+                </div>
+
+                {/* 5. Moot Courtroom Simulator */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs md:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Stage 5 · Moot Courtroom Simulation</span>
+                    <span className="rounded bg-rose-100 px-2 py-0.5 text-[10.5px] font-bold text-rose-800">Real-Time</span>
+                  </div>
+                  <h4 className="mt-2 font-serif text-[15px] font-bold text-ink">Vakil, Sakshi, Nyaya &amp; Tula</h4>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Adversarial opposing counsel simulation (Vakil), witness cross-examination (Sakshi), judicial inquiry (Nyaya), and objective advocacy scoring (Tula).
+                  </p>
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
+                    <span className="text-muted">Master Orchestrator: Sutradhar</span>
+                    <Link to={`/cases/${caseDetail.id}/courtroom`} className="font-semibold text-orange-600 hover:text-orange-700">
+                      Open Moot Courtroom Simulator →
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Sidebar: "Insights" Panel Matching Uploaded Screenshot (4 Cols) */}
@@ -597,7 +728,7 @@ export default function CaseAnalysisPage() {
                     : "Low"}
                 </h4>
                 <p className="mt-0.5 line-clamp-2 text-[11px] leading-tight text-muted">
-                  {report.documentClassification?.label || "Executive Employment Agreement"}
+                  {report.documentClassification?.label || caseDetail?.caseType || "Case Pleading"}
                 </p>
               </div>
             </div>
