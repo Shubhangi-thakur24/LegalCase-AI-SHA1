@@ -1,9 +1,10 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 @theme {
   --color-ivory: #f6f1e7;
   --color-parchment: #e9ddc8;
   --color-paper: #fffdf8;
+  --color-surface: #f2ede3;
   --color-courtroom: #493225;
   --color-courtroom-deep: #2f2018;
   --color-copper: #865436;
@@ -16,6 +17,7 @@
   --color-walnut-deep: #3f2c1c;
   --color-brass: #a27a4c;
   --color-brass-light: #c9a97a;
+  --color-brass-dark: #7a5c34;
   --color-ink: #2b231d;
   --color-muted: #70685e;
   --color-indigo-ai: var(--color-copper);
@@ -40,6 +42,29 @@
   --shadow-inset-line: inset 0 0 0 1px var(--color-line);
 
   --ease-premium: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* kd-* aliases: shared with auth layout components. */
+  --color-kd-navy: #493225;
+  --color-kd-navy-deep: #2f2018;
+  --color-kd-blue: #493225;
+  --color-kd-blue-hover: #2f2018;
+  --color-kd-blue-soft: #f2e6d8;
+  --color-kd-blue-soft-deep: #e9ddc8;
+  --color-kd-ivory: #f6f1e7;
+  --color-kd-white: #fffdf8;
+  --color-kd-ink: #2b231d;
+  --color-kd-slate: #70685e;
+  --color-kd-muted: #70685e;
+  --color-kd-line: #d8ccb8;
+  --color-kd-line-soft: #e8dfcf;
+  --color-kd-success: #3d6b4c;
+  --color-kd-success-soft: #e8f0e9;
+  --color-kd-danger: #8c3a32;
+  --color-kd-danger-soft: #f7e9e6;
+  --color-kd-coffee-brown: #493225;
+  --color-kd-coffee-brown-hover: #2f2018;
+  --color-kd-coffee-brown-soft: #f2e6d8;
+  --shadow-kd-card: var(--shadow-paper);
 }
 
 @layer base {
@@ -70,9 +95,9 @@
     color: var(--color-ink);
   }
   :focus-visible {
-    outline: 2px solid var(--color-copper);
-    outline-offset: 3px;
-    border-radius: 2px;
+    outline: 2px solid var(--color-brass);
+    outline-offset: 2px;
+    border-radius: 3px;
   }
   h1, h2, h3, h4 {
     @apply font-serif;
@@ -99,44 +124,38 @@
   .btn-light,
   .btn-ghost,
   .btn-destructive {
-    @apply relative inline-flex items-center justify-center gap-2 rounded-[3px] px-6 py-3.5 text-[13px] font-semibold tracking-[0.04em] uppercase transition-all duration-300 select-none;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    @apply relative inline-flex items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[13px] font-medium transition-colors duration-200 select-none;
   }
   .btn-primary {
-    @apply bg-navy text-ivory;
-    box-shadow: 0 1px 0 rgb(255 253 248 / 0.08) inset, 0 10px 24px -14px color-mix(in srgb, var(--color-courtroom) 70%, transparent);
+    @apply bg-courtroom text-white border border-courtroom-deep/30;
+    box-shadow: 0 1px 2px rgb(43 35 29 / 0.12);
   }
   .btn-primary:hover {
-    @apply bg-navy-deep;
-    transform: translateY(-1px);
-    box-shadow: 0 1px 0 rgb(255 253 248 / 0.08) inset, 0 16px 30px -14px color-mix(in srgb, var(--color-courtroom) 75%, transparent);
+    @apply bg-courtroom-deep;
   }
   .btn-primary:active {
-    transform: translateY(0) scale(0.99);
+    transform: scale(0.99);
   }
   .btn-secondary {
-    @apply bg-transparent text-ink;
-    box-shadow: inset 0 0 0 1px var(--color-line);
+    @apply bg-paper text-ink border border-line;
   }
   .btn-secondary:hover {
-    @apply bg-paper;
-    box-shadow: inset 0 0 0 1px var(--color-brass);
+    @apply bg-ivory border-brass;
   }
   .btn-secondary:active {
     transform: scale(0.99);
   }
   .btn-light {
-    @apply bg-ivory text-navy;
+    @apply bg-ivory text-courtroom border border-line;
   }
   .btn-light:hover {
-    @apply bg-paper;
-    transform: translateY(-1px);
+    @apply bg-paper border-brass;
   }
   .btn-ghost {
     @apply bg-transparent text-ink;
   }
   .btn-ghost:hover {
-    @apply bg-ivory;
+    @apply bg-paper/60;
   }
   .btn-ghost:active {
     transform: scale(0.99);
@@ -146,7 +165,6 @@
   }
   .btn-destructive:hover {
     background: #7a3129;
-    transform: translateY(-1px);
   }
   .btn-destructive:active {
     transform: scale(0.99);
@@ -271,3 +289,167 @@
     scrollbar-width: none;
   }
 }
+
+@page {
+  size: auto;
+  margin: 18mm 16mm 20mm;
+  @bottom-right {
+    content: "Page " counter(page);
+    color: #756b61;
+    font-size: 9pt;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .courtroom-report-print,
+  .courtroom-report-print * {
+    visibility: visible !important;
+  }
+  .courtroom-report-print {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    color: #201b17 !important;
+    font-family: "Noto Sans Devanagari", "Nirmala UI", "Mangal", "Noto Sans", sans-serif !important;
+  }
+  .report-actions,
+  .report-navigation {
+    display: none !important;
+  }
+  .courtroom-report-print details:not([open]) > :not(summary) {
+    display: block !important;
+  }
+  .courtroom-report-print details > summary {
+    display: none !important;
+  }
+  .courtroom-report-print section,
+  .courtroom-report-print article,
+  .courtroom-report-print li {
+    break-inside: avoid-page;
+  }
+  .courtroom-report-print a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+}
+
+@layer components {
+  .kd-page { @apply bg-kd-ivory text-kd-ink min-h-screen overflow-x-hidden; }
+  .kd-split { @apply flex flex-col lg:flex-row; }
+  .kd-panel { @apply relative hidden lg:flex flex-col justify-between lg:w-[52%] order-2 lg:order-1; }
+  .kd-panel-inner { @apply relative z-10 p-8 lg:p-14 flex h-full flex-col justify-between; }
+  .kd-form-side { @apply flex-1 order-1 lg:order-2 lg:w-[48%]; }
+  .kd-brand-title { @apply font-serif text-kd-navy text-[1.5rem] font-semibold leading-none tracking-tight; }
+  .kd-brand-sub { @apply text-kd-slate text-[12px] font-medium uppercase tracking-wider; }
+  .kd-headline { @apply font-serif text-kd-navy text-[3rem] font-semibold leading-[1.04] tracking-tight sm:text-[3.5rem]; }
+  .kd-body { @apply text-kd-slate text-[15px] leading-relaxed; }
+  .kd-feature { @apply flex items-start gap-3; }
+  .kd-feature-icon { @apply mt-0.5 shrink-0 rounded bg-copper-soft p-1.5 text-courtroom; }
+  .kd-feature-title { @apply font-semibold text-ink text-[14px]; }
+  .kd-feature-desc { @apply text-muted text-[14px] leading-relaxed; }
+  .kd-image { @apply w-full object-cover rounded-[4px] block; }
+  .kd-image-overlay { @apply absolute inset-0 bg-courtroom/40 rounded-[4px]; }
+  .kd-quote { @apply text-muted text-[13.5px] italic leading-relaxed; }
+  .kd-card { @apply rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10; }
+  .kd-card-header { @apply flex flex-col md:flex-row md:items-center justify-between gap-3 mb-7; }
+  .kd-card-title { @apply font-serif text-ink text-[1.625rem] font-semibold leading-tight; }
+  .kd-card-sub { @apply text-muted text-[14px] leading-relaxed mt-1.5 md:mt-0; }
+  .kd-link { @apply text-ink/80 text-[13px] font-medium no-underline hover:text-courtroom hover:underline transition-colors duration-200; }
+  .kd-field { @apply space-y-1; }
+  .kd-field-label { @apply block text-[12.5px] font-semibold text-ink tracking-[0.02em]; }
+  .kd-field-input { @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-ink text-[14px] transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-field-input:disabled { @apply cursor-not-allowed bg-ivory text-muted; }
+  .kd-field-input[aria-invalid="true"] { @apply border-danger bg-danger-soft/50; }
+  .kd-field-error { @apply mt-1 text-[12.5px] font-medium text-danger; }
+  .kd-field-hint { @apply mt-1 text-[12.5px] text-muted; }
+  .kd-select { @apply w-24 rounded-[4px] border border-line bg-paper px-3 py-3 text-[14px] text-ink transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-select:disabled { @apply cursor-not-allowed bg-ivory text-muted; }
+  .kd-btn-primary { @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none; }
+  .kd-btn-primary:hover:not(:disabled) { @apply bg-courtroom-deep; }
+  .kd-btn-social { @apply relative flex items-center justify-center gap-3 w-full min-h-[46px] rounded-[4px] border border-line bg-paper px-4 py-3 text-[14px] font-medium text-ink transition-colors duration-200 hover:border-brass/60 hover:bg-ivory focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none select-none; }
+  .kd-btn-social:hover:not(:disabled) { @apply border-brass/60 bg-ivory; }
+  .kd-btn-coffee { @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none; }
+  .kd-btn-coffee:hover:not(:disabled) { @apply bg-courtroom-deep; }
+  .kd-divider { @apply relative my-8 flex items-center gap-3; }
+  .kd-divider-line { @apply flex-1 h-px bg-line; }
+  .kd-divider-text { @apply shrink-0 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted bg-paper px-3; }
+  .kd-checkbox { @apply flex items-start gap-3; }
+  .kd-checkbox-input { @apply mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center border bg-paper transition-colors duration-200 border-line peer-checked:border-courtroom peer-checked:bg-courtroom peer-focus-visible:ring-2 peer-focus-visible:ring-brass/30 peer-focus-visible:outline-none; }
+  .kd-checkbox-mark { @apply h-2.5 w-2.5 text-white opacity-0 transition-opacity peer-checked:opacity-100; }
+  .kd-checkbox-label { @apply cursor-pointer text-[13.5px] leading-relaxed text-ink/90 peer-hover:text-ink; }
+  .kd-checkbox-label a { @apply text-courtroom font-semibold underline decoration-brass/40 underline-offset-[2px]; }
+  .kd-status-badge { @apply inline-flex items-center gap-2 text-[12px] font-medium; }
+  .kd-otp-modal-backdrop { @apply fixed inset-0 z-50 flex items-center justify-center bg-courtroom/40 backdrop-blur-xs; }
+  .kd-otp-modal { @apply w-full max-w-sm rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10; }
+  .kd-otp-title { @apply font-serif text-courtroom text-lg font-semibold leading-tight; }
+  .kd-otp-hint { @apply text-muted text-sm mt-1; }
+  .kd-otp-input { @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-[18px] font-mono text-ink text-center transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-otp-actions { @apply mt-5 flex flex-col sm:flex-row sm:justify-end gap-3; }
+}
+
+@layer components {
+  .kd-login-card {
+    @apply rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10 max-w-[36rem] w-full;
+  }
+  .kd-login-header {
+    @apply flex flex-col gap-2 mb-8;
+  }
+  .kd-login-title {
+    @apply font-serif text-ink text-[1.75rem] font-semibold leading-tight;
+  }
+  .kd-login-subtitle {
+    @apply text-muted text-[14px] leading-relaxed;
+  }
+  .kd-input {
+    @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-ink text-[14px] transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none box-border;
+    min-height: 44px;
+  }
+  .kd-input:disabled {
+    @apply cursor-not-allowed bg-ivory text-muted;
+  }
+  .kd-input[aria-invalid="true"] {
+    @apply border-danger bg-danger-soft/50;
+  }
+  .kd-btn {
+    @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none;
+    min-height: 44px;
+  }
+  .kd-btn:hover:not(:disabled) {
+    @apply bg-courtroom-deep;
+  }
+  .kd-btn-icon {
+    @apply shrink-0 h-4 w-4;
+  }
+  .kd-social-btn {
+    @apply relative flex items-center justify-center gap-3 w-full min-h-[46px] rounded-[4px] border border-line bg-paper px-4 py-3 text-[14px] font-medium text-ink transition-colors duration-200 hover:border-brass/60 hover:bg-ivory focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none select-none min-w-[0];
+  }
+  .kd-social-btn:hover:not(:disabled) {
+    @apply border-brass/60 bg-ivory;
+  }
+  .kd-form-row {
+    @apply flex flex-wrap items-center justify-between gap-4;
+  }
+  .kd-feature-row {
+    @apply flex items-start gap-3;
+  }
+  .kd-feature-icon-box {
+    @apply shrink-0 rounded bg-copper-soft p-1.5 text-courtroom h-8 w-8 flex items-center justify-center;
+  }
+  .kd-icon-lg {
+    @apply h-5 w-5 shrink-0;
+  }
+  .kd-page-note {
+    @apply text-muted text-[13px] leading-relaxed;
+  }
+  .kd-brand-block {
+    @apply flex items-center gap-2.5;
+  }
+}
+

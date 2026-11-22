@@ -1,33 +1,39 @@
-import { AuthLayout } from "@/components/auth/AuthLayout";
+import { useNavigate } from "react-router-dom";
+import { Wordmark } from "@/components/Navbar";
 import { RegisterForm } from "@/components/auth/forms/RegisterForm";
 
 export default function RegisterPage() {
+  const navigate = useNavigate();
+
   return (
-    <AuthLayout
-      eyebrow="Create your account"
-      title={
-        <>
-          Begin with your own <span className="italic font-normal text-walnut">documents</span>.
-        </>
-      }
-      subtitle="Create a workspace for legal practice, research or study, with documents, evidence and analysis kept together."
-      visual={{
-        eyebrow: "Built for legal work",
-        headline: (
-          <>
-            A workspace that <span className="italic font-normal text-brass-light">shows its reasoning</span>.
-          </>
-        ),
-        note: "LegalCase supports lawyers, advocates, legal researchers and law students working with judgments, orders, petitions, contracts and other legal documents.",
-      }}
-      footer={
-        <p className="text-[13px] leading-relaxed text-muted">
-          Accounts are for research and understanding. LegalCase AI does not provide legal advice, does not predict
-          court decisions, and its courtroom simulation is educational only.
-        </p>
-      }
-    >
-      <RegisterForm />
-    </AuthLayout>
+    <div className="kd-page">
+      <div className="kd-split">
+        <aside className="kd-panel" aria-label="LegalCase AI branding">
+          <div className="kd-panel-inner">
+            <div className="flex h-full flex-col justify-between">
+              <div>
+                <Wordmark to="/" />
+                <p className="kd-brand-sub mt-2">Bilingual Legal Intelligence Platform</p>
+                <h1 className="kd-headline mt-6 sm:mt-8">Professional Case Intelligence</h1>
+                <p className="kd-body mt-4 sm:mt-6 max-w-[30rem]">
+                  Create your LegalCase AI account to conduct statutory research, analyze case records, and run educational courtroom simulations.
+                </p>
+              </div>
+
+              <div className="border-t border-kd-line/30 pt-8 sm:pt-10 mt-auto">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-kd-muted">
+                  LegalCase AI &middot; Legal research assistant
+                </p>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <section className="kd-form-side">
+          <RegisterForm onLogin={() => navigate("/login", { replace: true })} />
+        </section>
+      </div>
+    </div>
   );
 }
+

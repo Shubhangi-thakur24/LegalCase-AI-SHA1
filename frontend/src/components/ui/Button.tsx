@@ -22,13 +22,13 @@ const VARIANT: Record<ButtonVariant, string> = {
 };
 
 const SIZE: Record<ButtonSize, string> = {
-  sm: "!px-4 !py-2.5 !text-[12px] min-h-[40px]",
-  md: "min-h-[46px]",
+  sm: "!px-3.5 !py-2 !text-[12px] min-h-[36px]",
+  md: "!px-5 !py-2.5 !text-[13.5px] min-h-[42px]",
 };
 
 const ICON_ONLY: Record<ButtonSize, string> = {
-  sm: "!h-9 !w-9 !p-0 !min-h-0",
-  md: "!h-11 !w-11 !p-0 !min-h-0",
+  sm: "!h-8 !w-8 !p-0 !min-h-0",
+  md: "!h-10 !w-10 !p-0 !min-h-0",
 };
 
 interface StyleOptions {

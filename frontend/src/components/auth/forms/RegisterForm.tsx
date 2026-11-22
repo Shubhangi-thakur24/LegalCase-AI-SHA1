@@ -176,11 +176,11 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
   const confirmPasswordField = register("confirmPassword");
 
   return (
-    <section className="mx-auto w-full max-w-xl rounded-2xl border border-[#e4d5c3] bg-[#fffdf9] p-5 shadow-[0_16px_50px_rgba(49,35,24,0.07)] sm:p-8">
+    <section className="mx-auto w-full max-w-xl rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-8">
       <header className="mb-6">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-kd-slate">Create your account</p>
-        <h2 className="mt-2 font-serif text-2xl font-semibold leading-tight text-kd-ink sm:text-3xl">Join LegalCase AI</h2>
-        <p className="mt-2 text-sm leading-6 text-kd-muted">Create an account to organize documents and explore evidence-backed legal research.</p>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Create your account</p>
+        <h2 className="mt-2 font-serif text-2xl font-semibold leading-tight text-ink sm:text-3xl">Join LegalCase AI</h2>
+        <p className="mt-2 text-sm leading-6 text-muted">Create an account to organize documents and explore evidence-backed legal research.</p>
       </header>
 
       {(firebaseAvailable || providerMode === "firebase") && (
@@ -189,7 +189,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
             type="button"
             onClick={handleGoogleSignIn}
             disabled={socialLoading || isSubmitting}
-            className="flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-[#dfd0bf] bg-white px-4 py-3 text-sm font-semibold text-[#172b4d] transition hover:border-[#80563d] hover:bg-[#faf7f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {socialLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <GoogleMark />}
             Continue with Google
@@ -198,19 +198,19 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
             <AuthAlert tone="error" show title="Google sign-in failed" id="register-social-error">
               {socialError}
               <div className="mt-2 flex items-center gap-3">
-                <Link to="/login" className="text-sm font-semibold text-[#80563d] underline underline-offset-4 hover:text-[#65422f]">
+                <Link to="/login" className="text-sm font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">
                   Sign In instead
                 </Link>
-                <button type="button" onClick={() => setSocialError(null)} className="text-sm font-semibold underline underline-offset-4 text-kd-muted hover:text-kd-ink">
+                <button type="button" onClick={() => setSocialError(null)} className="text-sm font-semibold underline underline-offset-4 text-muted hover:text-ink">
                   Dismiss
                 </button>
               </div>
             </AuthAlert>
           )}
-          <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-kd-muted">
-            <span className="h-px flex-1 bg-[#e8ddcf]" />
+          <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
+            <span className="h-px flex-1 bg-line-soft" />
             <span>or register with email</span>
-            <span className="h-px flex-1 bg-[#e8ddcf]" />
+            <span className="h-px flex-1 bg-line-soft" />
           </div>
         </>
       )}
@@ -219,7 +219,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         {formError?.detail}
         {formError?.title === "Email already registered" && (
           <span className="mt-2 block">
-            <Link to="/login" className="font-semibold underline underline-offset-4">
+            <Link to="/login" className="font-semibold underline underline-offset-4 text-courtroom">
               Click here to sign in with this email
             </Link>
           </span>
@@ -228,26 +228,26 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
         <div>
-          <label htmlFor="register-full-name" className="mb-1.5 block text-sm font-medium text-kd-ink">Full name</label>
+          <label htmlFor="register-full-name" className="mb-1.5 block text-sm font-medium text-ink">Full name</label>
           <div className="relative">
-            <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted" aria-hidden />
+            <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
             <input
               id="register-full-name"
               autoComplete="name"
               placeholder="Enter your full name"
               aria-invalid={Boolean(errors.fullName)}
               aria-describedby={errors.fullName ? "register-full-name-error" : undefined}
-              className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-3 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+              className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-3 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
               {...fullNameField}
             />
           </div>
-          {errors.fullName && <p id="register-full-name-error" className="mt-1 text-xs text-red-700">{errors.fullName.message}</p>}
+          {errors.fullName && <p id="register-full-name-error" className="mt-1 text-xs text-danger">{errors.fullName.message}</p>}
         </div>
 
         <div>
-          <label htmlFor="register-email" className="mb-1.5 block text-sm font-medium text-kd-ink">Email address</label>
+          <label htmlFor="register-email" className="mb-1.5 block text-sm font-medium text-ink">Email address</label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted" aria-hidden />
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
             <input
               id="register-email"
               type="email"
@@ -256,17 +256,17 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
               placeholder="you@example.com"
               aria-invalid={Boolean(errors.email)}
               aria-describedby={errors.email ? "register-email-error" : undefined}
-              className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-3 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+              className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-3 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
               {...emailField}
             />
           </div>
-          {errors.email && <p id="register-email-error" className="mt-1 text-xs text-red-700">{errors.email.message}</p>}
+          {errors.email && <p id="register-email-error" className="mt-1 text-xs text-danger">{errors.email.message}</p>}
         </div>
 
         <div>
-          <label htmlFor="register-password" className="mb-1.5 block text-sm font-medium text-kd-ink">Create a password</label>
+          <label htmlFor="register-password" className="mb-1.5 block text-sm font-medium text-ink">Create a password</label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted" aria-hidden />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
             <input
               id="register-password"
               type={showPassword ? "text" : "password"}
@@ -274,21 +274,21 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
               placeholder="Create a strong password"
               aria-invalid={Boolean(errors.password)}
               aria-describedby={errors.password ? "register-password-error" : undefined}
-              className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-11 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+              className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-11 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
               {...passwordField}
             />
-            <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-kd-muted hover:text-kd-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d]">
+            <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40">
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          {errors.password && <p id="register-password-error" className="mt-1 text-xs text-red-700">{errors.password.message}</p>}
+          {errors.password && <p id="register-password-error" className="mt-1 text-xs text-danger">{errors.password.message}</p>}
           {password.length > 0 && (
             <div className="mt-3 space-y-2" aria-live="polite">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-kd-muted">Password strength</span>
+                <span className="text-xs font-medium text-muted">Password strength</span>
                 <span className={`text-xs font-semibold ${
-                  passwordStrength.score <= 2 ? "text-red-700" :
-                  passwordStrength.score === 3 ? "text-amber-700" : "text-emerald-700"
+                  passwordStrength.score <= 2 ? "text-danger" :
+                  passwordStrength.score === 3 ? "text-warning" : "text-success"
                 }`}>{passwordStrength.label}</span>
               </div>
               <div className="grid grid-cols-5 gap-1" role="img" aria-label={`Password strength: ${passwordStrength.label}`}>
@@ -296,14 +296,14 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
                   <span
                     key={index}
                     className={`h-1.5 rounded-full ${
-                      index < passwordStrength.score ? passwordStrength.colorClass : "bg-[#e8ddcf]"
+                      index < passwordStrength.score ? passwordStrength.colorClass : "bg-line-soft"
                     }`}
                   />
                 ))}
               </div>
-              <ul className="grid grid-cols-1 gap-1 text-xs text-kd-muted sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-1 text-xs text-muted sm:grid-cols-2">
                 {passwordStrength.checks.map((check) => (
-                  <li key={check.label} className={`flex items-center gap-1.5 ${check.passed ? "text-emerald-700" : "text-kd-muted"}`}>
+                  <li key={check.label} className={`flex items-center gap-1.5 ${check.passed ? "text-success" : "text-muted"}`}>
                     {check.passed ? <Check className="h-3 w-3 shrink-0" aria-hidden /> : <Circle className="h-3 w-3 shrink-0" aria-hidden />}
                     {check.label}
                   </li>
@@ -314,9 +314,9 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         </div>
 
         <div>
-          <label htmlFor="register-confirm-password" className="mb-1.5 block text-sm font-medium text-kd-ink">Confirm password</label>
+          <label htmlFor="register-confirm-password" className="mb-1.5 block text-sm font-medium text-ink">Confirm password</label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted" aria-hidden />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
             <input
               id="register-confirm-password"
               type={showConfirmPassword ? "text" : "password"}
@@ -324,30 +324,30 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
               placeholder="Re-enter your password"
               aria-invalid={Boolean(errors.confirmPassword)}
               aria-describedby={errors.confirmPassword ? "register-confirm-password-error" : undefined}
-              className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-11 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+              className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-11 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
               {...confirmPasswordField}
             />
-            <button type="button" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-kd-muted hover:text-kd-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d]">
+            <button type="button" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40">
               {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          {errors.confirmPassword && <p id="register-confirm-password-error" className="mt-1 text-xs text-red-700">{errors.confirmPassword.message}</p>}
+          {errors.confirmPassword && <p id="register-confirm-password-error" className="mt-1 text-xs text-danger">{errors.confirmPassword.message}</p>}
           {values.confirmPassword && values.confirmPassword === password && !errors.confirmPassword && (
-            <p className="mt-1 text-xs text-emerald-700">Passwords match.</p>
+            <p className="mt-1 text-xs text-success">Passwords match.</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="register-role" className="mb-1.5 block text-sm font-medium text-kd-ink">Your role</label>
+          <label htmlFor="register-role" className="mb-1.5 block text-sm font-medium text-ink">Your role</label>
           <select
             id="register-role"
             {...register("role")}
-            className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white px-3 py-3 text-sm text-kd-ink outline-none focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15"
+            className="min-h-11 w-full rounded-[4px] border border-line bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-courtroom focus:ring-2 focus:ring-brass/25"
           >
             <option value="">Select your role</option>
             {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
           </select>
-          {errors.role && <p className="mt-1 text-xs text-red-700">{errors.role.message}</p>}
+          {errors.role && <p className="mt-1 text-xs text-danger">{errors.role.message}</p>}
         </div>
 
         <div>
@@ -357,24 +357,24 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
               type="checkbox"
               aria-invalid={Boolean(errors.acceptTerms)}
               aria-describedby={errors.acceptTerms ? "accept-terms-error" : undefined}
-              className="mt-1 h-4 w-4 shrink-0 rounded border-[#cdb9a5] accent-[#80563d] focus:ring-[#80563d]"
+              className="mt-1 h-4 w-4 shrink-0 rounded border-line accent-courtroom focus:ring-brass/30"
               {...register("acceptTerms")}
             />
-            <label htmlFor="accept-terms" className="text-sm leading-6 text-kd-ink">
+            <label htmlFor="accept-terms" className="text-sm leading-6 text-ink">
               I agree to the{" "}
-              <Link to="/terms" className="font-semibold text-[#80563d] underline underline-offset-4">Terms of Service</Link>
+              <Link to="/terms" className="font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">Terms of Service</Link>
               {" "}and{" "}
-              <Link to="/privacy" className="font-semibold text-[#80563d] underline underline-offset-4">Privacy Policy</Link>.
+              <Link to="/privacy" className="font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">Privacy Policy</Link>.
             </label>
           </div>
-          {errors.acceptTerms && <p id="accept-terms-error" className="mt-1 text-xs text-red-700">{errors.acceptTerms.message}</p>}
+          {errors.acceptTerms && <p id="accept-terms-error" className="mt-1 text-xs text-danger">{errors.acceptTerms.message}</p>}
         </div>
 
         <button
           type="submit"
           disabled={isSubmitting || socialLoading}
           aria-busy={isSubmitting || undefined}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#80563d] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#65422f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-courtroom px-4 py-2.5 text-sm font-medium text-white transition hover:bg-courtroom-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? (
             <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Creating account…</>
@@ -384,7 +384,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-kd-muted">
+      <p className="mt-6 text-center text-sm text-muted">
         Already have an account?{" "}
         <Link
           to="/login"
@@ -392,7 +392,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
             event.preventDefault();
             onLogin();
           }}
-          className="font-semibold text-[#80563d] underline-offset-4 hover:underline"
+          className="font-semibold text-courtroom underline-offset-4 hover:underline hover:text-courtroom-deep"
         >
           Log in
         </Link>

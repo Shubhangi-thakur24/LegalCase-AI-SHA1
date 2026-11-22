@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,7 +17,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { loginSchema, type LoginValues } from "@/validation/authSchemas";
 import { EASE } from "@/components/ui/Motion";
 import { AuthAlert } from "../AuthAlert";
-import { apiRequest, endpoints } from "@/services/apiClient";
 
 const AUTH_ROUTES = [
   "/login",
@@ -273,31 +272,31 @@ export function LoginForm({ intended }: LoginFormProps) {
 
       <section
         aria-labelledby="login-heading"
-        className="kd-login-card mx-auto w-full max-w-lg rounded-2xl border border-[#e4d5c3] bg-[#fffdf9] p-5 shadow-[0_16px_50px_rgba(49,35,24,0.07)] sm:p-8"
+        className="kd-login-card mx-auto w-full max-w-lg rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-8"
       >
         <header className="mb-6">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-kd-slate">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">
               Welcome back
             </p>
           </div>
 
           <h2
             id="login-heading"
-            className="mt-2 font-serif text-2xl font-semibold leading-tight text-kd-ink sm:text-3xl"
+            className="mt-2 font-serif text-2xl font-semibold leading-tight text-ink sm:text-3xl"
           >
             Login to your account
           </h2>
 
-          <p className="mt-2 text-sm leading-6 text-kd-muted">
+          <p className="mt-2 text-sm leading-6 text-muted">
             Continue your legal research journey.
           </p>
 
-          <p className="mt-4 text-sm text-kd-muted">
+          <p className="mt-4 text-sm text-muted">
             Don&apos;t have an account?{" "}
             <Link
               to="/register"
-              className="font-semibold text-[#80563d] underline-offset-4 hover:underline"
+              className="font-semibold text-courtroom underline-offset-4 hover:underline hover:text-courtroom-deep"
             >
               Sign up
             </Link>
@@ -311,7 +310,7 @@ export function LoginForm({ intended }: LoginFormProps) {
               onClick={handleGoogleSignIn}
               disabled={isBusy}
               aria-busy={socialLoading || undefined}
-              className="flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-[#dfd0bf] bg-white px-4 py-3 text-sm font-semibold text-[#172b4d] transition hover:border-[#80563d] hover:bg-[#faf7f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {socialLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -321,7 +320,7 @@ export function LoginForm({ intended }: LoginFormProps) {
               <span>Continue with Google</span>
             </button>
 
-            <p className="mt-1.5 text-center text-[11px] text-kd-muted">
+            <p className="mt-1.5 text-center text-[11px] text-muted">
               Verified Google accounts are automatically provisioned.
             </p>
 
@@ -345,10 +344,10 @@ export function LoginForm({ intended }: LoginFormProps) {
               </div>
             )}
 
-            <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-kd-muted">
-              <span className="h-px flex-1 bg-[#e8ddcf]" aria-hidden="true" />
+            <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
+              <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
               <span>or continue with email</span>
-              <span className="h-px flex-1 bg-[#e8ddcf]" aria-hidden="true" />
+              <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
             </div>
           </div>
         )}
@@ -373,14 +372,14 @@ export function LoginForm({ intended }: LoginFormProps) {
             >
               <label
                 htmlFor="login-email"
-                className="mb-1.5 block text-sm font-medium text-kd-ink"
+                className="mb-1.5 block text-sm font-medium text-ink"
               >
                 Email address
               </label>
 
               <div className="relative">
                 <Mail
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                   aria-hidden="true"
                 />
                 <input
@@ -394,7 +393,7 @@ export function LoginForm({ intended }: LoginFormProps) {
                   aria-describedby={
                     errors.email ? "login-email-error" : undefined
                   }
-                  className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-3 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+                  className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-3 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
                   {...emailField}
                 />
               </div>
@@ -402,7 +401,7 @@ export function LoginForm({ intended }: LoginFormProps) {
               {errors.email && (
                 <p
                   id="login-email-error"
-                  className="mt-1 text-xs text-red-700"
+                  className="mt-1 text-xs text-danger"
                 >
                   {errors.email.message}
                 </p>
@@ -415,14 +414,14 @@ export function LoginForm({ intended }: LoginFormProps) {
             >
               <label
                 htmlFor="login-password"
-                className="mb-1.5 block text-sm font-medium text-kd-ink"
+                className="mb-1.5 block text-sm font-medium text-ink"
               >
                 Password
               </label>
 
               <div className="relative">
                 <Lock
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-kd-muted"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                   aria-hidden="true"
                 />
                 <input
@@ -435,14 +434,14 @@ export function LoginForm({ intended }: LoginFormProps) {
                   aria-describedby={
                     errors.password ? "login-password-error" : undefined
                   }
-                  className="min-h-12 w-full rounded-lg border border-[#dfd0bf] bg-white py-3 pl-10 pr-11 text-sm text-kd-ink outline-none transition placeholder:text-[#a99b8e] focus:border-[#80563d] focus:ring-2 focus:ring-[#80563d]/15 aria-[invalid=true]:border-red-600"
+                  className="min-h-11 w-full rounded-[4px] border border-line bg-paper py-2.5 pl-10 pr-11 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-courtroom focus:ring-2 focus:ring-brass/25 aria-[invalid=true]:border-danger"
                   {...passwordField}
                 />
 
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-kd-muted hover:text-kd-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
                 >
@@ -457,7 +456,7 @@ export function LoginForm({ intended }: LoginFormProps) {
               {errors.password && (
                 <p
                   id="login-password-error"
-                  className="mt-1 text-xs text-red-700"
+                  className="mt-1 text-xs text-danger"
                 >
                   {errors.password.message}
                 </p>
@@ -469,18 +468,18 @@ export function LoginForm({ intended }: LoginFormProps) {
               transition={{ duration: 0.35, ease: EASE }}
               className="flex flex-wrap items-center justify-between gap-3"
             >
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-kd-ink">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
                   {...register("remember")}
-                  className="h-4 w-4 rounded border-[#cdb9a5] accent-[#80563d] focus:ring-[#80563d]"
+                  className="h-4 w-4 rounded border-line accent-courtroom focus:ring-brass/30"
                 />
                 Remember me
               </label>
 
               <Link
                 to="/forgot-password"
-                className="text-sm font-medium text-[#80563d] underline-offset-4 hover:underline"
+                className="text-sm font-medium text-courtroom underline-offset-4 hover:underline hover:text-courtroom-deep"
               >
                 Forgot password?
               </Link>
@@ -494,7 +493,7 @@ export function LoginForm({ intended }: LoginFormProps) {
                 type="submit"
                 disabled={isBusy}
                 aria-busy={isSubmitting || undefined}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#80563d] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#65422f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80563d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-courtroom px-4 py-2.5 text-sm font-medium text-white transition hover:bg-courtroom-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting ? (
                   <>
@@ -527,14 +526,14 @@ export function LoginForm({ intended }: LoginFormProps) {
           aria-labelledby="not-found-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#e4d5c3] bg-[#fffdf9] p-6 shadow-2xl">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#fceddd] text-[#80563d] mb-4">
-              <UserRound className="h-6 w-6" />
+          <div className="w-full max-w-md rounded-[6px] border border-line bg-paper p-6 shadow-paper-lg">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-copper-soft text-courtroom mb-4">
+              <UserRound className="h-5 w-5" />
             </div>
-            <h3 id="not-found-modal-title" className="font-serif text-xl font-bold text-kd-ink">
+            <h3 id="not-found-modal-title" className="font-serif text-xl font-bold text-ink">
               No Account Found
             </h3>
-            <p className="mt-2 text-sm text-kd-muted">
+            <p className="mt-2 text-sm text-muted">
               {notFoundEmail
                 ? `We could not find an account registered with "${notFoundEmail}".`
                 : "No account was found with these details."}{" "}
@@ -544,7 +543,7 @@ export function LoginForm({ intended }: LoginFormProps) {
               <button
                 type="button"
                 onClick={() => setShowRegisterPopup(false)}
-                className="w-full sm:w-auto rounded-lg border border-[#dfd0bf] bg-white px-4 py-2.5 text-sm font-medium text-kd-ink hover:bg-[#f7efe5] transition"
+                className="w-full sm:w-auto rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink hover:bg-ivory transition"
               >
                 Cancel
               </button>
@@ -556,7 +555,7 @@ export function LoginForm({ intended }: LoginFormProps) {
                     state: { email: notFoundEmail },
                   });
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#80563d] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#65422f] transition"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[4px] bg-courtroom px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-courtroom-deep transition"
               >
                 Register Now
                 <ChevronRight className="h-4 w-4" />
