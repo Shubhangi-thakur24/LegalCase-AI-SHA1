@@ -1,15 +1,18 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, Search } from "lucide-react";
+import { Lock, Menu, Search } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { cn } from "@/utils/cn";
 import { AuthStatus } from "@/components/auth/AuthStatus";
+import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { useShell } from "./AppShell";
 
 const LABELS: Record<string, string> = {
   dashboard: "Home",
   cases: "Cases",
   documents: "Documents",
+  library: "Legal Library",
+  drafting: "Drafting Studio",
   research: "Legal Research",
   courtroom: "Courtroom",
   history: "History",
@@ -74,6 +77,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const location = useLocation();
   const { caseTitle, documentTitle } = useShell();
   const [language, setLanguage] = useLanguage();
+  const { enabled: privacyLockEnabled, lock: lockWorkspace } = usePrivacyLock();
   const [query, setQuery] = useState("");
   const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle);
 
@@ -103,12 +107,12 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
               return (
                 <li key={`${crumb.to}-${index}`} className={cn("flex min-w-0 items-center gap-2", !last && "hidden sm:flex")}>
                   {last ? (
-                    <span aria-current="page" className="truncate font-semibold text-ink">
+                    <span aria-current="page" className="max-w-[200px] sm:max-w-[320px] truncate font-semibold text-ink" title={crumb.label}>
                       {crumb.label}
                     </span>
                   ) : (
                     <>
-                      <Link to={crumb.to} className="truncate text-muted transition-colors hover:text-ink">
+                      <Link to={crumb.to} className="max-w-[140px] sm:max-w-[200px] truncate text-muted transition-colors hover:text-ink" title={crumb.label}>
                         {crumb.label}
                       </Link>
                       <span aria-hidden className="text-line">
@@ -122,7 +126,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           </ol>
         </nav>
 
-        <form role="search" onSubmit={submitSearch} className="hidden h-9 w-60 items-center border border-line bg-ivory pl-3 transition-colors focus-within:border-navy md:flex lg:w-72">
+        <form role="search" onSubmit={submitSearch} className="hidden h-9 w-60 items-center rounded-[4px] border border-line bg-paper px-3 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 md:flex lg:w-72">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
           <input
             type="search"
@@ -138,6 +142,17 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
         </Link>
 
         <LanguageToggle language={language} onChange={setLanguage} />
+        {privacyLockEnabled && (
+          <button
+            type="button"
+            onClick={lockWorkspace}
+            aria-label="Lock workspace for privacy"
+            title="Lock workspace for privacy"
+            className="grid h-9 w-9 shrink-0 place-items-center border border-line text-ink transition-colors hover:border-brass hover:text-brass"
+          >
+            <Lock className="h-4 w-4" aria-hidden />
+          </button>
+        )}
         <AuthStatus />
       </div>
     </header>

@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { FileText, FolderOpen, History, Landmark, LayoutDashboard, Library, LogOut, Search, Settings2, ShieldCheck, UserRound, X } from "lucide-react";
+import { BookOpen, FileText, FolderOpen, History, Landmark, LayoutDashboard, Library, LogOut, PenTool, Settings2, ShieldCheck, UserRound, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAvatarSrc } from "@/hooks/useAvatarSrc";
 import { cn } from "@/utils/cn";
@@ -7,11 +7,19 @@ import { initialsOf } from "@/utils/format";
 import { Wordmark } from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
 
-const WORKSPACE = [
+const MATTERS = [
   { label: "Home", to: "/dashboard", Icon: LayoutDashboard },
   { label: "Cases", to: "/cases", Icon: FolderOpen },
   { label: "Documents", to: "/documents", Icon: FileText },
+];
+
+const INTELLIGENCE = [
   { label: "Legal Research", to: "/research", Icon: Library },
+  { label: "Legal Library", to: "/library", Icon: BookOpen },
+];
+
+const PRACTICE = [
+  { label: "Drafting Studio", to: "/drafting", Icon: PenTool },
   { label: "Courtroom", to: "/courtroom", Icon: Landmark },
   { label: "History", to: "/history", Icon: History },
 ];
@@ -21,13 +29,13 @@ const ACCOUNT = [
   { label: "Settings", to: "/settings", Icon: Settings2 },
 ];
 
-const ADMIN: typeof WORKSPACE = [
+const ADMIN: typeof MATTERS = [
   { label: "Administration", to: "/workspace/admin", Icon: ShieldCheck },
 ];
 
 const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", reviewer: "Reviewer" };
 
-function NavGroup({ label, items, onNavigate }: { label: string; items: typeof WORKSPACE; onNavigate?: () => void }) {
+function NavGroup({ label, items, onNavigate }: { label: string; items: typeof MATTERS; onNavigate?: () => void }) {
   return (
     <div>
       <p className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted">{label}</p>
@@ -81,8 +89,10 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         )}
       </div>
 
-      <nav aria-label="Application" className="flex-1 space-y-7 overflow-y-auto py-6">
-        <NavGroup label="Workspace" items={WORKSPACE} onNavigate={onNavigate} />
+      <nav aria-label="Application" className="flex-1 space-y-6 overflow-y-auto py-5">
+        <NavGroup label="Matters" items={MATTERS} onNavigate={onNavigate} />
+        <NavGroup label="Research & Laws" items={INTELLIGENCE} onNavigate={onNavigate} />
+        <NavGroup label="Practice" items={PRACTICE} onNavigate={onNavigate} />
         {user?.role === "admin" && <NavGroup label="Administration" items={ADMIN} onNavigate={onNavigate} />}
         <NavGroup label="Account" items={ACCOUNT} onNavigate={onNavigate} />
       </nav>
