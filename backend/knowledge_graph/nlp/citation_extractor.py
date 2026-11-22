@@ -104,6 +104,10 @@ _SCC_PATTERN = re.compile(
     r"(?:\((\d{4})\)|\b(\d{4})\b)\s+(\d+)?\s*SCC(?:\s*\(Cri\)|\s*\(L&S\))?\s+(\d+)\b",
     re.IGNORECASE,
 )
+_SCC_ONLINE_PATTERN = re.compile(
+    r"\b(\d{4})\s+SCC\s+OnLine(?:\s+([A-Z][a-z0-9&]*|SC))?\s+(\d+)\b",
+    re.IGNORECASE,
+)
 _SCR_PATTERN = re.compile(
     r"(?:\[(\d{4})\]|\((\d{4})\)|\b(\d{4})\b)\s*(\d+)?\s*SCR\s+(\d+)\b",
     re.IGNORECASE,
@@ -116,6 +120,64 @@ _SCALE_PATTERN = re.compile(
     r"(?:\((\d{4})\)|\b(\d{4})\b)\s+(\d+)?\s*SCALE\s+(\d+)\b",
     re.IGNORECASE,
 )
+_MANU_PATTERN = re.compile(
+    r"\bMANU/([A-Z]{2,4})/(\d{4})/(\d+)\b|\bMANU/([A-Z]{2,4})/(\d+)/(\d{4})\b",
+    re.IGNORECASE,
+)
+_NEUTRAL_HC_COLON = re.compile(
+    r"\b(\d{4}):([A-Z]{2,4}(?:-[A-Z]{2,4})?):(\d+)(?:-DB)?\b",
+    re.IGNORECASE,
+)
+_NEUTRAL_HC_SLASH = re.compile(
+    r"\b(\d{4})/([A-Z]{2,4})/(\d+)\b",
+    re.IGNORECASE,
+)
+_TRIBUNAL_PATTERN = re.compile(
+    r"\b(\d{4})\s+(NCLT|ITAT|CESTAT|CAT|NGT|SAT|APTEL|DRT|CCI|IBBI|TDSAT)\s+(\d+)\b|\b(NCLT|ITAT|CESTAT|CAT|NGT|SAT|APTEL|DRT|CCI|IBBI|TDSAT)\s+(\d{4})\s+(\d+)\b",
+    re.IGNORECASE,
+)
+
+HC_CODE_TO_COURT = {
+    "KER": "Kerala High Court",
+    "DHC": "Delhi High Court",
+    "DEL": "Delhi High Court",
+    "AHC": "Allahabad High Court",
+    "BHC": "Bombay High Court",
+    "BOM": "Bombay High Court",
+    "MHC": "Madras High Court",
+    "MAD": "Madras High Court",
+    "KA": "Karnataka High Court",
+    "KAR": "Karnataka High Court",
+    "GJ": "Gujarat High Court",
+    "GUJ": "Gujarat High Court",
+    "TS": "Telangana High Court",
+    "TEL": "Telangana High Court",
+    "AP": "Andhra Pradesh High Court",
+    "APHC": "Andhra Pradesh High Court",
+    "RJ": "Rajasthan High Court",
+    "RAJ": "Rajasthan High Court",
+    "OR": "Orissa High Court",
+    "ORI": "Orissa High Court",
+    "PH": "Punjab and Haryana High Court",
+    "MP": "Madhya Pradesh High Court",
+    "MPHC": "Madhya Pradesh High Court",
+    "CG": "Chhattisgarh High Court",
+    "CHH": "Chhattisgarh High Court",
+    "HP": "Himachal Pradesh High Court",
+    "HPHC": "Himachal Pradesh High Court",
+    "JK": "Jammu and Kashmir High Court",
+    "JH": "Jharkhand High Court",
+    "JHK": "Jharkhand High Court",
+    "CAL": "Calcutta High Court",
+    "PAT": "Patna High Court",
+    "GAU": "Gauhati High Court",
+    "SIK": "Sikkim High Court",
+    "MAN": "Manipur High Court",
+    "MEG": "Meghalaya High Court",
+    "MG": "Meghalaya High Court",
+    "TRI": "Tripura High Court",
+    "TR": "Tripura High Court",
+}
 
 # Build optimized alias patterns
 _ALIASES_EN = sorted(
@@ -263,7 +325,116 @@ def extract_judicial_citations(text: str) -> list[LegalCitation]:
                 )
             )
 
+    # 6. SCC OnLine
+    for m in _SCC_ONLINE_PATTERN.finditer(text):
+        year = int(m.group(1))
+        court_tag = m.group(2) or "SC"
+        page = m.group(3)
+        canon = f"{year} SCC OnLine {court_tag} {page}"
+        court = "Supreme Court of India" if court_tag.upper() == "SC" else f"{court_tag} High Court"
+        if canon not in seen:
+            seen.add(canon)
+            citations.append(
+                LegalCitation(
+                    raw_text=m.group(0),
+                    canonical_citation=canon,
+                    reporter="SCC_ONLINE",
+                    year=year,
+                    court=court,
+                    page=page,
+                )
+            )
+
+    # 7. MANUPATRA
+    for m in _MANU_PATTERN.finditer(text):
+        court_tag = (m.group(1) or m.group(4) or "").upper()
+        year = int(m.group(2) or m.group(6) or 2000)
+        num = m.group(3) or m.group(5) or "1"
+        canon = f"MANU/{court_tag}/{year}/{num}"
+        court = "Supreme Court of India" if court_tag == "SC" else f"{court_tag} Court"
+        if canon not in seen:
+            seen.add(canon)
+            citations.append(
+                LegalCitation(
+                    raw_text=m.group(0),
+                    canonical_citation=canon,
+                    reporter="MANU",
+                    year=year,
+                    court=court,
+                    page=num,
+                )
+            )
+
+    # 8. High Court Neutral Citations (Colon format: 2024:DHC:1234, 2024:KER:5678-DB)
+    for m in _NEUTRAL_HC_COLON.finditer(text):
+        year = int(m.group(1))
+        code_raw = m.group(2).upper()
+        primary_code = code_raw.split("-")[0]
+        num = m.group(3)
+        court = HC_CODE_TO_COURT.get(primary_code, f"{primary_code} High Court")
+        canon = f"{year}:{code_raw}:{num}"
+        if canon not in seen:
+            seen.add(canon)
+            citations.append(
+                LegalCitation(
+                    raw_text=m.group(0),
+                    canonical_citation=canon,
+                    reporter="NEUTRAL_HC",
+                    year=year,
+                    court=court,
+                    page=num,
+                )
+            )
+
+    # 9. High Court Neutral Citations (Slash format: 2024/DHC/1234)
+    for m in _NEUTRAL_HC_SLASH.finditer(text):
+        year = int(m.group(1))
+        code_raw = m.group(2).upper()
+        num = m.group(3)
+        court = HC_CODE_TO_COURT.get(code_raw, f"{code_raw} High Court")
+        canon = f"{year}/{code_raw}/{num}"
+        if canon not in seen:
+            seen.add(canon)
+            citations.append(
+                LegalCitation(
+                    raw_text=m.group(0),
+                    canonical_citation=canon,
+                    reporter="NEUTRAL_HC",
+                    year=year,
+                    court=court,
+                    page=num,
+                )
+            )
+
+    # 10. Tribunals (e.g. 2023 NCLT 890 or NCLT 2023 890)
+    for m in _TRIBUNAL_PATTERN.finditer(text):
+        if m.group(1):
+            year = int(m.group(1))
+            tribunal = m.group(2).upper()
+            num = m.group(3)
+        else:
+            tribunal = m.group(4).upper()
+            year = int(m.group(5))
+            num = m.group(6)
+        canon = f"{year} {tribunal} {num}"
+        if canon not in seen:
+            seen.add(canon)
+            citations.append(
+                LegalCitation(
+                    raw_text=m.group(0),
+                    canonical_citation=canon,
+                    reporter=tribunal,
+                    year=year,
+                    court=f"{tribunal} Tribunal",
+                    page=num,
+                )
+            )
+
     return citations
+
+
+# Alias for backward-compatible and intuitive usage
+extract_citations = extract_judicial_citations
 
 
 def _match_act_code(act_str: str) -> Optional[str]:
