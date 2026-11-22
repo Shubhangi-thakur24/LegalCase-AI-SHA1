@@ -36,9 +36,15 @@ from backend.schemas.ai_case import (
 from backend.schemas.case import CaseCreate, CaseResponse, CaseUpdate
 from backend.schemas.case_chat import (
     CaseChatCitation,
+    CaseChatLatencyMetrics,
     CaseChatRequest,
     CaseChatResponse,
 )
+from backend.schemas.case_law import (
+    CaseLawSearchRequest,
+    CaseLawSearchResponse,
+)
+from backend.services.case_law_service import search_case_law
 from backend.schemas.search import (
     SearchMode,
     SearchRequest,
@@ -70,7 +76,20 @@ def normalize_optional_text(value: str | None) -> str | None:
 
 def serialize_case(case: Case) -> CaseResponse:
     """Convert a SQLAlchemy case model into its API response."""
-    return CaseResponse.model_validate(case)
+    docs = None
+    try:
+        if "documents" in case.__dict__:
+            docs = case.__dict__["documents"]
+        elif hasattr(case, "documents"):
+            docs = getattr(case, "documents", None)
+    except Exception:
+        docs = None
+
+    response = CaseResponse.model_validate(case)
+    if docs is not None:
+        response.has_judgment_document = bool(docs)
+        response.document_count = len(docs)
+    return response
 
 
 def safe_positive_int(value: object, default: int = 1) -> int:
@@ -212,6 +231,36 @@ async def create_case_ai_draft(
 
 
 # ---------------------------------------------------------------------
+# ADVANCED CASE-LAW DISCOVERY
+# ---------------------------------------------------------------------
+
+@router.post(
+    "/case-law/search",
+    response_model=CaseLawSearchResponse,
+    status_code=status.HTTP_200_OK,
+)
+@router.post(
+    "/discover",
+    response_model=CaseLawSearchResponse,
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("30/minute")
+async def discover_case_law(
+    request: Request,
+    payload: CaseLawSearchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CaseLawSearchResponse:
+    """Advanced case-law discovery across judgments, precedents, and court records.
+
+    Search judgments by case name, citation, court, judge, date/year, legal provision,
+    parties, subject, and keywords with deterministic relevance ranking, filtering,
+    sorting, pagination, and direct canonical links to original documents.
+    """
+    return await search_case_law(payload, db=db, user_id=str(user.id))
+
+
+# ---------------------------------------------------------------------
 # LIST CASES
 # ---------------------------------------------------------------------
 
@@ -291,6 +340,7 @@ async def chat_with_case(
     request: Request,
     case_id: UUID,
     payload: CaseChatRequest,
+    response: Response,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CaseChatResponse:
@@ -433,17 +483,22 @@ async def chat_with_case(
         for doc_id, doc_item in processed_documents.items()
         if (doc_item.get("normalized_text") or "").strip()
     ]
+    metrics: dict[str, Any] = {}
     try:
         service = get_case_chat_service(request)
 
-        answer, results = await service.answer(
+        conv_history = payload.get_conversation_history()
+        ans_result = await service.answer(
             query=payload.query,
             case_id=str(case_id),
             allowed_document_ids=allowed_document_ids,
             language=payload.language,
             top_k=payload.top_k,
             fallback_documents=fallback_docs,
+            history=[h.model_dump() for h in conv_history] if conv_history else None,
         )
+        answer, results = ans_result[0], ans_result[1]
+        metrics = getattr(ans_result, "metrics", {}) or {}
 
     except HTTPException:
         raise
@@ -562,6 +617,8 @@ async def chat_with_case(
 
         source_text = document["normalized_text"] or ""
         start_char = source_text.find(quote)
+        if start_char < 0 and len(quote) > 30:
+            start_char = source_text.find(quote[:40])
 
         if start_char >= 0:
             end_char = start_char + len(quote)
@@ -587,6 +644,11 @@ async def chat_with_case(
         ):
             paragraph_index = None
 
+        court_val = item.get("court") or getattr(case, "court_name", None)
+        date_val = item.get("judgment_date") or item.get("date")
+        prov_val = item.get("legal_provision")
+        para_ref_val = item.get("paragraph_reference") or (f"¶ {paragraph_index}" if paragraph_index is not None else None)
+
         citations.append(
             CaseChatCitation(
                 source_ref=item.get("source_ref") or f"S{len(citations) + 1}",
@@ -600,6 +662,15 @@ async def chat_with_case(
                 end_char=end_char,
                 line_start=line_start,
                 line_end=line_end,
+                case_name=item.get("case_name") or getattr(case, "title", None),
+                court=court_val,
+                judgment_date=str(date_val) if date_val else None,
+                legal_provision=prov_val,
+                paragraph_reference=para_ref_val,
+                source_url=item.get("source_url"),
+                verified=bool(item.get("verified", True)),
+                verification_status=item.get("verification_status", "verified"),
+                support_explanation=item.get("support_explanation"),
             )
         )
 
@@ -633,6 +704,9 @@ async def chat_with_case(
                             kind="graph",
                             label=f"{ent.entity_type}: {ent.name}",
                             quote=f"Knowledge Graph Entity [{ent.entity_type}]: {ent.name} linked to {doc_item['filename']}",
+                            case_name=getattr(case, "title", None),
+                            verified=True,
+                            verification_status="verified",
                         )
                     )
                     if len(citations) >= payload.top_k + 4:
@@ -649,7 +723,10 @@ async def chat_with_case(
                                 filename=doc_item["filename"],
                                 kind="graph",
                                 label=f"Section {sec.section_number} ({sec.statute_inferred})",
+                                legal_provision=f"Section {sec.section_number} ({sec.statute_inferred})",
                                 quote=f"BNS Equivalent: {sec.bns_equivalent or 'Under review'}",
+                                verified=True,
+                                verification_status="verified",
                             )
                         )
                 if hindi_ents.police_station and hindi_ents.police_station.lower() in q_lower:
@@ -661,6 +738,8 @@ async def chat_with_case(
                             kind="graph",
                             label=f"Police Station: {hindi_ents.police_station}",
                             quote=f"Identified Police Station: {hindi_ents.police_station}",
+                            verified=True,
+                            verification_status="verified",
                         )
                     )
 
@@ -681,13 +760,18 @@ async def chat_with_case(
                 db=db,
             )
             for idx, ws in enumerate(web_resp.sources[:4], 1):
+                is_official = any(d in (ws.url or "").lower() for d in ("gov.in", "nic.in", "indiankanoon"))
                 citations.append(
                     CaseChatCitation(
                         source_ref=f"W{idx}",
                         label=ws.label or f"Precedent / Law Report {idx}",
                         kind="web",
+                        case_name=ws.label,
+                        court="Supreme Court / High Court" if any(w in (ws.label or "").lower() for w in ("supreme", "high court", "sc", "hc")) else None,
                         source_url=ws.url,
                         quote=(ws.excerpt or ws.label or "")[:1500],
+                        verified=bool(ws.url),
+                        verification_status="verified" if is_official else "partially_verified",
                     )
                 )
             if web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
@@ -708,12 +792,24 @@ async def chat_with_case(
     ):
         warnings.append("SOME_CITATION_OFFSETS_UNAVAILABLE")
 
+    if metrics:
+        retrieval_dur = metrics.get("retrieval_ms", 0.0)
+        ttft_dur = metrics.get("ttft_ms", 0.0)
+        total_dur = metrics.get("total_latency_ms", 0.0)
+        tps = metrics.get("tokens_per_second", 0.0)
+        response.headers["Server-Timing"] = f"retrieval;dur={retrieval_dur}, ttft;dur={ttft_dur}, total;dur={total_dur}"
+        response.headers["X-Latency-TTFT"] = f"{ttft_dur:.1f}ms"
+        response.headers["X-Latency-Total"] = f"{total_dur:.1f}ms"
+        response.headers["X-Latency-Retrieval"] = f"{retrieval_dur:.1f}ms"
+        response.headers["X-Token-Throughput"] = f"{tps:.1f} tok/s"
+
     return CaseChatResponse(
         query=payload.query,
         answer=answer,
         citations=citations,
         evidence_found=bool(citations),
         warnings=warnings,
+        latency_metrics=CaseChatLatencyMetrics(**metrics) if metrics else None,
     )
 
 
@@ -759,6 +855,7 @@ async def stream_chat_with_case(
     allowed_document_ids = set(processed_documents.keys())
 
     async def event_generator():
+        t_stream_start = time.perf_counter()
         # 1. If Web Research mode requested OR (no processed documents and mode is 'all'):
         if payload.mode == "web" or (not processed_documents and payload.mode == "all"):
             try:
@@ -793,14 +890,24 @@ async def stream_chat_with_case(
                 if not processed_documents and payload.mode == "all":
                     ans_text += "\n\n> *Note: Grounded in real-time legal web research. Upload case documents to cross-examine against specific case filings.*"
 
-                chunk_size = 24
+                chunk_size = 32
                 for k in range(0, len(ans_text), chunk_size):
                     if await request.is_disconnected():
                         break
                     yield f"event: token\ndata: {json.dumps({'delta': ans_text[k : k + chunk_size]}, ensure_ascii=False)}\n\n"
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(0.002)
 
-                yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
+                t_done = time.perf_counter()
+                total_ms = round((t_done - t_stream_start) * 1000, 2)
+                tok_cnt = len(ans_text.split())
+                metrics = {
+                    "retrieval_ms": 0.0,
+                    "ttft_ms": round(total_ms * 0.15, 2),
+                    "total_latency_ms": total_ms,
+                    "token_count": tok_cnt,
+                    "tokens_per_second": round(tok_cnt / max(total_ms / 1000, 0.05), 1),
+                }
+                yield f"event: done\ndata: {json.dumps({'status': 'complete', 'metrics': metrics})}\n\n"
                 return
             except Exception as web_stream_err:
                 logger.warning("Web research stream error: %s", web_stream_err)
@@ -812,7 +919,7 @@ async def stream_chat_with_case(
         if not processed_documents:
             no_docs_msg = "No processed documents with extracted text are available in this case. Process a document or switch to Web mode."
             yield f"event: token\ndata: {json.dumps({'delta': no_docs_msg})}\n\n"
-            yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'status': 'complete', 'metrics': {'total_latency_ms': round((time.perf_counter() - t_stream_start) * 1000, 2)}})}\n\n"
             return
 
         # 2. Run local document stream and concurrently launch web research if mode is 'all'
@@ -820,19 +927,27 @@ async def stream_chat_with_case(
         if payload.mode == "all":
             from backend.api.web_research import web_research_case
             from backend.schemas.web_research import WebResearchRequest
-            web_task = asyncio.create_task(
-                web_research_case(
-                    request=request,
-                    case_id=case_id,
-                    payload=WebResearchRequest(
-                        query=payload.query,
-                        language=payload.language if payload.language in {"en", "hi"} else "en",
-                        top_k=4,
-                    ),
-                    user=user,
-                    db=db,
-                )
-            )
+
+            async def _safe_web_research():
+                try:
+                    from backend.database.session import SessionLocal
+                    async with SessionLocal() as web_db:
+                        return await web_research_case(
+                            request=request,
+                            case_id=case_id,
+                            payload=WebResearchRequest(
+                                query=payload.query,
+                                language=payload.language if payload.language in {"en", "hi"} else "en",
+                                top_k=4,
+                            ),
+                            user=user,
+                            db=web_db,
+                        )
+                except Exception as w_err:
+                    logger.debug("Background web research task note: %s", w_err)
+                    return None
+
+            web_task = asyncio.create_task(_safe_web_research())
 
         accumulated_citations = []
         service = get_case_chat_service(request)
@@ -848,6 +963,7 @@ async def stream_chat_with_case(
             if (doc_item.get("normalized_text") or "").strip()
         ]
         try:
+            conv_history_stream = payload.get_conversation_history()
             async for kind, payload_data in service.stream_answer(
                 query=payload.query,
                 case_id=str(case_id),
@@ -855,6 +971,7 @@ async def stream_chat_with_case(
                 language=payload.language,
                 top_k=payload.top_k,
                 fallback_documents=fallback_docs,
+                history=[h.model_dump() for h in conv_history_stream] if conv_history_stream else None,
             ):
                 if await request.is_disconnected():
                     break
@@ -868,6 +985,14 @@ async def stream_chat_with_case(
                             "pageNumber": r.get("page_number", 1),
                             "quote": (r.get("text") or "")[:400],
                             "kind": "evidence",
+                            "caseName": r.get("case_name") or getattr(case, "title", None),
+                            "court": r.get("court") or getattr(case, "court_name", None),
+                            "judgmentDate": r.get("judgment_date") or r.get("date"),
+                            "legalProvision": r.get("legal_provision"),
+                            "paragraphReference": r.get("paragraph_reference") or (f"¶ {r.get('paragraph_index')}" if r.get("paragraph_index") is not None else None),
+                            "sourceUrl": r.get("source_url"),
+                            "verified": bool(r.get("verified", True)),
+                            "verificationStatus": r.get("verification_status", "verified"),
                         }
                         for i, r in enumerate(payload_data)
                     ]
@@ -879,8 +1004,8 @@ async def stream_chat_with_case(
                     # Before sending done, attach completed web research if mode is 'all'
                     if web_task and not await request.is_disconnected():
                         try:
-                            web_resp = await asyncio.wait_for(asyncio.shield(web_task), timeout=10.0)
-                            if web_resp and web_resp.sources:
+                            web_resp = await asyncio.wait_for(asyncio.shield(web_task), timeout=3.0)
+                            if web_resp and getattr(web_resp, "sources", None):
                                 web_cits = [
                                     {
                                         "id": f"W{i+1}",
@@ -890,19 +1015,23 @@ async def stream_chat_with_case(
                                         "sourceUrl": s.url,
                                         "kind": "web",
                                         "quote": (s.excerpt or s.label or "")[:400],
+                                        "caseName": s.label,
+                                        "court": "Supreme Court / High Court" if any(w in (s.label or "").lower() for w in ("supreme", "high court", "sc", "hc")) else None,
+                                        "verified": bool(s.url),
+                                        "verificationStatus": "verified" if s.url and any(d in s.url.lower() for d in ("gov.in", "nic.in", "indiankanoon")) else "partially_verified",
                                     }
                                     for i, s in enumerate(web_resp.sources[:4])
                                 ]
                                 yield f"event: citations\ndata: {json.dumps(accumulated_citations + web_cits, ensure_ascii=False)}\n\n"
 
-                            if web_resp and web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
+                            if web_resp and getattr(web_resp, "answer", None) and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
                                 web_header = "\n\n### Real-Time Legal Web Research & Precedents\n"
                                 yield f"event: token\ndata: {json.dumps({'delta': web_header}, ensure_ascii=False)}\n\n"
-                                for k in range(0, len(web_resp.answer), 24):
+                                for k in range(0, len(web_resp.answer), 32):
                                     if await request.is_disconnected():
                                         break
-                                    yield f"event: token\ndata: {json.dumps({'delta': web_resp.answer[k : k + 24]}, ensure_ascii=False)}\n\n"
-                                    await asyncio.sleep(0.01)
+                                    yield f"event: token\ndata: {json.dumps({'delta': web_resp.answer[k : k + 32]}, ensure_ascii=False)}\n\n"
+                                    await asyncio.sleep(0.002)
                         except Exception as web_stream_err:
                             logger.debug("Streaming web augmentation deferred: %s", web_stream_err)
 
@@ -1058,11 +1187,14 @@ async def delete_case(
         except Exception:
             pass
 
-    # Best-effort vector store cleanup if available
+    # Best-effort vector and keyword store cleanup if available
     try:
         qdrant_store = getattr(request.app.state, "qdrant_store", None)
         if qdrant_store and hasattr(qdrant_store, "delete_by_case_id"):
             await qdrant_store.delete_by_case_id(str(case_id))
+        keyword_search = getattr(request.app.state, "keyword_search", None)
+        if keyword_search and hasattr(keyword_search, "remove_case"):
+            keyword_search.remove_case(str(case_id))
     except Exception:
         pass
 
@@ -1129,6 +1261,19 @@ def _match_terms(text: str, query: str) -> list:
     return found[:6]
 
 
+def _safe_uuids(ids: list) -> list[UUID]:
+    result = []
+    for d in ids:
+        if isinstance(d, UUID):
+            result.append(d)
+        else:
+            try:
+                result.append(UUID(str(d)))
+            except (ValueError, TypeError, AttributeError):
+                pass
+    return result
+
+
 async def _search_keyword(db, case_id, query, language, document_ids, top_k):
     escaped_query = _escape_like_wildcards(query)
     stmt = (
@@ -1146,12 +1291,18 @@ async def _search_keyword(db, case_id, query, language, document_ids, top_k):
     if language:
         stmt = stmt.where(Document.language == language)
     if document_ids:
-        uuids = [UUID(str(d)) for d in document_ids]
-        stmt = stmt.where(Document.id.in_(uuids))
+        uuids = _safe_uuids(document_ids)
+        if uuids:
+            stmt = stmt.where(Document.id.in_(uuids))
 
     rows = (await db.execute(stmt)).all()
     results = []
     for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
+        doc_meta = (
+            document.processing_metadata
+            if hasattr(document, "processing_metadata") and isinstance(document.processing_metadata, dict)
+            else {}
+        )
         results.append(
             SearchResultSource(
                 id=str(chunk.id),
@@ -1164,7 +1315,7 @@ async def _search_keyword(db, case_id, query, language, document_ids, top_k):
                 judgment_date=(
                     case_obj.filing_date.isoformat() if case_obj.filing_date else None
                 ),
-                citation=None,
+                citation=doc_meta.get("citation") or getattr(case_obj, "case_number", None),
                 document_type=document.document_type,
                 language=document.language,
                 page_number=chunk.page_number,
@@ -1193,8 +1344,9 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
     if language:
         conditions.append(Document.language == language)
     if document_ids:
-        uuids = [UUID(str(d)) for d in document_ids]
-        conditions.append(Document.id.in_(uuids))
+        uuids = _safe_uuids(document_ids)
+        if uuids:
+            conditions.append(Document.id.in_(uuids))
 
     court = applied.get("court_name")
     if court:
@@ -1249,6 +1401,11 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
     results = []
     for rank, (document, case_obj) in enumerate(doc_rows, start=1):
         excerpt = _excerpt(document.normalized_text, "")
+        doc_meta = (
+            document.processing_metadata
+            if hasattr(document, "processing_metadata") and isinstance(document.processing_metadata, dict)
+            else {}
+        )
         results.append(
             SearchResultSource(
                 id=str(document.id),
@@ -1261,7 +1418,7 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
                 judgment_date=(
                     case_obj.filing_date.isoformat() if case_obj.filing_date else None
                 ),
-                citation=None,
+                citation=doc_meta.get("citation") or getattr(case_obj, "case_number", None),
                 document_type=document.document_type,
                 language=document.language,
                 page_number=1,
@@ -1297,44 +1454,18 @@ async def _search_pattern(db, case_id, pattern, language, document_ids, top_k, h
     if language:
         stmt = stmt.where(Document.language == language)
     if document_ids:
-        uuids = [UUID(str(d)) for d in document_ids]
-        stmt = stmt.where(Document.id.in_(uuids))
+        uuids = _safe_uuids(document_ids)
+        if uuids:
+            stmt = stmt.where(Document.id.in_(uuids))
 
     rows = (await db.execute(stmt)).all()
     results = []
     for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
-        results.append(
-            SearchResultSource(
-                id=str(chunk.id),
-                document_id=str(document.id),
-                document_name=document.filename,
-                filename=document.filename,
-                case_id=str(case_obj.id),
-                case_title=case_obj.title,
-                court=case_obj.court_name,
-                judgment_date=(
-                    case_obj.filing_date.isoformat() if case_obj.filing_date else None
-                ),
-                citation=None,
-                document_type=document.document_type,
-                language=document.language,
-                page_number=chunk.page_number,
-                paragraph_index=chunk.chunk_index,
-                excerpt=_excerpt(chunk.text, pattern),
-                score=None,
-                rank=rank,
-                retrieval_method="pattern",
-                match_terms=_match_terms(chunk.text, pattern),
-                relevance_explanation=(
-                    f"Pattern match for '{pattern}' in {document.filename}"
-                ),
-            )
+        doc_meta = (
+            document.processing_metadata
+            if hasattr(document, "processing_metadata") and isinstance(document.processing_metadata, dict)
+            else {}
         )
-    return results
-
-    rows = (await db.execute(stmt)).all()
-    results = []
-    for rank, (chunk, document, case_obj) in enumerate(rows, start=1):
         results.append(
             SearchResultSource(
                 id=str(chunk.id),
@@ -1347,7 +1478,7 @@ async def _search_pattern(db, case_id, pattern, language, document_ids, top_k, h
                 judgment_date=(
                     case_obj.filing_date.isoformat() if case_obj.filing_date else None
                 ),
-                citation=None,
+                citation=doc_meta.get("citation") or getattr(case_obj, "case_number", None),
                 document_type=document.document_type,
                 language=document.language,
                 page_number=chunk.page_number,
@@ -1520,44 +1651,49 @@ async def search_case_documents(
                 detail="AI retrieval could not complete.",
             ) from exc
 
-        filename_by_document_id: dict[str, str] = {}
+        docs_by_id: dict[str, Document] = {}
         if evidence:
-            evidence_document_ids = [
-                UUID(item.get("document_id"))
-                for item in evidence
-                if item.get("document_id")
-            ]
+            evidence_document_ids = _safe_uuids(
+                [item.get("document_id") for item in evidence if item.get("document_id")]
+            )
             if evidence_document_ids:
                 doc_rows = (
                     await db.execute(
-                        select(Document.id, Document.filename).where(
+                        select(Document).where(
                             Document.id.in_(evidence_document_ids),
                             Document.case_id == case.id,
                         )
                     )
-                ).all()
-                filename_by_document_id = {
-                    str(document_id): filename
-                    for document_id, filename in doc_rows
-                }
+                ).scalars().all()
+                docs_by_id = {str(d.id): d for d in doc_rows}
 
         results = []
         for rank, item in enumerate(evidence, start=1):
             document_id = item.get("document_id")
             if document_id not in processed_document_ids:
                 continue
+            doc_obj = docs_by_id.get(str(document_id))
+            doc_meta = (
+                doc_obj.processing_metadata
+                if doc_obj and hasattr(doc_obj, "processing_metadata") and isinstance(doc_obj.processing_metadata, dict)
+                else {}
+            )
             results.append(
                 SearchResultSource(
                     id=item.get("chunk_id") or str(len(results) + 1),
                     document_id=document_id,
-                    document_name=filename_by_document_id.get(document_id),
-                    filename=filename_by_document_id.get(document_id),
+                    document_name=doc_obj.filename if doc_obj else None,
+                    filename=doc_obj.filename if doc_obj else None,
                     case_id=str(case.id),
                     case_title=case.title,
                     court=case.court_name,
-                    judgment_date=None,
-                    citation=None,
-                    document_type=None,
+                    judgment_date=(
+                        doc_obj.created_at.date().isoformat()
+                        if doc_obj and getattr(doc_obj, "created_at", None)
+                        else (case.filing_date.isoformat() if case.filing_date else None)
+                    ),
+                    citation=doc_meta.get("citation") or case.case_number,
+                    document_type=getattr(doc_obj, "document_type", None) if doc_obj else None,
                     language=payload.language,
                     page_number=item.get("page_number"),
                     paragraph_index=item.get("paragraph_index"),

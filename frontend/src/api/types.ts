@@ -110,16 +110,21 @@ export type CitationKind = "evidence" | "legal_source" | "retrieved_case";
 
 export interface Citation {
   id: string;
-  kind?: CitationKind | null;
+  kind?: CitationKind | string | null;
   label: string;
   documentId?: string | null;
   documentName?: string | null;
   chunkId?: string | null;
   page?: number | null;
-  paragraph?: number | null;
+  paragraph?: number | string | null;
   excerpt?: string | null;
   provision?: string | null;
+  legalProvision?: string | null;
   caseTitle?: string | null;
+  caseName?: string | null;
+  court?: string | null;
+  judgmentDate?: string | null;
+  date?: string | null;
   url?: string | null;
   retrievalMethod?: string | null;
   status?: string | null;
@@ -127,6 +132,8 @@ export interface Citation {
   reason?: string | null;
   linkedEntities?: string[];
   verificationStatus?: string | null;
+  verified?: boolean;
+  supportExplanation?: string | null;
 }
 
 export interface EvidenceItem {
@@ -183,6 +190,14 @@ export interface LegalCaseResearchResult {
 
 export type ChatRole = "user" | "assistant";
 
+export interface LatencyMetrics {
+  ttftMs?: number;
+  totalLatencyMs?: number;
+  retrievalMs?: number;
+  tokenCount?: number;
+  tokensPerSecond?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: ChatRole;
@@ -198,6 +213,7 @@ export interface ChatMessage {
   rolePersona?: string | null;
   attachedFiles?: Array<{ name: string; size?: number; type?: string }> | null;
   attachedImages?: Array<{ name: string; url?: string }> | null;
+  latencyMetrics?: LatencyMetrics | null;
 }
 
 /* --------------------------------------------------------- legal document search */
@@ -307,6 +323,16 @@ export interface CaseSummary {
   caseType?: string | null;
   courtName?: string | null;
   documentCount?: number;
+  citation?: string | null;
+  bench?: string | null;
+  judges?: string | null;
+  judgmentDate?: string | null;
+  judgment_date?: string | null;
+  legalProvisions?: string[];
+  legal_provisions?: string[];
+  outcome?: string | null;
+  hasJudgmentDocument?: boolean;
+  has_judgment_document?: boolean;
 }
 
 export interface CaseDetail extends CaseSummary {
@@ -320,6 +346,8 @@ export interface CaseDetail extends CaseSummary {
   legalIssues?: string | null;
   filingDate?: string | null;
   incidentDate?: string | null;
+  proceduralHistory?: string | null;
+  procedural_history?: string | null;
   tags?: string[];
   createdAt?: string | null;
   ownerId?: string | null;

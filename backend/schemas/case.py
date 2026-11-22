@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CaseCreate(BaseModel):
@@ -58,6 +58,25 @@ class CaseResponse(BaseModel):
     legal_issues: str | None
     filing_date: date | None
     incident_date: date | None
+
+    citation: str | None = None
+    bench: str | None = None
+    judges: str | None = None
+    judgment_date: date | None = None
+    legal_provisions: list[str] = Field(default_factory=list)
+    procedural_history: str | None = None
+    outcome: str | None = None
+    has_judgment_document: bool = False
+    document_count: int = 0
+
+    @field_validator("legal_provisions", mode="before")
+    @classmethod
+    def _coerce_legal_provisions(cls, v: object) -> list[str]:
+        if not v:
+            return []
+        if isinstance(v, list):
+            return [str(x) for x in v]
+        return []
 
     created_at: datetime
     updated_at: datetime

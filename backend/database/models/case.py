@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, JSON, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 class Case(Base):
     __tablename__ = "cases"
+    __table_args__ = (
+        Index("ix_cases_status_updated_at", "status", "updated_at"),
+        Index("ix_cases_owner_updated_at", "owner_id", "updated_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -47,6 +51,15 @@ class Case(Base):
     legal_issues: Mapped[str | None] = mapped_column(Text, nullable=True)
     filing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     incident_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    # Rich metadata
+    citation: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    bench: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    judges: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judgment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    legal_provisions: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    procedural_history: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

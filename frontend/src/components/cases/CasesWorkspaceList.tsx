@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight, FileText } from "lucide-react";
 import type { CaseSummary } from "@/api/types";
 import { formatRelative, titleCase } from "@/utils/format";
-import { CaseStatus, PrivacyBadge } from "@/components/legal/Badges";
+import { CaseStatus, Pill, PrivacyBadge } from "@/components/legal/Badges";
 import { EASE } from "@/components/ui/Motion";
 
 /** Responsive legal-matter list: editorial rows on desktop, stacked content on mobile. */
@@ -13,7 +13,8 @@ export function CasesWorkspaceList({ cases }: { cases: CaseSummary[] }) {
   return (
     <ol className="divide-y divide-line-soft border-y border-line">
       {cases.map((item, index) => {
-        const hasPrimaryMeta = Boolean(item.caseNumber || item.court || item.caseType);
+        const court = item.court || item.courtName;
+        const hasPrimaryMeta = Boolean(item.caseNumber || court || item.caseType || item.bench);
         const hasSecondaryMeta = typeof item.documentCount === "number" || Boolean(item.privacy || item.updatedAt);
 
         return (
@@ -41,11 +42,33 @@ export function CasesWorkspaceList({ cases }: { cases: CaseSummary[] }) {
                 {hasPrimaryMeta && (
                   <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-relaxed text-muted">
                     {item.caseNumber && <span>{item.caseNumber}</span>}
-                    {item.caseNumber && item.court && <span aria-hidden>·</span>}
-                    {item.court && <span>{item.court}</span>}
-                    {(item.caseNumber || item.court) && item.caseType && <span aria-hidden>·</span>}
+                    {item.caseNumber && court && <span aria-hidden>·</span>}
+                    {court && <span>{court}</span>}
+                    {(item.caseNumber || court) && item.bench && <span aria-hidden>·</span>}
+                    {item.bench && <span>{item.bench}</span>}
+                    {(item.caseNumber || court || item.bench) && item.caseType && <span aria-hidden>·</span>}
                     {item.caseType && <span>{titleCase(item.caseType)}</span>}
                   </p>
+                )}
+
+                {(item.citation || item.outcome || item.hasJudgmentDocument) && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    {item.citation && (
+                      <Pill tone="brass" className="font-serif font-medium">
+                        {item.citation}
+                      </Pill>
+                    )}
+                    {item.outcome && (
+                      <Pill tone="neutral" className="max-w-[320px] truncate" title={item.outcome}>
+                        Outcome: {item.outcome}
+                      </Pill>
+                    )}
+                    {item.hasJudgmentDocument && (
+                      <Pill tone="navy">
+                        Judgment Available
+                      </Pill>
+                    )}
+                  </div>
                 )}
 
                 {hasSecondaryMeta && (
