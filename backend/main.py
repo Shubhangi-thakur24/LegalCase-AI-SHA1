@@ -1,5 +1,4 @@
-
-"""FastAPI application entry point for LegalCase AI."""
+﻿"""FastAPI application entry point for LegalCase AI."""
 
 import asyncio
 import logging
@@ -22,12 +21,14 @@ from starlette.types import ExceptionHandler
 from backend.api.auth import router as auth_router
 from backend.api.cases import router as cases_router
 from backend.api.case_chat import router as case_chat_router
+from backend.api.chat_stream import router as chat_stream_router
 from backend.api.courtroom import router as courtroom_router
+from backend.api.courtroom_voice import router as courtroom_voice_router
 from backend.api.classification import router as classification_router
 from backend.api.documents import router as documents_router, documents_root_router
 from backend.api.ecourts import router as ecourts_router
 from backend.api.health import router as health_router
-from backend.api.qa import router as qa_router
+from backend.api.qa import router as qa_router, legacy_router as qa_legacy_router
 from backend.api.legal_sources import router as legal_sources_router
 from backend.api.important_facts import (
     router as important_facts_router,
@@ -39,10 +40,22 @@ from backend.api.ner import router as ner_router
 from backend.api.precedents import router as precedents_router
 from backend.api.similar_cases import router as similar_cases_router
 from backend.api.web_research import router as web_research_router
+from backend.api.history import router as history_router
+from backend.api.knowledge_graph import router as kg_cases_router
+from backend.api.scholarly import router as scholarly_router
+from backend.api.personal_library import router as personal_library_router
+from backend.api.library_content import router as library_content_router
+from backend.api.library_research import router as library_research_router
 
 from backend.core.config import get_settings
+from backend.core.exception_handlers import register_exception_handlers
 from backend.core.firebase_admin import initialize_firebase_admin
 from backend.core.logging import configure_logging
+from backend.core.middleware import (
+    AuthenticationMiddleware,
+    RequestIDMiddleware,
+    StructuredLoggingMiddleware,
+)
 from backend.core.rate_limit import limiter
 from backend.core.redis_client import (
     check_redis_connection,
@@ -80,6 +93,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.case_chat_service = None
     app.state.legal_research_service = None
     app.state.ecourts_client = None
+
+    import os
+    if settings.environment == "testing" or os.getenv("ENVIRONMENT") == "testing":
+        logger.info("Testing environment active: skipping external network service discovery.")
+        yield
+        return
 
     try:
         try:
@@ -139,14 +158,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("Firebase Admin SDK initialization failed.")
 
         try:
-            from backend.database.resilience import ensure_database_running
-            ensure_database_running()
-
-            from backend.database.session import engine
-            from sqlalchemy import text
-            async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
-            logger.info("PostgreSQL database connection established.")
+            from backend.database.resilience import check_postgres_socket, ensure_database_running
+            db_running = ensure_database_running()
+            if db_running or check_postgres_socket():
+                from backend.database.session import engine
+                from sqlalchemy import text
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+                logger.info("PostgreSQL database connection established.")
+            else:
+                logger.warning("PostgreSQL is not running on port 5432.")
         except Exception as exc:
             logger.warning(
                 "PostgreSQL database connection failed: %s. "
@@ -164,6 +185,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception as kg_err:
             logger.info("Knowledge Graph status check deferred: %s", kg_err)
 
+        logger.info("LegalCase AI application startup complete.")
         yield
 
     finally:
@@ -195,11 +217,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Error while disposing database engine.")
 
+        # Cleanup courtroom voice sessions
+        try:
+            from backend.api.courtroom_voice import cleanup_voice_sessions
+            await cleanup_voice_sessions()
+            logger.info("Courtroom voice sessions cleaned up.")
+        except Exception:
+            logger.exception("Error while cleaning up voice sessions.")
+
 
 _is_production = settings.environment == "production"
 
 app = FastAPI(
     title=settings.app_name,
+    description="LegalCase AI: Explainable Bilingual Multi-Agent Legal Intelligence Platform",
+    version="0.1.0",
     lifespan=lifespan,
     docs_url=None if _is_production else "/docs",
     redoc_url=None if _is_production else "/redoc",
@@ -209,24 +241,14 @@ app = FastAPI(
 # Rate limiting.
 app.state.limiter = limiter
 
+# Centralized exception handlers for consistent, secure error envelopes
+register_exception_handlers(app)
 app.add_exception_handler(
     RateLimitExceeded,
     cast(ExceptionHandler, _rate_limit_exceeded_handler),
 )
 
-@app.exception_handler(ConnectionRefusedError)
-async def handle_connection_refused(_request, _exc):
-    from fastapi.responses import JSONResponse
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": "Database connection refused. Please ensure PostgreSQL is running.",
-            "error": "database_unavailable",
-        },
-    )
-
-app.add_middleware(SlowAPIMiddleware)
-
+# Middleware stack (executed in reverse order: RequestID -> Logging -> Auth -> SlowAPI -> CORS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
@@ -234,14 +256,30 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(AuthenticationMiddleware)
+app.add_middleware(StructuredLoggingMiddleware)
+app.add_middleware(RequestIDMiddleware)
 
+# Health and readiness probes
 app.include_router(health_router)
 app.include_router(health_router, prefix="/api/v1")
+
+# QA verification endpoints: v1 (/api/v1/qa) + legacy (/api/qa)
 app.include_router(qa_router)
+app.include_router(qa_legacy_router)
+
+# Activity & audit history (both /api/v1/history and /history)
+app.include_router(history_router, prefix="/api/v1")
+app.include_router(history_router, prefix="")
+
+# Core domain routers
 app.include_router(auth_router)
 app.include_router(cases_router)
 app.include_router(case_chat_router)
+app.include_router(chat_stream_router)
 app.include_router(courtroom_router)
+app.include_router(courtroom_voice_router)
 app.include_router(documents_router)
 app.include_router(documents_root_router)
 app.include_router(classification_router)
@@ -251,12 +289,14 @@ app.include_router(similar_cases_router)
 app.include_router(important_facts_router)
 app.include_router(ecourts_router)
 app.include_router(knowledge_graph_router)
+app.include_router(kg_cases_router)
 app.include_router(legal_sources_router)
 app.include_router(legal_research_router)
 app.include_router(web_research_router)
+app.include_router(scholarly_router)
 app.include_router(kg_build_router)
 app.include_router(kg_web_router)
-
-
-
+app.include_router(personal_library_router)
+app.include_router(library_content_router)
+app.include_router(library_research_router)
 
