@@ -1,84 +1,87 @@
-import pytest
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
 from backend.knowledge_graph.datasets.open_india_law_loader import OpenIndiaLawLoader
 
-def test_parse_legislation_provision():
+
+def test_parse_legislation_prevents_split_section_collisions():
     loader = OpenIndiaLawLoader()
-    raw = {
-        "act_id": "IND_central_1860_45",
-        "title": "Indian Penal Code, 1860",
-        "chapter": "XVI",
-        "section_number": "302",
-        "section_title": "Punishment for murder",
-        "text": "Whoever commits murder shall be punished with death, or imprisonment for life...",
+    part_0 = {
+        "act_id": "IND_central_1882_04",
+        "title": "Transfer of Property Act, 1882",
+        "chapter": "V",
+        "section_number": "105",
+        "section_title": "Lease defined",
+        "text": "A lease of immoveable property is a transfer of a right to enjoy such property...",
         "state": "central",
-        "year": 1860,
-        "source_url": "https://www.indiacode.nic.in/handle/123456789/2263"
+        "year": 1882,
+        "source_url": None,
     }
-    record = loader.parse_legislation_record(raw)
-    assert record.doc_id == "statute:ind_central_1860_45_sec_302"
-    assert record.source_type == "STATUTE"
-    assert record.section_number == "302"
-    assert "Indian Penal Code" in record.title_en
-    assert record.metadata["state"] == "central"
-    assert record.metadata["source_url"] == "https://www.indiacode.nic.in/handle/123456789/2263"
+    part_1 = {
+        **part_0,
+        "text": "106. Duration of certain leases in absence of written contract...",
+    }
 
-def test_parse_judgment_chunk():
+    r0 = loader.parse_legislation_record(part_0, part_index=0)
+    r1 = loader.parse_legislation_record(part_1, part_index=1)
+
+    assert r0.doc_id == "statute:ind_central_1882_04_sec_105_p0"
+    assert r1.doc_id == "statute:ind_central_1882_04_sec_105_p1"
+    assert r0.doc_id != r1.doc_id
+    assert r0.source_type == "STATUTE"
+    assert r0.section_number == "105"
+    assert r0.metadata["license"] == "CC-BY-4.0"
+
+
+def test_parse_judgment_chunk_backfills_citation_and_sanitizes_year():
     loader = OpenIndiaLawLoader()
     raw = {
-        "case_id": "SC_2024_001",
-        "chunk_id": "SC_2024_001_000",
-        "title": "State of Maharashtra v. XYZ",
-        "court": "Supreme Court of India",
-        "court_type": "supreme_court",
-        "year": 2024,
-        "citation": "2024 INSC 123",
-        "judges": ["D.Y. Chandrachud", "S.K. Kaul"],
-        "text": "Section 438 of the CrPC governs anticipatory bail.",
-        "acts_referenced": ["Code of Criminal Procedure, 1973"],
-        "cases_cited": ["(2020) 5 SCC 1"]
+        "case_id": "DHC_2024_1234",
+        "chunk_id": "DHC_2024_1234_000",
+        "title": "ABC v. State of NCT of Delhi",
+        "court": "Delhi High Court",
+        "court_type": "high_court",
+        "year": 2030,
+        "citation": None,
+        "section_type": "RATIO_DECIDENDI",
+        "section_priority": 95,
+        "judges": ["Justice X"],
+        "text": "[Court: Delhi HC] Neutral Citation: 2024:DHC:1234. Under Section 482 BNSS...",
+        "text_original": "Neutral Citation: 2024:DHC:1234. Under Section 482 BNSS, bail is considered.",
+        "acts_referenced": ["Bharatiya Nagarik Suraksha Sanhita, 2023"],
+        "cases_cited": ["(2020) 5 SCC 1"],
+        "source_pdf_url": "https://indian-high-court-judgments.s3.amazonaws.com/example.pdf",
     }
+
     record = loader.parse_judgment_chunk(raw)
-    assert record.doc_id == "judgment:sc_2024_001_000"
+    assert record.doc_id == "judgment:dhc_2024_1234_000"
     assert record.source_type == "JUDGMENT"
-    assert record.citation == "2024 INSC 123"
-    assert "Code of Criminal Procedure, 1973" in record.metadata["acts_referenced"]
+    assert record.citation == "2024:DHC:1234"
+    assert record.year == 2024
+    assert record.text.startswith("Neutral Citation:")
+    assert record.metadata["section_priority"] == 95
 
-def test_parse_tribunal_record():
+
+def test_parse_tribunal_record_and_stream_jsonl(tmp_path: Path):
     loader = OpenIndiaLawLoader()
-    raw = {
-        "case_id": "NCLT_2023_101",
-        "case_number": "CP/101/2023",
-        "title": "ABC Corp v. DEF Ltd",
-        "bench": "Principal Bench New Delhi",
-        "judges": ["Ramalingam Sudhakar"],
-        "decision_date": "2023-05-15",
-        "year": 2023,
-        "doc_type": "judgment",
-        "source_pdf_url": "https://nclt.gov.in/order/101.pdf"
-    }
-    record = loader.parse_tribunal_record(raw, forum="NCLT")
-    assert record.doc_id == "tribunal:nclt_2023_101"
-    assert record.source_type == "TRIBUNAL"
-    assert record.court_or_authority == "NCLT Principal Bench New Delhi"
-    assert record.metadata["source_url"] == "https://nclt.gov.in/order/101.pdf"
+    jsonl_path = tmp_path / "tribunals.jsonl"
+    rows = [
+        {
+            "forum": "NCLT",
+            "bench": "Indore Bench",
+            "case_number": "CP (IB) 45/MP/2024",
+            "title": "Operational Creditor v. Corporate Debtor",
+            "decision_date": "2024-08-12",
+            "pdf_url": "https://tribunals.vaquill.ai/nclt/45.pdf",
+        }
+    ]
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
 
-def test_legal_corpus_loader_open_india_law_integration(tmp_path):
-    import json
-    from backend.knowledge_graph.datasets.legal_corpus_loader import LegalCorpusLoader
-
-    jsonl_file = tmp_path / "sample_acts.jsonl"
-    sample_data = {
-        "act_id": "IND_central_1872_9",
-        "title": "Indian Contract Act, 1872",
-        "section_number": "10",
-        "section_title": "What agreements are contracts",
-        "text": "All agreements are contracts if they are made by the free consent of parties...",
-        "year": 1872
-    }
-    jsonl_file.write_text(json.dumps(sample_data) + "\n", encoding="utf-8")
-
-    corpus_loader = LegalCorpusLoader()
-    records = list(corpus_loader.load_open_india_law_records(jsonl_file, record_type="statute"))
+    records = list(loader.iter_jsonl(jsonl_path, subset="tribunals"))
     assert len(records) == 1
-    assert records[0].doc_id == "statute:ind_central_1872_9_sec_10"
-    assert records[0].section_number == "10"
+    assert records[0].doc_id == "tribunal:nclt_cp_ib_45_mp_2024"
+    assert records[0].source_type == "TRIBUNAL"
+    assert records[0].content_mode == "METADATA_ONLY"
+    assert records[0].year == 2024

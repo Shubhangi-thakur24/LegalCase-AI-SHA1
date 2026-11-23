@@ -206,3 +206,24 @@ class LegalCorpusLoader:
                 return records
 
         return records
+    def load_from_open_india_law(
+        self,
+        source: str | Path,
+        subset: str = "auto",
+        batch_size: int = 500,
+        limit: Optional[int] = None,
+    ):
+        """Stream records from a local Parquet/JSONL file or Hugging Face dataset filename."""
+        from backend.knowledge_graph.datasets.open_india_law_loader import OpenIndiaLawLoader
+
+        oil_loader = OpenIndiaLawLoader()
+        path_obj = Path(source)
+        if path_obj.exists():
+            if path_obj.suffix.lower() == ".jsonl":
+                return oil_loader.iter_jsonl(path_obj, subset=subset, limit=limit)
+            return oil_loader.iter_parquet(
+                path_obj, subset=subset, batch_size=batch_size, limit=limit
+            )
+        return oil_loader.iter_hf_file(
+            filename=str(source), subset=subset, batch_size=batch_size, limit=limit
+        )
