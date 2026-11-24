@@ -35,7 +35,7 @@ async def test_open_india_law_adapter_search_read_and_import(monkeypatch):
     mp_uri = adapter.resolve_hf_partition(
         SearchFilters(document_type=SourceType.JUDGMENT, court="Madhya Pradesh")
     )
-    assert "in_hc_madhya_pradesh_judgments.parquet" in mp_uri
+    assert "in_madhya-pradesh_judgments.parquet" in mp_uri
 
     async def fake_query(*args, **kwargs):
         return [
@@ -43,7 +43,7 @@ async def test_open_india_law_adapter_search_read_and_import(monkeypatch):
                 "act_id": "IND_central_2023_45",
                 "title": "Bharatiya Nagarik Suraksha Sanhita, 2023",
                 "section_number": "482",
-                "section_title": "Direction for grant of bail to person apprehending arrest",
+                "section_title": "Direction for grant of bail to person may be arrested",
                 "text_original": "When any person has reason to believe that he may be arrested...",
                 "year": 2023,
                 "source_url": "https://www.indiacode.nic.in/",

@@ -28,6 +28,12 @@ from backend.legal_sources.schemas import (
 )
 
 
+from dotenv import load_dotenv
+
+_project_root = Path(__file__).resolve().parents[3]
+load_dotenv(_project_root / ".env")
+load_dotenv(_project_root / "backend" / ".env")
+
 OPEN_INDIA_LAW_CAVEAT = (
     "Primary text sourced via Open India Law (CC BY 4.0) from official government "
     "repositories. Verify statutory amendments and certified court copies against "
@@ -35,16 +41,16 @@ OPEN_INDIA_LAW_CAVEAT = (
 )
 
 HF_PARTITION_MAP: dict[str, str] = {
-    "central_acts": "hf://datasets/vaquill/open-india-law/data/legislation/in_central_legislation.parquet",
-    "supreme_court": "hf://datasets/vaquill/open-india-law/data/judgments/in_sc_judgments.parquet",
-    "delhi": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_delhi_judgments.parquet",
-    "bombay": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_bombay_judgments.parquet",
-    "madhya_pradesh": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_madhya_pradesh_judgments.parquet",
-    "allahabad": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_allahabad_judgments.parquet",
-    "madras": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_madras_judgments.parquet",
-    "calcutta": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_calcutta_judgments.parquet",
-    "karnataka": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_karnataka_judgments.parquet",
-    "kerala": "hf://datasets/vaquill/open-india-law/data/judgments/in_hc_kerala_judgments.parquet",
+    "central_acts": "hf://datasets/vaquill/open-india-law/in_central_legislation.parquet",
+    "supreme_court": "hf://datasets/vaquill/open-india-law/in_supreme-court_judgments.parquet",
+    "delhi": "hf://datasets/vaquill/open-india-law/in_delhi_judgments.parquet",
+    "bombay": "hf://datasets/vaquill/open-india-law/in_bombay_judgments.parquet",
+    "madhya_pradesh": "hf://datasets/vaquill/open-india-law/in_madhya-pradesh_judgments.parquet",
+    "allahabad": "hf://datasets/vaquill/open-india-law/in_allahabad_judgments.parquet",
+    "madras": "hf://datasets/vaquill/open-india-law/in_madras_judgments.parquet",
+    "calcutta": "hf://datasets/vaquill/open-india-law/in_calcutta_judgments.parquet",
+    "karnataka": "hf://datasets/vaquill/open-india-law/in_karnataka_judgments.parquet",
+    "kerala": "hf://datasets/vaquill/open-india-law/in_kerala_judgments.parquet",
 }
 
 
@@ -85,15 +91,17 @@ class OpenIndiaLawSourceAdapter(LegalSourceAdapter):
         if filters:
             if filters.document_type == SourceType.REGULATION:
                 if filters.subject:
-                    reg = re.sub(r"[^a-z0-9_]", "_", filters.subject.strip().lower())
-                    return f"hf://datasets/vaquill/open-india-law/data/regulations/in_{reg}_regulations.parquet"
-                return "hf://datasets/vaquill/open-india-law/data/regulations/in_sebi_regulations.parquet"
+                    reg = filters.subject.strip().lower().replace("_", "-")
+                    return f"hf://datasets/vaquill/open-india-law/in_{reg}_regulations.parquet"
+                return "hf://datasets/vaquill/open-india-law/in_sebi_regulations.parquet"
 
             if filters.court:
-                c_key = re.sub(r"[^a-z0-9_]", "_", filters.court.strip().lower())
+                c_key = filters.court.strip().lower().replace(" ", "-").replace("_", "-")
                 for alias, uri in HF_PARTITION_MAP.items():
-                    if alias in c_key:
+                    alias_norm = alias.replace("_", "-")
+                    if alias_norm in c_key or c_key in alias_norm:
                         return uri
+                return f"hf://datasets/vaquill/open-india-law/in_{c_key}_judgments.parquet"
 
             if filters.document_type in {SourceType.JUDGMENT, SourceType.COURT_ORDER}:
                 return HF_PARTITION_MAP["supreme_court"]

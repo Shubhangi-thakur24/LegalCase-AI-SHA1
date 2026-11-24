@@ -3,12 +3,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 from pathlib import Path
 import re
 import sys
 from typing import Optional
 
+from dotenv import load_dotenv
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(PROJECT_ROOT / "backend" / ".env")
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -53,21 +59,21 @@ def resolve_hf_dataset_filename(
 ) -> str:
     sub = subset.strip().lower()
     if sub == "central_acts":
-        return "data/legislation/in_central_legislation.parquet"
+        return "in_central_legislation.parquet"
     if sub == "state_acts":
-        st = re.sub(r"[^a-z0-9_]", "_", (state or "madhya_pradesh").strip().lower())
-        return f"data/legislation/in_{st}_legislation.parquet"
+        st = (state or "madhya-pradesh").strip().lower().replace("_", "-")
+        return f"in_{st}_legislation.parquet"
     if sub == "regulators":
-        reg = re.sub(r"[^a-z0-9_]", "_", (regulator or "sebi").strip().lower())
-        return f"data/regulations/in_{reg}_regulations.parquet"
+        reg = (regulator or "sebi").strip().lower().replace("_", "-")
+        return f"in_{reg}_regulations.parquet"
     if sub == "supreme_court":
-        return "data/judgments/in_sc_judgments.parquet"
+        return "in_supreme-court_judgments.parquet"
     if sub == "high_courts":
-        ct = re.sub(r"[^a-z0-9_]", "_", (court or "madhya_pradesh").strip().lower())
-        return f"data/judgments/in_hc_{ct}_judgments.parquet"
+        ct = (court or "madhya-pradesh").strip().lower().replace("_", "-")
+        return f"in_{ct}_judgments.parquet"
     if sub == "tribunals":
-        forum = re.sub(r"[^a-z0-9_]", "_", (court or "nclt").strip().lower())
-        return f"data/tribunals/in_{forum}_cases.parquet"
+        forum = (court or "nclt").strip().lower().replace("_", "-")
+        return f"in_{forum}_cases.parquet"
     raise ValueError(f"Unsupported subset: {subset!r}")
 
 
@@ -98,6 +104,12 @@ async def run_ingestion(
         hf_filename = resolve_hf_dataset_filename(
             subset, court=court, state=state, regulator=regulator
         )
+        os.environ["HF_HUB_OFFLINE"] = "0"
+        try:
+            import huggingface_hub.constants
+            huggingface_hub.constants.HF_HUB_OFFLINE = False
+        except ImportError:
+            pass
         logger.info("Streaming %s from Hugging Face vaquill/open-india-law", hf_filename)
         stream = loader.iter_hf_file(
             hf_filename, subset=subset, batch_size=batch_size, limit=limit

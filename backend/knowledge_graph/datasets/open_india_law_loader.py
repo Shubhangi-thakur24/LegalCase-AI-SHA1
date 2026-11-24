@@ -396,13 +396,23 @@ class OpenIndiaLawLoader:
         batch_size: int = 500,
         limit: Optional[int] = None,
     ) -> Iterator[RawLegalRecord]:
+        from dotenv import load_dotenv
         from huggingface_hub import hf_hub_download
+
+        project_root = Path(__file__).resolve().parents[3]
+        load_dotenv(project_root / ".env")
+        load_dotenv(project_root / "backend" / ".env")
+
+        token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY") or None
+        os.environ["HF_HUB_OFFLINE"] = "0"
+        import huggingface_hub.constants
+        huggingface_hub.constants.HF_HUB_OFFLINE = False
 
         local_path = hf_hub_download(
             repo_id=self.HF_REPO_ID,
             filename=filename,
             repo_type="dataset",
-            token=os.getenv("HF_TOKEN") or None,
+            token=token,
         )
         if local_path.endswith(".jsonl"):
             yield from self.iter_jsonl(local_path, subset=subset, limit=limit)
