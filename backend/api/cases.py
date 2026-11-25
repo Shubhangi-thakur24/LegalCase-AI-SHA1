@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
 from uuid import UUID
@@ -24,6 +24,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.cache import invalidate_case_access
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
@@ -33,7 +34,13 @@ from backend.schemas.ai_case import (
     AICaseDraftRequest,
     AICaseDraftResponse,
 )
-from backend.schemas.case import CaseCreate, CaseResponse, CaseUpdate
+from backend.schemas.case import (
+    CaseAccessMember,
+    CaseCreate,
+    CaseResponse,
+    CaseUpdate,
+    GrantAccessRequest,
+)
 from backend.schemas.case_chat import (
     CaseChatCitation,
     CaseChatLatencyMetrics,
@@ -289,6 +296,7 @@ async def list_cases(
             or_(
                 Case.owner_id == user.id,
                 Case.id.in_(shared_case_ids),
+                Case.security_level == "PUBLIC",
             )
         )
         .order_by(Case.updated_at.desc())
@@ -1088,6 +1096,23 @@ async def update_case(
             detail="No fields provided for update.",
         )
 
+    if "security_level" in changes:
+        if case.owner_id != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only case owner can change security level.",
+            )
+        if changes["security_level"] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Security level cannot be null.",
+            )
+
+    security_changed = (
+        "security_level" in changes
+        and changes["security_level"] != getattr(case, "security_level", None)
+    )
+
     if "title" in changes:
         title = changes["title"]
 
@@ -1127,6 +1152,9 @@ async def update_case(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to update the case. Please try again.",
         ) from exc
+
+    if security_changed:
+        await invalidate_case_access(case_id)
 
     return serialize_case(case)
 
@@ -1198,6 +1226,198 @@ async def delete_case(
     except Exception:
         pass
 
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------
+# CASE ACCESS & COLLABORATORS
+# ---------------------------------------------------------------------
+
+
+def _require_case_owner(case: Case, user: User) -> None:
+    if case.owner_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only case owner can manage case access.",
+        )
+
+
+@router.get(
+    "/{case_id}/access",
+    response_model=list[CaseAccessMember],
+)
+@limiter.limit("30/minute")
+async def list_case_access(
+    request: Request,
+    case_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[CaseAccessMember]:
+    """List active collaborators with access to an authorized case."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    rows = (
+        await db.execute(
+            select(CaseAccess, User)
+            .join(User, User.id == CaseAccess.user_id)
+            .where(
+                CaseAccess.case_id == case_id,
+                CaseAccess.revoked_at.is_(None),
+            )
+            .order_by(CaseAccess.granted_at.asc())
+        )
+    ).all()
+    return [
+        CaseAccessMember(
+            user_id=target_user.id,
+            case_id=access.case_id,
+            access_role=access.access_role,
+            email=target_user.email,
+            full_name=target_user.full_name,
+            granted_at=access.granted_at,
+        )
+        for access, target_user in rows
+    ]
+
+
+@router.post(
+    "/{case_id}/access",
+    response_model=CaseAccessMember,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("20/minute")
+async def grant_case_access(
+    request: Request,
+    case_id: UUID,
+    payload: GrantAccessRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CaseAccessMember:
+    """Grant or update collaborator access for a case (owner only)."""
+    case = await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    _require_case_owner(case, user)
+
+    identifier = payload.user_email_or_id.strip()
+    try:
+        target_uuid: UUID | None = UUID(identifier)
+    except ValueError:
+        target_uuid = None
+
+    if target_uuid is not None:
+        target_user = await db.scalar(select(User).where(User.id == target_uuid))
+    else:
+        target_user = await db.scalar(select(User).where(User.email.ilike(identifier)))
+
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    if target_user.id == case.owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Case owner already has full access.",
+        )
+
+    now = datetime.now(timezone.utc)
+    access_row = await db.scalar(
+        select(CaseAccess).where(
+            CaseAccess.case_id == case_id,
+            CaseAccess.user_id == target_user.id,
+        )
+    )
+    if access_row is not None:
+        access_row.access_role = payload.access_role
+        access_row.granted_by = user.id
+        access_row.granted_at = now
+        access_row.revoked_at = None
+    else:
+        access_row = CaseAccess(
+            case_id=case_id,
+            user_id=target_user.id,
+            access_role=payload.access_role,
+            granted_by=user.id,
+            granted_at=now,
+        )
+        db.add(access_row)
+
+    try:
+        await db.commit()
+        await db.refresh(access_row)
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        logger.exception("Failed to grant access for case %s.", case_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to grant case access.",
+        ) from exc
+
+    await invalidate_case_access(case_id)
+    return CaseAccessMember(
+        user_id=target_user.id,
+        case_id=case_id,
+        access_role=access_row.access_role,
+        email=target_user.email,
+        full_name=target_user.full_name,
+        granted_at=access_row.granted_at,
+    )
+
+
+@router.delete(
+    "/{case_id}/access/{target_user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+@limiter.limit("20/minute")
+async def revoke_case_access(
+    request: Request,
+    case_id: UUID,
+    target_user_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Revoke collaborator access for a case (owner only)."""
+    case = await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    _require_case_owner(case, user)
+
+    access_row = await db.scalar(
+        select(CaseAccess).where(
+            CaseAccess.case_id == case_id,
+            CaseAccess.user_id == target_user_id,
+            CaseAccess.revoked_at.is_(None),
+        )
+    )
+    if access_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Collaborator access not found.",
+        )
+
+    access_row.revoked_at = datetime.now(timezone.utc)
+    try:
+        await db.commit()
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        logger.exception("Failed to revoke access for case %s.", case_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to revoke case access.",
+        ) from exc
+
+    await invalidate_case_access(case_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 # ---------------------------------------------------------------------

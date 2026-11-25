@@ -29,6 +29,31 @@ export interface CreateCasePayload {
   parties: CaseParty[];
 }
 
+export interface UpdateCasePayload {
+  title?: string;
+  description?: string;
+  language?: CaseLanguage;
+  status?: "ACTIVE" | "ARCHIVED" | "CLOSED";
+  caseType?: string;
+  court?: string;
+  caseNumber?: string;
+  partiesText?: string;
+  facts?: string;
+  legalIssues?: string;
+  filingDate?: string;
+  incidentDate?: string;
+  securityLevel?: CaseSecurityLevel;
+}
+
+export interface CaseAccessMember {
+  userId: string;
+  caseId: string;
+  accessRole: "VIEWER" | "EDITOR";
+  email: string;
+  fullName?: string | null;
+  grantedAt: string;
+}
+
 export interface AICaseDraft {
   title?: string | null;
   description?: string | null;
@@ -126,6 +151,47 @@ export const casesApi = {
       method: "POST",
       body: { source_text: sourceText, language },
       timeoutMs: 60_000,
+    });
+  },
+
+  update(caseId: string, payload: UpdateCasePayload): Promise<CaseDetail> {
+    return request<CaseDetail>(`/cases/${encodeURIComponent(caseId)}`, {
+      method: "PATCH",
+      body: {
+        ...(payload.title !== undefined ? { title: payload.title } : {}),
+        ...(payload.description !== undefined ? { description: payload.description } : {}),
+        ...(payload.language !== undefined ? { language: payload.language } : {}),
+        ...(payload.status !== undefined ? { status: payload.status } : {}),
+        ...(payload.caseType !== undefined ? { case_type: payload.caseType } : {}),
+        ...(payload.court !== undefined ? { court_name: payload.court } : {}),
+        ...(payload.caseNumber !== undefined ? { case_number: payload.caseNumber } : {}),
+        ...(payload.partiesText !== undefined ? { parties: payload.partiesText } : {}),
+        ...(payload.facts !== undefined ? { facts: payload.facts } : {}),
+        ...(payload.legalIssues !== undefined ? { legal_issues: payload.legalIssues } : {}),
+        ...(payload.filingDate !== undefined ? { filing_date: payload.filingDate } : {}),
+        ...(payload.incidentDate !== undefined ? { incident_date: payload.incidentDate } : {}),
+        ...(payload.securityLevel !== undefined ? { security_level: payload.securityLevel } : {}),
+      },
+    }).then(requireCaseIdentity);
+  },
+
+  listAccess(caseId: string, signal?: AbortSignal): Promise<CaseAccessMember[]> {
+    return request<CaseAccessMember[]>(`/cases/${encodeURIComponent(caseId)}/access`, { signal });
+  },
+
+  grantAccess(caseId: string, emailOrId: string, role: "VIEWER" | "EDITOR"): Promise<CaseAccessMember> {
+    return request<CaseAccessMember>(`/cases/${encodeURIComponent(caseId)}/access`, {
+      method: "POST",
+      body: {
+        user_email_or_id: emailOrId,
+        access_role: role,
+      },
+    });
+  },
+
+  revokeAccess(caseId: string, userId: string): Promise<void> {
+    return request<void>(`/cases/${encodeURIComponent(caseId)}/access/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
     });
   },
 };
