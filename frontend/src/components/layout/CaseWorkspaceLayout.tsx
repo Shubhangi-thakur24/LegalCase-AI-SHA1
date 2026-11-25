@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { casesApi } from "@/api/cases";
 import type { CaseDetail } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
+import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { cn } from "@/utils/cn";
 import { formatRelative, isValidDate } from "@/utils/format";
 import { EASE } from "@/components/ui/Motion";
@@ -43,13 +44,19 @@ export default function CaseWorkspaceLayout() {
   const location = useLocation();
   const reduce = useReducedMotion();
   const { setCaseTitle } = useShell();
+  const { setActiveMatter } = useActiveMatter();
   const resource = useResource((signal) => casesApi.get(caseId, signal), [caseId], { subject: "this case" });
   const title = resource.data?.title ?? null;
+  const loadedCaseId = resource.data?.id ?? null;
 
   useEffect(() => {
     setCaseTitle(title);
     return () => setCaseTitle(null);
   }, [title, setCaseTitle]);
+
+  useEffect(() => {
+    if (loadedCaseId) setActiveMatter(loadedCaseId);
+  }, [loadedCaseId, setActiveMatter]);
 
   return (
     <ContentContainer>

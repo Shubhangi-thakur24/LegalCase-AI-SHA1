@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
+import { ActiveMatterProvider } from "@/context/ActiveMatterContext";
 import AppRoutes from "@/AppRoutes";
 
 /**
@@ -22,8 +23,10 @@ function ScrollToTop() {
 export default function App() {
   return (
     <AuthProvider>
-      <ScrollToTop />
-      <AppRoutes />
+      <ActiveMatterProvider>
+        <ScrollToTop />
+        <AppRoutes />
+      </ActiveMatterProvider>
     </AuthProvider>
   );
 }

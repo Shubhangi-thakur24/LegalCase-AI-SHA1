@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Lock, Menu, Search } from "lucide-react";
+import { ArrowUpRight, Briefcase, Lock, Menu, Search } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
+import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { cn } from "@/utils/cn";
 import { AuthStatus } from "@/components/auth/AuthStatus";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
@@ -76,16 +77,32 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { caseTitle, documentTitle } = useShell();
+  const { activeCaseId, activeCase, cases, loadingCases, setActiveMatter } = useActiveMatter();
   const [language, setLanguage] = useLanguage();
   const { enabled: privacyLockEnabled, lock: lockWorkspace } = usePrivacyLock();
   const [query, setQuery] = useState("");
   const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle);
+
+  const matterOptions =
+    activeCase && !cases.some((item) => item.id === activeCase.id)
+      ? [{ id: activeCase.id, title: activeCase.title }, ...cases]
+      : activeCaseId && !activeCase && !cases.some((item) => item.id === activeCaseId)
+        ? [{ id: activeCaseId, title: "Loading matter…" }, ...cases]
+        : cases;
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     const q = query.trim();
     navigate(q ? `/research?q=${encodeURIComponent(q)}` : "/research");
     setQuery("");
+  };
+
+  const handleMatterChange = (nextId: string) => {
+    const id = nextId || null;
+    setActiveMatter(id);
+    if (id && location.pathname.startsWith("/cases/") && location.pathname !== "/cases/new") {
+      navigate(`/cases/${id}`);
+    }
   };
 
   return (
@@ -125,6 +142,34 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
             })}
           </ol>
         </nav>
+
+        <div className="flex h-9 max-w-[130px] sm:max-w-[210px] lg:max-w-[240px] shrink-0 items-center rounded-[4px] border border-line bg-paper pl-2.5 pr-1 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 hover:border-brass/60">
+          <Briefcase className="mr-1.5 h-3.5 w-3.5 shrink-0 text-brass" aria-hidden />
+          <select
+            aria-label="Active matter"
+            value={activeCaseId ?? ""}
+            onChange={(event) => handleMatterChange(event.target.value)}
+            title={activeCase?.title ?? "Select an active matter"}
+            className="h-full min-w-0 flex-1 truncate bg-transparent pr-1 text-[12.5px] font-medium text-ink outline-none"
+          >
+            <option value="">{activeCaseId ? "Clear active matter" : loadingCases ? "Loading matters…" : "No active matter"}</option>
+            {matterOptions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+          {activeCaseId && (
+            <Link
+              to={`/cases/${activeCaseId}`}
+              aria-label="Open active matter workspace"
+              title="Open active matter"
+              className="ml-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[3px] text-muted transition-colors hover:bg-ivory hover:text-ink"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          )}
+        </div>
 
         <form role="search" onSubmit={submitSearch} className="hidden h-9 w-60 items-center rounded-[4px] border border-line bg-paper px-3 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 md:flex lg:w-72">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
