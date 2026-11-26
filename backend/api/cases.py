@@ -20,7 +20,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -358,12 +358,14 @@ async def chat_with_case(
     """
 
     # 1. Authorize access before retrieving any private case information.
-    await get_authorized_case(
+    case = await get_authorized_case(
         case_id=case_id,
         user=user,
         db=db,
         allowed_roles={"VIEWER", "EDITOR"},
     )
+    case_security_level = getattr(case, "security_level", "PRIVATE") or "PRIVATE"
+    response.headers["X-Case-Security-Level"] = case_security_level
 
     # 2. Retrieve documents belonging exclusively to this case.
     document_result = (
@@ -450,7 +452,7 @@ async def chat_with_case(
 
     # Ensure document paragraphs are indexed in BM25 keyword search on demand
     try:
-        service = get_case_chat_service(request)
+        service = await get_case_chat_service(request)
         keyword_search = getattr(request.app.state, "keyword_search", None)
         if keyword_search is not None:
             indexed_chunks = getattr(keyword_search, "_chunks", {})
@@ -493,7 +495,7 @@ async def chat_with_case(
     ]
     metrics: dict[str, Any] = {}
     try:
-        service = get_case_chat_service(request)
+        service = await get_case_chat_service(request)
 
         conv_history = payload.get_conversation_history()
         ans_result = await service.answer(
@@ -753,39 +755,42 @@ async def chat_with_case(
 
     # 5c. Multi-source Agent Augmentation: Enrich with live web research when mode is 'all'
     if payload.mode == "all":
-        try:
-            from backend.api.web_research import web_research_case
-            from backend.schemas.web_research import WebResearchRequest
-            web_resp = await web_research_case(
-                request=request,
-                case_id=case_id,
-                payload=WebResearchRequest(
-                    query=payload.query,
-                    language=payload.language if payload.language in {"en", "hi"} else "en",
-                    top_k=4,
-                ),
-                user=user,
-                db=db,
-            )
-            for idx, ws in enumerate(web_resp.sources[:4], 1):
-                is_official = any(d in (ws.url or "").lower() for d in ("gov.in", "nic.in", "indiankanoon"))
-                citations.append(
-                    CaseChatCitation(
-                        source_ref=f"W{idx}",
-                        label=ws.label or f"Precedent / Law Report {idx}",
-                        kind="web",
-                        case_name=ws.label,
-                        court="Supreme Court / High Court" if any(w in (ws.label or "").lower() for w in ("supreme", "high court", "sc", "hc")) else None,
-                        source_url=ws.url,
-                        quote=(ws.excerpt or ws.label or "")[:1500],
-                        verified=bool(ws.url),
-                        verification_status="verified" if is_official else "partially_verified",
-                    )
+        if case_security_level == "PRIVATE":
+            warnings.append("PRIVATE_ISOLATION_ACTIVE")
+        else:
+            try:
+                from backend.api.web_research import web_research_case
+                from backend.schemas.web_research import WebResearchRequest
+                web_resp = await web_research_case(
+                    request=request,
+                    case_id=case_id,
+                    payload=WebResearchRequest(
+                        query=payload.query,
+                        language=payload.language if payload.language in {"en", "hi"} else "en",
+                        top_k=4,
+                    ),
+                    user=user,
+                    db=db,
                 )
-            if web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
-                answer = f"{answer}\n\n### Real-Time Legal Web Research & Precedents\n{web_resp.answer}"
-        except Exception as web_exc:
-            logger.debug("Live web augmentation note: %s", web_exc)
+                for idx, ws in enumerate(web_resp.sources[:4], 1):
+                    is_official = any(d in (ws.url or "").lower() for d in ("gov.in", "nic.in", "indiankanoon"))
+                    citations.append(
+                        CaseChatCitation(
+                            source_ref=f"W{idx}",
+                            label=ws.label or f"Precedent / Law Report {idx}",
+                            kind="web",
+                            case_name=ws.label,
+                            court="Supreme Court / High Court" if any(w in (ws.label or "").lower() for w in ("supreme", "high court", "sc", "hc")) else None,
+                            source_url=ws.url,
+                            quote=(ws.excerpt or ws.label or "")[:1500],
+                            verified=bool(ws.url),
+                            verification_status="verified" if is_official else "partially_verified",
+                        )
+                    )
+                if web_resp.answer and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
+                    answer = f"{answer}\n\n### Real-Time Legal Web Research & Precedents\n{web_resp.answer}"
+            except Exception as web_exc:
+                logger.debug("Live web augmentation note: %s", web_exc)
 
     # 6. Be explicit when evidence or exact citation offsets are missing.
     if not results:
@@ -834,12 +839,13 @@ async def stream_chat_with_case(
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     """Stream real-time LLM token answers and citations for authorized case via SSE."""
-    await get_authorized_case(
+    case = await get_authorized_case(
         case_id=case_id,
         user=user,
         db=db,
         allowed_roles={"VIEWER", "EDITOR"},
     )
+    case_security_level = getattr(case, "security_level", "PRIVATE") or "PRIVATE"
 
     document_result = (
         await db.execute(
@@ -932,7 +938,7 @@ async def stream_chat_with_case(
 
         # 2. Run local document stream and concurrently launch web research if mode is 'all'
         web_task = None
-        if payload.mode == "all":
+        if payload.mode == "all" and case_security_level != "PRIVATE":
             from backend.api.web_research import web_research_case
             from backend.schemas.web_research import WebResearchRequest
 
@@ -958,7 +964,7 @@ async def stream_chat_with_case(
             web_task = asyncio.create_task(_safe_web_research())
 
         accumulated_citations = []
-        service = get_case_chat_service(request)
+        service = await get_case_chat_service(request)
         fallback_docs = [
             {
                 "case_id": str(case_id),
@@ -1059,6 +1065,7 @@ async def stream_chat_with_case(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "X-Case-Security-Level": case_security_level,
         },
     )
 
@@ -1254,12 +1261,13 @@ async def list_case_access(
     db: AsyncSession = Depends(get_db),
 ) -> list[CaseAccessMember]:
     """List active collaborators with access to an authorized case."""
-    await get_authorized_case(
+    case = await get_authorized_case(
         case_id=case_id,
         user=user,
         db=db,
         allowed_roles={"VIEWER", "EDITOR"},
     )
+    case_security_level = getattr(case, "security_level", "PRIVATE") or "PRIVATE"
     rows = (
         await db.execute(
             select(CaseAccess, User)
@@ -1315,7 +1323,7 @@ async def grant_case_access(
     if target_uuid is not None:
         target_user = await db.scalar(select(User).where(User.id == target_uuid))
     else:
-        target_user = await db.scalar(select(User).where(User.email.ilike(identifier)))
+        target_user = await db.scalar(select(User).where(func.lower(User.email) == identifier.lower()))
 
     if target_user is None:
         raise HTTPException(

@@ -1,4 +1,4 @@
-﻿from datetime import date, datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -103,36 +103,6 @@ class CaseListResponse(BaseModel):
     total: int
     page: int
     page_size: int
-
-
-class CaseCollaboratorInvite(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    user_id: UUID
-    access_role: str = Field(default="VIEWER", pattern="^(VIEWER|EDITOR)$")
-    expires_at: datetime | None = None
-
-
-class CaseCollaboratorResponse(BaseModel):
-    user_id: UUID
-    email: str
-    full_name: str
-    access_role: str
-    granted_at: datetime
-    revoked_at: datetime | None = None
-    expires_at: datetime | None = None
-    granted_by: UUID | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class CaseWorkspaceSummary(BaseModel):
-    case: CaseResponse
-    role: str
-    document_count: int
-    verified_document_count: int
-    analysis_count: int
-    collaborator_count: int
 
 
 class CaseAccessMember(BaseModel):
