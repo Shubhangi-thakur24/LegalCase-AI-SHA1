@@ -336,6 +336,38 @@ export const chatApi = {
       callbacks.onDone?.();
     }
   },
+
+  getChatName(caseId: string, defaultName: string): string {
+    try {
+      return localStorage.getItem(`case_chat_name_${caseId}`) || defaultName;
+    } catch {
+      return defaultName;
+    }
+  },
+
+  saveChatName(caseId: string, name: string): void {
+    try {
+      localStorage.setItem(`case_chat_name_${caseId}`, name);
+    } catch {
+      // storage unavailable
+    }
+  },
+
+  saveThread(caseId: string, messages: ChatMessage[]): void {
+    try {
+      localStorage.setItem(`case_chat_thread_${caseId}`, JSON.stringify(messages));
+    } catch {
+      // storage unavailable
+    }
+  },
+
+  clearThread(caseId: string): void {
+    try {
+      localStorage.removeItem(`case_chat_thread_${caseId}`);
+    } catch {
+      // storage unavailable
+    }
+  },
 };
 
 function mapCitations(citations: CaseChatAnswer["citations"]): Citation[] {

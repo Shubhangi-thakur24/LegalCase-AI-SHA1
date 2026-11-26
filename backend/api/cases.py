@@ -372,19 +372,19 @@ async def chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.status,
+                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
+                Document.text_preview,
             ).where(Document.case_id == case_id)
         )
     ).all()
 
     processed_documents = {
-        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": normalized_text}
-        for doc_id, doc_status, filename, normalized_text in document_result
+        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
+        for doc_id, doc_status, filename, text_content in document_result
         if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(normalized_text, str)
-        and normalized_text.strip()
+        and isinstance(text_content, str)
+        and text_content.strip()
     }
 
     # 3. Handle Web Research mode directly or when no case documents are yet processed.
@@ -495,8 +495,6 @@ async def chat_with_case(
     ]
     metrics: dict[str, Any] = {}
     try:
-        service = await get_case_chat_service(request)
-
         conv_history = payload.get_conversation_history()
         ans_result = await service.answer(
             query=payload.query,
@@ -851,19 +849,19 @@ async def stream_chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.status,
+                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
+                Document.text_preview,
             ).where(Document.case_id == case_id)
         )
     ).all()
 
     processed_documents = {
-        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": normalized_text}
-        for doc_id, doc_status, filename, normalized_text in document_result
+        str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
+        for doc_id, doc_status, filename, text_content in document_result
         if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(normalized_text, str)
-        and normalized_text.strip()
+        and isinstance(text_content, str)
+        and text_content.strip()
     }
 
     allowed_document_ids = set(processed_documents.keys())

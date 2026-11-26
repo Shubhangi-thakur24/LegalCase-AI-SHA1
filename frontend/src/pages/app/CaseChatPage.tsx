@@ -7,7 +7,6 @@ import {
   Download,
   Edit2,
   Edit3,
-  ExternalLink,
   FileText,
   Globe,
   Image as ImageIcon,
@@ -344,7 +343,7 @@ function AssistantMessage({
           <div className="my-2.5">
             <ClaudeThinkingIndicator
               isGenerating={isPending}
-              durationSeconds={message.thoughtDurationSeconds}
+              durationSeconds={message.thoughtDurationSeconds ?? undefined}
               language={message.language}
               query={userQuery || message.content.slice(0, 100)}
               role={message.rolePersona || undefined}
@@ -359,7 +358,6 @@ function AssistantMessage({
             markdown={message.content}
             citations={message.citations ?? []}
             caseId={caseId}
-            isStreaming={isPending}
           />
         </div>
 
@@ -874,11 +872,6 @@ export default function CaseChatPage() {
     }
 
     try {
-      const recentHistory = (thread.data?.messages ?? []).slice(-8).map((m) => ({
-        role: m.role as "user" | "assistant",
-        content: m.content,
-      }));
-
       await chatApi.stream(
         detail.id,
         {
@@ -887,7 +880,6 @@ export default function CaseChatPage() {
           mode,
           caseTitle: detail.title,
           rolePersona: selectedPersona !== "default" ? selectedPersona : undefined,
-          history: recentHistory,
           attachedFiles: filesWithContent,
           attachedImages: currentImages.map((img) => ({ name: img.file.name })),
         },
@@ -921,7 +913,7 @@ export default function CaseChatPage() {
               ),
             }));
           },
-          onDone: (metrics) => {
+          onDone: (metrics?: any) => {
             const elapsed = Math.round((Date.now() - startTime) / 100) / 10;
             thread.setData((previous) => ({
               caseId: detail.id,
@@ -1151,10 +1143,14 @@ export default function CaseChatPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 mt-2.5">
-          <PrivacyBadge level={detail.privacy ?? "private"} />
+        <div className="flex flex-wrap items-center gap-2.5 mt-2.5">
+          <PrivacyBadge level={detail.securityLevel || (detail as any).security_level || detail.privacy || "PRIVATE"} />
           <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-            Scoped exclusively to this case dossier
+            {(detail.securityLevel || (detail as any).security_level || detail.privacy || "PRIVATE").toUpperCase() === "PRIVATE"
+              ? "Solo Chamber · Encrypted & isolated from external web search leakage"
+              : (detail.securityLevel || (detail as any).security_level || detail.privacy || "PRIVATE").toUpperCase() === "RESTRICTED"
+              ? "Chamber Team · Scoped strictly to authorized collaborators"
+              : "Open Docket · Accessible across firm chambers"}
           </span>
         </div>
       </section>
