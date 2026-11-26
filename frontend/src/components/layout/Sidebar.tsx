@@ -2,61 +2,72 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { BookOpen, FileText, FolderOpen, History, Landmark, LayoutDashboard, Library, LogOut, PenTool, Settings2, ShieldCheck, UserRound, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAvatarSrc } from "@/hooks/useAvatarSrc";
+import { useTranslation } from "@/context/LanguageContext";
+import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { initialsOf } from "@/utils/format";
 import { Wordmark } from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
 
-const MATTERS = [
-  { label: "Home", to: "/dashboard", Icon: LayoutDashboard },
-  { label: "Cases", to: "/cases", Icon: FolderOpen },
-  { label: "Documents", to: "/documents", Icon: FileText },
+interface NavItemDef {
+  key: TranslationKey;
+  to: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const MATTERS: NavItemDef[] = [
+  { key: "nav_home", to: "/dashboard", Icon: LayoutDashboard },
+  { key: "nav_cases", to: "/cases", Icon: FolderOpen },
+  { key: "nav_documents", to: "/documents", Icon: FileText },
 ];
 
-const INTELLIGENCE = [
-  { label: "Legal Research", to: "/research", Icon: Library },
-  { label: "Legal Library", to: "/library", Icon: BookOpen },
+const INTELLIGENCE: NavItemDef[] = [
+  { key: "nav_legal_research", to: "/research", Icon: Library },
+  { key: "nav_legal_library", to: "/library", Icon: BookOpen },
 ];
 
-const PRACTICE = [
-  { label: "Drafting Studio", to: "/drafting", Icon: PenTool },
-  { label: "Courtroom", to: "/courtroom", Icon: Landmark },
-  { label: "History", to: "/history", Icon: History },
+const PRACTICE: NavItemDef[] = [
+  { key: "nav_drafting_studio", to: "/drafting", Icon: PenTool },
+  { key: "nav_courtroom", to: "/courtroom", Icon: Landmark },
+  { key: "nav_history", to: "/history", Icon: History },
 ];
 
-const ACCOUNT = [
-  { label: "Profile", to: "/profile", Icon: UserRound },
-  { label: "Settings", to: "/settings", Icon: Settings2 },
+const ACCOUNT: NavItemDef[] = [
+  { key: "nav_profile", to: "/profile", Icon: UserRound },
+  { key: "nav_settings", to: "/settings", Icon: Settings2 },
 ];
 
-const ADMIN: typeof MATTERS = [
-  { label: "Administration", to: "/workspace/admin", Icon: ShieldCheck },
+const ADMIN: NavItemDef[] = [
+  { key: "nav_admin", to: "/workspace/admin", Icon: ShieldCheck },
 ];
 
 const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", reviewer: "Reviewer" };
 
-function NavGroup({ label, items, onNavigate }: { label: string; items: typeof MATTERS; onNavigate?: () => void }) {
+function NavGroup({ groupKey, items, onNavigate }: { groupKey: TranslationKey; items: NavItemDef[]; onNavigate?: () => void }) {
+  const { t } = useTranslation();
   return (
     <div>
-      <p className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted">{label}</p>
-      <ul>
-        {items.map(({ label: itemLabel, to, Icon }) => (
+      <p className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted">{t(groupKey)}</p>
+      <ul className="space-y-0.5 px-2.5">
+        {items.map(({ key: itemKey, to, Icon }) => (
           <li key={to}>
             <NavLink
               to={to}
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  "group relative flex items-center gap-3 px-5 py-2 text-[13px] font-medium transition-colors duration-300",
-                  isActive ? "text-ink" : "text-ink/65 hover:text-ink"
+                  "group relative flex items-center gap-3 rounded-[4px] px-3 py-2 text-[13px] transition-all duration-200",
+                  isActive
+                    ? "bg-paper font-semibold text-ink shadow-[inset_0_0_0_1px_var(--color-line-soft)]"
+                    : "font-medium text-ink/70 hover:bg-paper/55 hover:text-ink"
                 )
               }
             >
               {({ isActive }) => (
                 <>
-                  <span aria-hidden className={cn("absolute bottom-1.5 left-0 top-1.5 w-[2px] bg-brass transition-opacity duration-300", isActive ? "opacity-100" : "opacity-0")} />
-                  <Icon className={cn("h-4 w-4 shrink-0 transition-colors duration-300", isActive ? "text-brass" : "text-muted group-hover:text-ink")} aria-hidden />
-                  <span>{itemLabel}</span>
+                  <span aria-hidden className={cn("absolute bottom-1.5 left-0 top-1.5 w-[2.5px] rounded-r-full bg-brass transition-opacity duration-200", isActive ? "opacity-100" : "opacity-0")} />
+                  <Icon className={cn("h-4 w-4 shrink-0 transition-colors duration-200", isActive ? "text-brass" : "text-muted group-hover:text-ink")} aria-hidden />
+                  <span>{t(itemKey)}</span>
                 </>
               )}
             </NavLink>
@@ -90,11 +101,11 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
       </div>
 
       <nav aria-label="Application" className="flex-1 space-y-6 overflow-y-auto py-5">
-        <NavGroup label="Matters" items={MATTERS} onNavigate={onNavigate} />
-        <NavGroup label="Research & Laws" items={INTELLIGENCE} onNavigate={onNavigate} />
-        <NavGroup label="Practice" items={PRACTICE} onNavigate={onNavigate} />
-        {user?.role === "admin" && <NavGroup label="Administration" items={ADMIN} onNavigate={onNavigate} />}
-        <NavGroup label="Account" items={ACCOUNT} onNavigate={onNavigate} />
+        <NavGroup groupKey="nav_matters" items={MATTERS} onNavigate={onNavigate} />
+        <NavGroup groupKey="nav_intelligence" items={INTELLIGENCE} onNavigate={onNavigate} />
+        <NavGroup groupKey="nav_practice" items={PRACTICE} onNavigate={onNavigate} />
+        {user?.role === "admin" && <NavGroup groupKey="nav_admin" items={ADMIN} onNavigate={onNavigate} />}
+        <NavGroup groupKey="nav_account" items={ACCOUNT} onNavigate={onNavigate} />
       </nav>
 
       {user && (

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { ActiveMatterProvider } from "@/context/ActiveMatterContext";
+import { LanguageProvider } from "@/context/LanguageContext";
 import AppRoutes from "@/AppRoutes";
 
 /**
@@ -24,8 +25,10 @@ export default function App() {
   return (
     <AuthProvider>
       <ActiveMatterProvider>
-        <ScrollToTop />
-        <AppRoutes />
+        <LanguageProvider>
+          <ScrollToTop />
+          <AppRoutes />
+        </LanguageProvider>
       </ActiveMatterProvider>
     </AuthProvider>
   );
