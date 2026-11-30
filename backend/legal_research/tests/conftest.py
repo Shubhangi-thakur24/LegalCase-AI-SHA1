@@ -1,1 +1,1 @@
-﻿"""Test configuration."""
+"""Test configuration."""

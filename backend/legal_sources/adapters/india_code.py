@@ -1,4 +1,4 @@
-﻿"""The adapter for the India Code corpus of statutory text.
+"""The adapter for the India Code corpus of statutory text.
 
 The corpus is the India Code published by the Ministry of Law and
 Justice. It reaches the explorer through the eCourtsIndia Partner API
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime, timezone
+import re
 from typing import Any, Optional
 
 from backend.ecourts.client import ECourtsClient
@@ -169,8 +170,9 @@ class IndiaCodeAdapter(LegalSourceAdapter):
         if filters.title:
             unsupported.append("title")
 
-        # The corpus endpoint takes a result limit rather than pages.
-        limit = min(max(1, page * page_size), 50)
+        # The corpus endpoint takes a result limit (1..10) rather than pages.
+        effective_page_size = min(max(1, page_size), 10)
+        limit = min(max(1, page * effective_page_size), 10)
 
         payload = await self._client.search_legislation_raw(
             query, limit=limit
@@ -194,7 +196,7 @@ class IndiaCodeAdapter(LegalSourceAdapter):
 
         has_more = bool(
             total_results is not None and start + page_size < total_results
-        ) or (total_results is None and len(hits) == limit)
+        ) or (total_results is None and len(hits) == limit and limit < 50 and start + page_size < 50)
 
         warnings: list[str] = []
 
@@ -398,7 +400,8 @@ class IndiaCodeAdapter(LegalSourceAdapter):
         )
 
         text = _text(section.get("text"))
-        footnotes = _text(section.get("footnotes_html"))
+        footnotes_raw = _text(section.get("footnotes_html"))
+        footnotes = re.sub(r"<[^>]+>", " ", footnotes_raw).strip() if footnotes_raw else None
 
         warnings: list[str] = []
 
@@ -421,10 +424,6 @@ class IndiaCodeAdapter(LegalSourceAdapter):
 
         if footnotes:
             body = f"{text}\n\n{footnotes}"
-            warnings.append(
-                "The footnotes are reproduced as the corpus published them, "
-                "which includes their own markup."
-            )
 
         paragraphs = [
             block.strip() for block in body.split("\n") if block.strip()

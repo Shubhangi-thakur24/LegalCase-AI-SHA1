@@ -1,5 +1,6 @@
 
 import os
+from urllib.parse import urlparse
 
 import httpx
 
@@ -20,9 +21,17 @@ class RemoteNERPredictor:
         inference_url: str | None = None,
         timeout_seconds: float = 15.0,
     ) -> None:
-        self.inference_url = (
+        raw_url = (
             inference_url or os.getenv("NER_INFERENCE_URL", "")
         ).strip().rstrip("/")
+        if raw_url:
+            parsed = urlparse(raw_url)
+            if parsed.scheme not in {"http", "https"}:
+                raise ValueError(f"Invalid URL scheme: {parsed.scheme}")
+            if parsed.username or parsed.password:
+                raise ValueError("URL cannot contain user credentials")
+
+        self.inference_url = raw_url
 
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero")

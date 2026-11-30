@@ -5,6 +5,10 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+# Transformers checks this during import; set it before importing the library.
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+
 import torch
 import torch.nn.functional as F
 from transformers import AutoModel, AutoTokenizer
@@ -29,8 +33,9 @@ class EmbeddingService:
         self._model_name = (
             model_name
             or os.getenv("EMBEDDING_MODEL")
-            or "BAAI/bge-m3"
+            or "intfloat/multilingual-e5-small"
         )
+        self._is_e5 = "multilingual-e5" in self._model_name.lower()
         self.max_length = max_length
         self.batch_size = batch_size
         self.query_instruction = (
@@ -47,22 +52,22 @@ class EmbeddingService:
                 "cuda" if torch.cuda.is_available() else "cpu"
             )
 
-        # Avoid initializing TensorFlow as an unnecessary dependency.
-        os.environ.setdefault("USE_TF", "0")
-        os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
-
         try:
             self.tokenizer = AutoTokenizer.from_pretrained(self._model_name, local_files_only=True)
             self.model = AutoModel.from_pretrained(self._model_name, local_files_only=True)
-        except Exception:
+        except OSError:
             self.tokenizer = AutoTokenizer.from_pretrained(self._model_name)
             self.model = AutoModel.from_pretrained(self._model_name)
         self.model.to(self.device)
         self.model.eval()
 
-        self._dimension = int(
-            self.model.config.hidden_size
-        )
+        self._dimension = int(self.model.config.hidden_size)
+        if self._is_e5:
+            self.max_length = min(
+                max_length,
+                int(getattr(self.model.config, "max_position_embeddings", 512)),
+                int(getattr(self.tokenizer, "model_max_length", 512)),
+            )
 
     @property
     def dimension(self) -> int:
@@ -80,6 +85,12 @@ class EmbeddingService:
         return text.strip()
 
     def _format_text(self, text: str, is_query: bool) -> str:
+        if self._is_e5:
+            prefix = "query: " if is_query else "passage: "
+            if text.lower().startswith(prefix):
+                return text
+            instruction = self.query_instruction if is_query else ""
+            return f"{prefix}{instruction}{text}"
         if is_query and self.query_instruction:
             return f"{self.query_instruction}{text}"
         return text
@@ -117,8 +128,12 @@ class EmbeddingService:
 
                 outputs = self.model(**inputs)
 
-                # CLS pooling matches the existing embedding pipeline.
-                pooled = outputs.last_hidden_state[:, 0]
+                if self._is_e5:
+                    mask = inputs["attention_mask"].unsqueeze(-1)
+                    pooled = (outputs.last_hidden_state * mask).sum(dim=1)
+                    pooled = pooled / mask.sum(dim=1).clamp(min=1)
+                else:
+                    pooled = outputs.last_hidden_state[:, 0]
                 normalized = F.normalize(pooled, p=2, dim=1)
 
                 embeddings.extend(normalized.cpu().tolist())

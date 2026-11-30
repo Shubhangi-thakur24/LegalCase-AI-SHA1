@@ -32,6 +32,26 @@ from backend.ecourts.config import (
     ORDER_PATH,
     PROVISIONS_PATH,
     SEARCH_PATH,
+    CASE_BULK_REFRESH_PATH,
+    CASE_BULK_REFRESH_STATUS_PATH,
+    CASE_REFRESH_PATH,
+    CAUSELIST_AVAILABLE_DATES_PATH,
+    CAUSELIST_CNR_BATCH_PATH,
+    CAUSELIST_SEARCH_PATH,
+    COURT_STRUCTURE_COMPLEXES_PATH,
+    COURT_STRUCTURE_COURTS_PATH,
+    COURT_STRUCTURE_DISTRICTS_PATH,
+    COURT_STRUCTURE_STATES_PATH,
+    ELECTORAL_CAPABILITIES_PATH,
+    ELECTORAL_EPIC_PATH,
+    ELECTORAL_SEARCH_PATH,
+    ENUMS_PATH,
+    LEGAL_CHECK_LOG_PATH,
+    LEGAL_CHECK_MODELS_PATH,
+    LEGAL_CHECK_PATH,
+    LEGAL_CHECK_REPORT_PATH,
+    LEGAL_CHECK_STATUS_PATH,
+    ORDER_AI_PATH,
     get_ecourts_config,
 )
 from backend.ecourts.errors import (
@@ -74,12 +94,6 @@ _DATE_FORMATS = (
 
 
 class ECourtsClient:
-    """Read live court records from the eCourtsIndia Partner API.
-
-    The client is safe to share: it holds no per-request state, so a
-    single instance can serve concurrent requests.
-    """
-
     def __init__(
         self,
         config: Optional[ECourtsProviderConfig] = None,
@@ -88,8 +102,23 @@ class ECourtsClient:
     ) -> None:
         self.config = config if config is not None else get_ecourts_config()
         self._transport = transport
+        self._http: Optional[httpx.AsyncClient] = None
 
-    # ------------------------------------------------------------- public
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                base_url=self.config.base_url,
+                timeout=httpx.Timeout(self.config.timeout_seconds, connect=5.0),
+                follow_redirects=True,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                transport=self._transport,
+            )
+        return self._http
+
+    async def aclose(self) -> None:
+        if self._http is not None and not self._http.is_closed:
+            await self._http.aclose()
+
 
     async def search_cases(
         self,
@@ -144,12 +173,16 @@ class ECourtsClient:
 
         retrieved_at = datetime.now(timezone.utc)
 
-        raw_records = _extract_records(payload)
+        # Handle the data wrapper as confirmed by the adapter
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        raw_records = data.get("results", []) if isinstance(data.get("results"), list) else []
 
         records: list[CaseRecord] = []
         warnings: list[str] = []
 
         for raw in raw_records:
+            if not isinstance(raw, dict):
+                continue
             record = self.normalize_case(
                 raw,
                 query=query,
@@ -157,7 +190,6 @@ class ECourtsClient:
                 page_number=page_number,
                 retrieved_at=retrieved_at,
             )
-
             records.append(record)
 
         records, duplicates = self._deduplicate(records)
@@ -168,12 +200,13 @@ class ECourtsClient:
                 "normalized court reference number."
             )
 
-        total_results = _first_int(
-            payload, ("total", "totalResults", "totalCount", "count")
-        )
-        total_pages = _first_int(
-            payload, ("totalPages", "total_pages", "pages")
-        )
+        # Use correct pagination fields from data wrapper
+        total_hits = data.get("totalHits")
+        total_results = total_hits if isinstance(total_hits, int) else None
+        total_pages_raw = data.get("totalPages")
+        total_pages = total_pages_raw if isinstance(total_pages_raw, int) else None
+        has_next_page = data.get("hasNextPage")
+        has_more = bool(has_next_page)
 
         if total_results is None:
             total_results = len(records)
@@ -181,7 +214,10 @@ class ECourtsClient:
         if total_pages is None:
             total_pages = page_number if len(records) < page_size else page_number + 1
 
-        has_more = page_number < total_pages
+        if isinstance(has_next_page, bool):
+            has_more = has_next_page
+        elif total_pages is not None:
+            has_more = page_number < total_pages
 
         return CaseSearchResponse(
             query=query,
@@ -394,7 +430,254 @@ class ECourtsClient:
 
         return await self._get_json(ACTS_STATUS_PATH, [])
 
-    # ------------------------------------------------------------ internals
+
+    async def get_enums(self) -> dict[str, Any]:
+        """Return the live enumeration catalogs (case types, statuses, courts)."""
+
+        self.config.require_available()
+
+        return await self._get_json(ENUMS_PATH, {})
+
+    async def court_structure_states(self) -> dict[str, Any]:
+        """Return the states and union territories the provider covers."""
+
+        self.config.require_available()
+
+        return await self._get_json(COURT_STRUCTURE_STATES_PATH, {})
+
+    async def court_structure_districts(self, state: str) -> dict[str, Any]:
+        """Return the districts of one state or union territory."""
+
+        self.config.require_available()
+
+        state = _clean_path_segment(state)
+
+        return await self._get_json(
+            COURT_STRUCTURE_DISTRICTS_PATH.format(state=state), {}
+        )
+
+    async def court_structure_complexes(
+        self, state: str, district: str
+    ) -> dict[str, Any]:
+        """Return the court complexes of one district."""
+
+        self.config.require_available()
+
+        state = _clean_path_segment(state)
+        district = _clean_path_segment(district)
+
+        return await self._get_json(
+            COURT_STRUCTURE_COMPLEXES_PATH.format(state=state, district=district),
+            {},
+        )
+
+    async def court_structure_courts(
+        self, state: str, district: str, complex_code: str
+    ) -> dict[str, Any]:
+        """Return the courts that make up one court complex."""
+
+        self.config.require_available()
+
+        state = _clean_path_segment(state)
+        district = _clean_path_segment(district)
+        complex_code = _clean_path_segment(complex_code)
+
+        return await self._get_json(
+            COURT_STRUCTURE_COURTS_PATH.format(
+                state=state, district=district, complex=complex_code
+            ),
+            {},
+        )
+
+    async def available_causelist_dates(
+        self,
+        *,
+        state: Optional[str] = None,
+        district: Optional[str] = None,
+        court: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Return the dates for which a cause list has been published."""
+
+        self.config.require_available()
+
+        params: list[tuple[str, str]] = []
+
+        for key, value in (("state", state), ("district", district), ("court", court)):
+            cleaned = _clean_optional_segment(value)
+
+            if cleaned:
+                params.append((key, cleaned))
+
+        return await self._get_json(CAUSELIST_AVAILABLE_DATES_PATH, params)
+
+    async def check_causelist_batch(self, cnrs: list[str]) -> dict[str, Any]:
+        """Check upcoming cause list listings for a batch of cases."""
+
+        self.config.require_available()
+
+        cleaned = _clean_cnr_list(cnrs, minimum=1, maximum=100)
+
+        return await self._post_json(CAUSELIST_CNR_BATCH_PATH, {"cnrs": cleaned})
+
+    async def search_causelist(
+        self,
+        query: str,
+        *,
+        page_size: int = DEFAULT_PAGE_SIZE,
+        page_number: int = 1,
+    ) -> dict[str, Any]:
+        """Search a district or taluka court docket by party, advocate or judge."""
+
+        self.config.require_available()
+
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Cause list query cannot be empty.")
+
+        params: list[tuple[str, str]] = [
+            ("query", query.strip()),
+            ("pageSize", str(page_size)),
+            ("page", str(page_number)),
+        ]
+
+        return await self._get_json(CAUSELIST_SEARCH_PATH, params)
+
+    async def search_electoral_rolls(
+        self,
+        *,
+        name: Optional[str] = None,
+        epic: Optional[str] = None,
+        q: Optional[str] = None,
+        household: Optional[str] = None,
+        page_size: int = DEFAULT_PAGE_SIZE,
+        page_number: int = 1,
+    ) -> dict[str, Any]:
+        """Search the electoral roll for a voter.
+
+        A primary criterion (name, epic, q or household) is required; the
+        provider rejects a search that carries none.
+        """
+
+        self.config.require_available()
+
+        params: list[tuple[str, str]] = [
+            ("pageSize", str(page_size)),
+            ("page", str(page_number)),
+        ]
+
+        for key, value in (
+            ("name", name),
+            ("epic", epic),
+            ("q", q),
+            ("household", household),
+        ):
+            if isinstance(value, str) and value.strip():
+                params.append((key, value.strip()))
+
+        if len(params) == 2:
+            raise ValueError(
+                "Electoral search needs a name, epic, q or household criterion."
+            )
+
+        return await self._get_json(ELECTORAL_SEARCH_PATH, params)
+
+    async def get_electoral_voter(self, epic: str) -> dict[str, Any]:
+        """Return the voter record for one EPIC number."""
+
+        self.config.require_available()
+
+        epic = _clean_path_segment(epic)
+
+        return await self._get_json(ELECTORAL_EPIC_PATH.format(epic=epic), {})
+
+    async def electoral_capabilities(self) -> dict[str, Any]:
+        """Return the active electoral roll filter definitions."""
+
+        self.config.require_available()
+
+        return await self._get_json(ELECTORAL_CAPABILITIES_PATH, {})
+
+    async def create_legal_check(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Start an asynchronous litigation due diligence job."""
+
+        self.config.require_available()
+
+        if not isinstance(body, dict) or not body:
+            raise ValueError("Legal check request body cannot be empty.")
+
+        return await self._post_json(LEGAL_CHECK_PATH, body)
+
+    async def get_legal_check(self, code: str) -> dict[str, Any]:
+        """Return the status of one legal check job."""
+
+        self.config.require_available()
+
+        code = _clean_path_segment(code)
+
+        return await self._get_json(LEGAL_CHECK_STATUS_PATH.format(code=code), {})
+
+    async def get_legal_check_report(self, code: str) -> dict[str, Any]:
+        """Return the risk report of one completed legal check job."""
+
+        self.config.require_available()
+
+        code = _clean_path_segment(code)
+
+        return await self._get_json(LEGAL_CHECK_REPORT_PATH.format(code=code), {})
+
+    async def get_legal_check_log(self, code: str) -> dict[str, Any]:
+        """Return the audit log of one legal check job."""
+
+        self.config.require_available()
+
+        code = _clean_path_segment(code)
+
+        return await self._get_json(LEGAL_CHECK_LOG_PATH.format(code=code), {})
+
+    async def legal_check_models(self) -> dict[str, Any]:
+        """Return the supported legal check evaluation models."""
+
+        self.config.require_available()
+
+        return await self._get_json(LEGAL_CHECK_MODELS_PATH, {})
+
+    async def refresh_case(self, cnr: str) -> dict[str, Any]:
+        """Ask the provider to re-scrape one case from the court servers."""
+
+        self.config.require_available()
+
+        cnr = _clean_cnr(cnr)
+
+        return await self._post_json(CASE_REFRESH_PATH.format(cnr=cnr), {})
+
+    async def bulk_refresh_cases(self, cnrs: list[str]) -> dict[str, Any]:
+        """Queue a batch of two to fifty cases for live re-harvesting."""
+
+        self.config.require_available()
+
+        cleaned = _clean_cnr_list(cnrs, minimum=2, maximum=50)
+
+        return await self._post_json(CASE_BULK_REFRESH_PATH, {"cnrs": cleaned})
+
+    async def bulk_refresh_status(
+        self, body: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Poll the state of queued bulk refresh jobs."""
+
+        self.config.require_available()
+
+        return await self._post_json(CASE_BULK_REFRESH_STATUS_PATH, body or {})
+
+    async def get_order_ai(self, cnr: str, filename: str) -> dict[str, Any]:
+        """Return the structured AI analysis of one order document."""
+
+        self.config.require_available()
+
+        cnr = _clean_cnr(cnr)
+        filename = _clean_filename(filename)
+
+        return await self._get_json(
+            ORDER_AI_PATH.format(cnr=cnr, filename=filename), {}
+        )
 
     async def _get_bytes(self, path: str) -> tuple[bytes, str]:
         """Perform the request and return the raw body."""
@@ -402,55 +685,67 @@ class ECourtsClient:
         attempts = max(1, self.config.max_retries + 1)
         last_error: Optional[Exception] = None
 
-        for attempt in range(attempts):
-            correlation_id = uuid.uuid4().hex
+        async with httpx.AsyncClient(
+            base_url=self.config.base_url,
+            timeout=self.config.timeout_seconds,
+            transport=self._transport,
+            follow_redirects=True,
+        ) as client:
+            for attempt in range(attempts):
+                correlation_id = uuid.uuid4().hex
 
-            try:
-                async with httpx.AsyncClient(
-                    base_url=self.config.base_url,
-                    timeout=self.config.timeout_seconds,
-                    transport=self._transport,
-                ) as client:
+                try:
                     response = await client.get(
                         path,
                         headers=self._headers(correlation_id),
                     )
 
-            except httpx.TimeoutException as exc:
-                last_error = ECourtsTimeoutError(
-                    "The document service did not answer in time."
-                )
-                last_error.__cause__ = exc
-
-            except httpx.HTTPError as exc:
-                last_error = ECourtsUnavailableError(
-                    "The document service could not be reached."
-                )
-                last_error.__cause__ = exc
-
-            else:
-                if response.status_code == 200:
-                    content_type = (
-                        response.headers.get("content-type", "")
-                        .split(";", 1)[0]
-                        .strip()
-                        .lower()
+                except httpx.TimeoutException as exc:
+                    last_error = ECourtsTimeoutError(
+                        "The document service did not answer in time."
                     )
-                    return response.content, content_type
+                    last_error.__cause__ = exc
 
-                last_error = self._classify(response)
+                except httpx.HTTPError as exc:
+                    last_error = ECourtsUnavailableError(
+                        "The document service could not be reached."
+                    )
+                    last_error.__cause__ = exc
 
-                if last_error is not None and not isinstance(
-                    last_error, ECourtsUnavailableError
-                ):
-                    raise last_error
+                else:
+                    if response.status_code == 200:
+                        content_type = (
+                            response.headers.get("content-type", "")
+                            .split(";", 1)[0]
+                            .strip()
+                            .lower()
+                        )
+                        if (
+                            self.config.allowed_content_types
+                            and content_type not in self.config.allowed_content_types
+                        ):
+                            raise ECourtsResponseError(
+                                f"Disallowed content type: {content_type}"
+                            )
+                        if len(response.content) > 50 * 1024 * 1024:
+                            raise ECourtsResponseError(
+                                "Document exceeds maximum size limit (50 MB)."
+                            )
+                        return response.content, content_type
 
-                last_error = ECourtsUnavailableError(
-                    "The document service could not be reached."
-                )
+                    last_error = self._classify(response)
 
-            if attempt + 1 < attempts:
-                await asyncio.sleep(self._backoff_seconds(attempt, last_error))
+                    if last_error is not None and not isinstance(
+                        last_error, ECourtsUnavailableError
+                    ):
+                        raise last_error
+
+                    last_error = ECourtsUnavailableError(
+                        "The document service could not be reached."
+                    )
+
+                if attempt + 1 < attempts:
+                    await asyncio.sleep(self._backoff_seconds(attempt, last_error))
 
         raise last_error or ECourtsUnavailableError(
             "The document service could not be reached."
@@ -461,72 +756,99 @@ class ECourtsClient:
         path: str,
         params: Any,
     ) -> dict[str, Any]:
+        """Perform a GET and return the decoded JSON body."""
+
+        return await self._request_json("GET", path, params=params)
+
+    async def _post_json(
+        self,
+        path: str,
+        json_body: Any,
+    ) -> dict[str, Any]:
+        """Perform a POST and return the decoded JSON body."""
+
+        return await self._request_json("POST", path, json_body=json_body)
+
+    async def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Any = None,
+        json_body: Any = None,
+    ) -> dict[str, Any]:
         """Perform the request and return the decoded JSON body."""
 
         attempts = max(1, self.config.max_retries + 1)
         last_error: Optional[Exception] = None
 
-        for attempt in range(attempts):
-            correlation_id = uuid.uuid4().hex
+        async with httpx.AsyncClient(
+            base_url=self.config.base_url,
+            timeout=self.config.timeout_seconds,
+            transport=self._transport,
+            follow_redirects=True,
+        ) as client:
+            for attempt in range(attempts):
+                correlation_id = uuid.uuid4().hex
 
-            try:
-                async with httpx.AsyncClient(
-                    base_url=self.config.base_url,
-                    timeout=self.config.timeout_seconds,
-                    transport=self._transport,
-                ) as client:
-                    response = await client.get(
+                try:
+                    response = await client.request(
+                        method,
                         path,
                         params=params,
+                        json=json_body,
                         headers=self._headers(correlation_id),
                     )
 
-            except httpx.TimeoutException as exc:
-                last_error = ECourtsTimeoutError(
-                    "The court register did not answer in time."
-                )
-                last_error.__cause__ = exc
+                except httpx.TimeoutException as exc:
+                    last_error = ECourtsTimeoutError(
+                        "The court register did not answer in time."
+                    )
+                    last_error.__cause__ = exc
 
-            except httpx.HTTPError as exc:
-                last_error = ECourtsUnavailableError(
-                    "The court register could not be reached."
-                )
-                last_error.__cause__ = exc
+                except httpx.HTTPError as exc:
+                    last_error = ECourtsUnavailableError(
+                        "The court register could not be reached."
+                    )
+                    last_error.__cause__ = exc
 
-            else:
-                outcome = self._classify(response)
-
-                if outcome is not None:
-                    if isinstance(
-                        outcome,
-                        (
-                            ECourtsAuthenticationError,
-                            ECourtsRequestError,
-                            ECourtsResponseError,
-                        ),
-                    ):
-                        raise outcome
-
-                    last_error = outcome
                 else:
-                    try:
-                        payload = response.json()
-                    except ValueError as exc:
-                        raise ECourtsResponseError(
-                            "The court register returned a response that is "
-                            "not valid JSON."
-                        ) from exc
+                    outcome = self._classify(response)
 
-                    if not isinstance(payload, dict):
-                        raise ECourtsResponseError(
-                            "The court register returned an unexpected "
-                            "response shape."
-                        )
+                    if outcome is not None:
+                        if isinstance(
+                            outcome,
+                            (
+                                ECourtsAuthenticationError,
+                                ECourtsRequestError,
+                                ECourtsResponseError,
+                            ),
+                        ):
+                            raise outcome
 
-                    return payload
+                        last_error = outcome
+                    else:
+                        if not response.content:
+                            return {}
 
-            if attempt + 1 < attempts:
-                await asyncio.sleep(self._backoff_seconds(attempt, last_error))
+                        try:
+                            payload = response.json()
+                        except ValueError as exc:
+                            raise ECourtsResponseError(
+                                "The court register returned a response that is "
+                                "not valid JSON."
+                            ) from exc
+
+                        if not isinstance(payload, dict):
+                            raise ECourtsResponseError(
+                                "The court register returned an unexpected "
+                                "response shape."
+                            )
+
+                        return payload
+
+                if attempt + 1 < attempts:
+                    await asyncio.sleep(self._backoff_seconds(attempt, last_error))
 
         if last_error is None:
             last_error = ECourtsUnavailableError(
@@ -543,15 +865,31 @@ class ECourtsClient:
 
         status = response.status_code
 
+        # Handle redirects - if we got a 3xx but follow_redirects is True,
+        # httpx should have followed it. If we are here with a 3xx, something went wrong.
+        if 300 <= status < 400:
+            return ECourtsResponseError(
+                "The court register returned an unexpected redirect (HTTP {status}).".format(status=status)
+            )
+
         if status in (401, 403):
             return ECourtsAuthenticationError(
                 "The court register rejected the configured credentials."
             )
 
         if status == 429:
-            return ECourtsRateLimitedError(
+            retry_after_hdr = response.headers.get("retry-after")
+            retry_after = None
+            if retry_after_hdr:
+                try:
+                    retry_after = float(retry_after_hdr)
+                except ValueError:
+                    pass
+            err = ECourtsRateLimitedError(
                 "The court register rate limit was reached."
             )
+            err.retry_after = retry_after
+            return err
 
         if status >= 500:
             return ECourtsUnavailableError(
@@ -598,6 +936,9 @@ class ECourtsClient:
         """Return the wait before the next attempt."""
 
         if isinstance(error, ECourtsRateLimitedError):
+            retry_after = getattr(error, "retry_after", None)
+            if retry_after is not None and retry_after > 0:
+                return min(MAX_BACKOFF_SECONDS, float(retry_after))
             return min(MAX_BACKOFF_SECONDS, 1.0 * (attempt + 1))
 
         return min(MAX_BACKOFF_SECONDS, 0.5 * (attempt + 1))
@@ -950,6 +1291,44 @@ def _clean_path_segment(value: str) -> str:
             raise ValueError("Path value contains unsupported characters.")
 
     return "/".join(parts)
+
+
+def _clean_optional_segment(value: Optional[str]) -> str:
+    """Return a cleaned path segment, or an empty string when absent."""
+
+    if not isinstance(value, str):
+        return ""
+
+    text = value.strip()
+
+    if not text:
+        return ""
+
+    return _clean_path_segment(text)
+
+
+def _clean_cnr_list(
+    values: Optional[list[str]], *, minimum: int, maximum: int
+) -> list[str]:
+    """Return a validated, de-duplicated list of court reference numbers."""
+
+    if not isinstance(values, (list, tuple)):
+        raise ValueError("A list of court reference numbers is required.")
+
+    cleaned: list[str] = []
+
+    for value in values:
+        cnr = _clean_cnr(value)
+
+        if cnr not in cleaned:
+            cleaned.append(cnr)
+
+    if not minimum <= len(cleaned) <= maximum:
+        raise ValueError(
+            f"Expected between {minimum} and {maximum} court reference numbers."
+        )
+
+    return cleaned
 
 
 def _first_int(payload: dict[str, Any], keys: tuple[str, ...]) -> Optional[int]:

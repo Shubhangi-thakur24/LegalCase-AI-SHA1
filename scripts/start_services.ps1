@@ -123,7 +123,7 @@ if ($WithFrontend) {
     $frontendDir = Join-Path $repoRoot "frontend"
     $npmCmd = (Get-Command npm.cmd -ErrorAction SilentlyContinue).Source
     if (-not $npmCmd) { $npmCmd = "npm" }
-    $frontendProc = Start-Process -FilePath $npmCmd -ArgumentList "run", "dev" -WorkingDirectory $frontendDir -PassThru -WindowStyle Minimized
+    $frontendProc = Start-Process -FilePath $npmCmd -ArgumentList "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173" -WorkingDirectory $frontendDir -PassThru -WindowStyle Minimized
     Write-Host "  -> Frontend dev server running (PID $($frontendProc.Id))." -ForegroundColor Green
 }
 

@@ -1,4 +1,4 @@
-﻿"""Evaluation utilities for document intelligence."""
+"""Evaluation utilities for document intelligence."""
 
 from dataclasses import dataclass
 

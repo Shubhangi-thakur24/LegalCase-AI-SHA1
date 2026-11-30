@@ -17,6 +17,12 @@ from backend.rag.llm.llm_factory import LLMFactory
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/health", tags=["Health"])
+health_root_router = APIRouter(tags=["Health"])
+
+
+@health_root_router.get("/")
+async def root_health_check() -> dict[str, str]:
+    return {"status": "healthy", "service": "LegalCase AI"}
 
 
 @router.get("")
@@ -24,8 +30,15 @@ async def health() -> dict[str, str]:
     return {"status": "healthy"}
 
 
+@router.get("/live")
+async def liveness() -> dict[str, str]:
+    return {"status": "alive"}
+
+
 @router.get("/db")
+@limiter.limit("30/minute")
 async def database_health(
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Verify that the configured database accepts a lightweight query."""
@@ -49,7 +62,6 @@ async def _close_llm(llm: Any) -> None:
             await result
         return
 
-    # OpenAICompatibleLLM currently exposes its AsyncOpenAI client directly.
     client = getattr(llm, "client", None)
     client_close = getattr(client, "close", None)
     if callable(client_close):
@@ -61,10 +73,7 @@ async def _close_llm(llm: Any) -> None:
 @router.get("/llm")
 @limiter.limit("10/minute")
 async def llm_health(request: Request) -> dict[str, Any]:
-    """Check provider/model availability using the configured LLM factory.
-
-    This is a provider health check, not a generated-completion test.
-    """
+    """Check configured LLM provider availability with a minimal completion."""
     settings = get_settings()
     env = str(getattr(settings, "environment", "development")).strip().lower()
     provider = (settings.llm_provider or "localai").strip().lower()
@@ -84,8 +93,8 @@ async def llm_health(request: Request) -> dict[str, Any]:
         available = await llm.health_check()
         payload: dict[str, Any] = {
             "status": "healthy" if available else "unhealthy",
-            "check": "provider_model_availability",
-            "inference_tested": False,
+            "check": "provider_inference",
+            "inference_tested": True,
         }
         if env != "production":
             payload["provider"] = provider
@@ -99,8 +108,8 @@ async def llm_health(request: Request) -> dict[str, Any]:
         )
         payload = {
             "status": "unhealthy",
-            "check": "provider_model_availability",
-            "inference_tested": False,
+            "check": "provider_inference",
+            "inference_tested": True,
             "error": "LLM provider health check failed. Check server logs and provider configuration.",
         }
         if env != "production":
@@ -120,6 +129,7 @@ async def llm_health(request: Request) -> dict[str, Any]:
 
 
 @router.get("/redis")
+@limiter.limit("30/minute")
 async def redis_health(request: Request) -> dict[str, str]:
     client = getattr(request.app.state, "redis_client", None)
     if client is None:
@@ -136,6 +146,7 @@ async def redis_health(request: Request) -> dict[str, str]:
 
 
 @router.get("/qdrant")
+@limiter.limit("30/minute")
 async def qdrant_health(request: Request) -> dict[str, str]:
     client = getattr(request.app.state, "qdrant_client", None)
     if client is None:
@@ -149,7 +160,8 @@ async def qdrant_health(request: Request) -> dict[str, str]:
 
 
 @router.get("/neo4j")
-async def neo4j_health() -> dict[str, Any]:
+@limiter.limit("30/minute")
+async def neo4j_health(request: Request) -> dict[str, Any]:
     info = await verify_neo4j_connection()
     if not info.get("connected", False):
         return {

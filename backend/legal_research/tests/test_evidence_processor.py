@@ -1,4 +1,4 @@
-﻿from backend.legal_research.evidence_processor import EvidenceProcessor
+from backend.legal_research.evidence_processor import EvidenceProcessor
 
 
 def test_evidence_processor_dedup():

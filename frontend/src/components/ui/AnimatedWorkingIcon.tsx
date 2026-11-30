@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Scale, FileText, UploadCloud, Loader2, Sparkles } from "lucide-react";
 import { cn } from "@/utils/cn";

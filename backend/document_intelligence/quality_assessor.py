@@ -1,11 +1,11 @@
-﻿"""Quality assessment for extracted text."""
+"""Quality assessment for extracted text."""
 
 from dataclasses import dataclass
 
 
 @dataclass
 class QualityAssessment:
-    score: float
+    status: str
     is_acceptable: bool
     issues: list[str]
     metrics: dict
@@ -17,39 +17,42 @@ class QualityAssessor:
     def assess(self, text: str, ocr_confidence: float | None = None) -> QualityAssessment:
         if not text or not text.strip():
             return QualityAssessment(
-                score=0.0,
+                status="empty",
                 is_acceptable=False,
                 issues=["Empty or whitespace-only text"],
-                metrics={"length": 0},
+                metrics={"character_count": 0},
             )
 
-        issues = []
-        score = 1.0
-
-        # Check length
         length = len(text.strip())
-        if length < 50:
-            issues.append("Very short text")
-            score -= 0.3
+        issues = []
 
-        # Check for excessive special characters
-        alpha_chars = sum(c.isalnum() or c.isspace() for c in text)
-        if alpha_chars / len(text) < 0.7:
+        # This is a transparent heuristic for review, not a confidence score.
+        readable_chars = sum(c.isalnum() or c.isspace() for c in text)
+        readable_ratio = readable_chars / len(text)
+        if readable_ratio < 0.7:
             issues.append("High ratio of non-alphanumeric characters")
-            score -= 0.2
 
-        # Factor in OCR confidence
+        replacement_count = text.count("\ufffd")
+        if replacement_count:
+            issues.append("Possible text-encoding replacement characters")
+
         if ocr_confidence is not None:
+            # Tesseract word confidence below 70 is a review flag, not a
+            # calibrated probability that the extracted text is correct.
             if ocr_confidence < 70:
-                issues.append(f"Low OCR confidence ({ocr_confidence})")
-                score -= 0.2
-            elif ocr_confidence < 80:
-                score -= 0.1
+                issues.append("Low OCR word confidence")
 
-        score = max(0.0, score)
+        status = "review_required" if issues else "readable"
+        metrics = {
+            "character_count": length,
+            "readable_character_ratio": round(readable_ratio, 4),
+            "replacement_character_count": replacement_count,
+        }
+        if ocr_confidence is not None:
+            metrics["ocr_word_confidence"] = ocr_confidence
         return QualityAssessment(
-            score=round(score, 2),
-            is_acceptable=score >= 0.5,
+            status=status,
+            is_acceptable=not issues,
             issues=issues,
-            metrics={"length": length, "ocr_confidence": ocr_confidence},
+            metrics=metrics,
         )

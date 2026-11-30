@@ -1,17 +1,16 @@
-﻿
-"""Authenticated API routes for legal document classification."""
+﻿"""Authenticated API routes for legal document classification."""
 
-from typing import Optional
+import os
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.core.dependencies import get_current_user
+from backend.core.rate_limit import limiter
 from backend.database.models import User
-from backend.ml.classification.inference.predictor import (
-    ClassificationPredictor,
-    ModelNotAvailableError,
-)
+from backend.document_intelligence.llm_classifier import LLMClassifier
+from backend.ml.classification.inference.predictor import ModelNotAvailableError
 from backend.ml.classification.inference.remote_predictor import (
     RemoteClassificationPredictor,
     RemoteInferenceError,
@@ -51,17 +50,38 @@ class ClassificationAPIResponse(BaseModel):
     """Classification result returned by the API."""
 
     label: str
+    tags: list[str] = Field(default_factory=list)
+    detected_language: Optional[str] = None
     confidence: float = Field(ge=0.0, le=1.0)
     model_version: str
     needs_review: bool
     explanation: Optional[str] = None
 
 
-def get_classification_service() -> ClassificationService:
-    """Create the remote inference service without loading model weights."""
+class _LLMBackedClassificationService:
+    """Adapter running bilingual LLMClassifier (KodeKey -> Gemini) when remote URL is unset."""
 
-    predictor: ClassificationPredictor = RemoteClassificationPredictor()
-    return ClassificationService(predictor)
+    def classify(self, request: ClassificationRequest) -> ClassificationResult:
+        cl = LLMClassifier().classify(
+            document_id=request.filename or "inline",
+            text=request.text,
+        )
+        if cl.errors:
+            raise RemoteInferenceError("; ".join(cl.errors))
+        return ClassificationResult(
+            label=cl.primary_type,
+            confidence=cl.confidence if cl.confidence is not None else 0.85,
+            model_version=cl.model_id or "llm-factory",
+            needs_review=cl.needs_review,
+            explanation="; ".join(cl.legal_categories) if cl.legal_categories else None,
+        )
+
+
+def get_classification_service() -> Any:
+    """Use remote classifier when configured; otherwise use real-time LLMClassifier."""
+    if os.getenv("CLASSIFICATION_INFERENCE_URL", "").strip():
+        return ClassificationService(RemoteClassificationPredictor())
+    return _LLMBackedClassificationService()
 
 
 @router.post(
@@ -69,7 +89,9 @@ def get_classification_service() -> ClassificationService:
     response_model=ClassificationAPIResponse,
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("10/minute")
 def predict_document_category(
+    request: Request,
     payload: ClassificationAPIRequest,
     user: User = Depends(get_current_user),
     service: ClassificationService = Depends(get_classification_service),
@@ -110,6 +132,8 @@ def predict_document_category(
 
     return ClassificationAPIResponse(
         label=result.label,
+        tags=[t.strip() for t in (result.explanation or "").split(";") if t.strip()],
+        detected_language=payload.language,
         confidence=result.confidence,
         model_version=result.model_version,
         needs_review=result.needs_review,

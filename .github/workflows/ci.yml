@@ -1,0 +1,150 @@
+name: LegalCase AI — Continuous Integration (CI)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # 1. Secret Scanning & Security Audit
+  # ----------------------------------------------------------------------------
+  security-and-secrets:
+    name: Secret Scan & Config Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Run Secret Scanner
+        run: |
+          python scripts/check_secrets.py
+
+  # ----------------------------------------------------------------------------
+  # 2. Backend Linting & Unit Tests
+  # ----------------------------------------------------------------------------
+  backend-test:
+    name: Backend Test Suite
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: testing
+      DATABASE_URL: sqlite+aiosqlite:///:memory:
+      JWT_SECRET_KEY: test_dummy_jwt_secret_key_minimum_32_chars_long
+      REDIS_URL: memory://
+      COOKIE_SECURE: false
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Backend Unit Tests
+        run: |
+          pytest tests/test_health.py tests/test_security.py tests/test_agent_runtime_gaps.py -v
+
+  # ----------------------------------------------------------------------------
+  # 3. Frontend Build & Static Analysis
+  # ----------------------------------------------------------------------------
+  frontend-build:
+    name: Frontend Client Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Type-check Frontend
+        run: npm run typecheck
+      - name: Run Frontend Contract Tests
+        working-directory: .
+        run: node --test tests/*.test.mjs
+      - name: Build Web Application Bundle
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: /api/v1
+          VITE_AUTH_PROVIDER: local
+
+  courtroom-simulator-build:
+    name: Courtroom Simulator Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extracted_courtroom/courtroom-sim
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: extracted_courtroom/courtroom-sim/package-lock.json
+      - name: Install Simulator Dependencies
+        run: npm ci
+      - name: Build Courtroom Simulator
+        run: npm run build
+
+  # ----------------------------------------------------------------------------
+  # 4. Docker Compose & Container Configurations Validation
+  # ----------------------------------------------------------------------------
+  docker-validation:
+    name: Docker & Compose Syntax Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Validate Local Compose File
+        run: |
+          docker compose -f docker-compose.yml config > /dev/null
+
+      - name: Validate Staging Compose File
+        run: |
+          SUPER_ADMIN_EMAIL=admin@example.test \
+          SUPER_ADMIN_PASSWORD=dummy_staging_password \
+          docker compose -f docker-compose.staging.yml config > /dev/null
+
+      - name: Validate Production Compose File
+        run: |
+          JWT_SECRET_KEY=dummy_ci_secret_key_at_least_32_characters \
+          POSTGRES_USER=legaluser \
+          POSTGRES_PASSWORD=legalpass \
+          POSTGRES_DB=legaldb \
+          REDIS_PASSWORD=dummy_redis_pass \
+          KODEKEY_API_KEY=dummy_kodekey_key \
+          SMTP_HOST=smtp.example.test \
+          SMTP_USERNAME=dummy_smtp_user \
+          SMTP_PASSWORD=dummy_smtp_password \
+          docker compose -f docker-compose.prod.yml config > /dev/null

@@ -23,6 +23,7 @@ from backend.legal_sources.adapters.open_legal import OpenLegalSourceAdapter
 from backend.legal_sources.registry import (
     ECOURTSINDIA_CASES,
     ECOURTSINDIA_INDIA_CODE,
+    GOOGLE_LEGAL_SEARCH,
     INDIAN_KANOON,
     INDIA_CODE_LIVE,
     OPEN_INDIA_LAW,
@@ -31,6 +32,9 @@ from backend.legal_sources.registry import (
     list_sources,
 )
 from backend.legal_sources.schemas import ProviderClass, SourceDescriptor
+from backend.legal_sources.adapters.open_india_law import OpenIndiaLawSourceAdapter
+from backend.legal_sources.registry import OPEN_INDIA_LAW
+
 
 
 def get_adapter(
@@ -56,7 +60,7 @@ def get_adapter(
     if descriptor.source_id == OPEN_INDIA_LAW:
         return OpenIndiaLawSourceAdapter(descriptor, enabled=enabled)
 
-    if descriptor.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE):
+    if descriptor.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, GOOGLE_LEGAL_SEARCH):
         return OpenLegalSourceAdapter(descriptor, enabled=enabled)
 
     if descriptor.source_id == ECOURTSINDIA_CASES:

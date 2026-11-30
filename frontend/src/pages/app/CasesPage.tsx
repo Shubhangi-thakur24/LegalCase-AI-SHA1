@@ -1,17 +1,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { casesApi } from "@/api/cases";
 import { dataServiceConnected } from "@/api/client";
 import type { CaseStatusValue } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/Fields";
 import { EmptyState, NotConnectedState, ResourceBoundary } from "@/components/ui/States";
 import { CasesLoading } from "@/components/cases/CasesLoading";
 import { CasesWorkspaceList } from "@/components/cases/CasesWorkspaceList";
+import { CreateCaseCard } from "@/components/cases/CreateCaseCard";
 
 const CASE_STATUSES: CaseStatusValue[] = ["active", "draft", "under_review", "closed", "archived"];
 const STATUS_OPTIONS = [
@@ -101,12 +102,9 @@ export default function CasesPage() {
         eyebrow="Case workspace"
         title="Cases"
         description="Manage active legal matters and private case workspaces."
-        actions={
-          <ButtonLink to="/cases/new" size="sm" leadingIcon={<Plus className="h-3.5 w-3.5" aria-hidden />}>
-            New case
-          </ButtonLink>
-        }
       />
+
+      <div className="mt-6 max-w-2xl"><CreateCaseCard /></div>
 
       <form
         role="search"
@@ -177,12 +175,7 @@ export default function CasesPage() {
               ) : (
                 <EmptyState
                   title="Your workspace is ready"
-                  description="Create your first case to begin organising documents and case-specific legal intelligence."
-                  action={
-                    <ButtonLink to="/cases/new" size="sm">
-                      Create case
-                    </ButtonLink>
-                  }
+                  description="Use the Create a case card above to start organising documents and case-specific legal intelligence."
                 />
               )
             }

@@ -85,7 +85,7 @@ function requireCaseIdentity(value: CaseDetail): CaseDetail {
     });
   }
   const language = value.language && ["en", "hi", "mixed"].includes(value.language) ? value.language : undefined;
-  const rawSec = ((value as Record<string, unknown>).security_level || value.securityLevel || (value.privacy === "shared" ? "RESTRICTED" : value.privacy === "public" ? "PUBLIC" : "PRIVATE")) as string;
+  const rawSec = value.security_level || value.securityLevel || (value.privacy === "shared" ? "RESTRICTED" : value.privacy === "public" ? "PUBLIC" : "PRIVATE");
   const securityLevel: CaseSecurityLevel = rawSec === "PUBLIC" || rawSec === "RESTRICTED" ? rawSec : "PRIVATE";
   const privacy: PrivacyLevel = value.privacy || (securityLevel === "RESTRICTED" ? "shared" : securityLevel === "PUBLIC" ? "public" : "private");
   const partiesText = typeof value.parties === "string" ? value.parties : value.partiesText;

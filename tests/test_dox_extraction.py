@@ -23,10 +23,10 @@ import pytesseract
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from backend.agent_orchestration.agents.doc_agent import DocAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import AgentStatus
-from backend.agent_orchestration.schemas import AgentInput
+from backend.agents.document_intelligence.agent import DocAgent
+from backend.agents.context import AgentContext
+from backend.agents.enums import AgentStatus
+from backend.agents.schemas import AgentInput
 from backend.documents.processing_service import process_stored_document
 from backend.document_intelligence.schemas import (
     DocExtractionRequest,
@@ -556,9 +556,11 @@ async def test_a_missing_stored_file_marks_the_document_as_failed(
 
 async def test_a_database_failure_marks_the_document_as_failed(
     tmp_path: Path,
+    monkeypatch,
 ):
     """A failure of the database is reported and is not swallowed."""
 
+    monkeypatch.setattr("backend.documents.storage.STORAGE_DIR", tmp_path)
     path = _write_pdf(tmp_path / "judgment.pdf", ["A DOCUMENT"])
 
     document = _document_mock(path)
@@ -573,9 +575,13 @@ async def test_a_database_failure_marks_the_document_as_failed(
     assert document.status == "FAILED"
 
 
-async def test_a_partly_read_document_is_held_for_a_person(tmp_path: Path):
+async def test_a_partly_read_document_is_held_for_a_person(
+    tmp_path: Path,
+    monkeypatch,
+):
     """A document that was read in part is not reported as processed."""
 
+    monkeypatch.setattr("backend.documents.storage.STORAGE_DIR", tmp_path)
     from backend.documents import processor as processor_module
 
     def raise_error(image, language, source):
@@ -599,9 +605,13 @@ async def test_a_partly_read_document_is_held_for_a_person(tmp_path: Path):
     assert document.status == "REVIEW_REQUIRED"
 
 
-async def test_the_answer_of_the_endpoint_keeps_its_shape(tmp_path: Path):
+async def test_the_answer_of_the_endpoint_keeps_its_shape(
+    tmp_path: Path,
+    monkeypatch,
+):
     """The response of the process endpoint keeps its fields."""
 
+    monkeypatch.setattr("backend.documents.storage.STORAGE_DIR", tmp_path)
     path = _write_pdf(tmp_path / "judgment.pdf", ["A DOCUMENT"])
 
     document = _document_mock(path)

@@ -26,6 +26,7 @@ export type {
   AuthProvider,
   AuthProviderMode,
   DeliveryPreview,
+  ProfileUpdatePayload,
   LoginPayload,
   RegisterPayload,
   ResendResult,

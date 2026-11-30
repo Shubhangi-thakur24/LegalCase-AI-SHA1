@@ -9,18 +9,18 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
-from backend.agent_orchestration.agents.ecourts_agent import (
+from backend.agents.case_retrieval.agent import (
     ECourtsAgent,
     METADATA_ONLY_WARNING,
     TEXT_AVAILABILITY_NOTE,
 )
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import (
+from backend.agents.context import AgentContext
+from backend.agents.enums import (
     AgentStatus,
     SourceType,
     VerificationStatus,
 )
-from backend.agent_orchestration.schemas import AgentInput
+from backend.agents.schemas import AgentInput
 from backend.ecourts.client import ECourtsClient
 from backend.ecourts.config import ECourtsProviderConfig
 from backend.ecourts.errors import (

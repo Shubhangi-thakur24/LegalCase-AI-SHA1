@@ -1,4 +1,4 @@
-﻿"""OCR engine wrapper using existing implementation."""
+"""OCR engine wrapper using existing implementation."""
 
 from backend.documents import ocr_engine
 from backend.documents.ocr_engine import (

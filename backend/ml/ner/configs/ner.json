@@ -3,7 +3,7 @@
   "schema_version": "1.0",
   "task": "named_entity_recognition",
   "model": {
-    "name": "kanoondrishti-legal-ner",
+    "name": "legalcase-ai-legal-ner",
     "version": "0.1.0",
     "base_model": "xlm-roberta-base",
     "artifact_format": "huggingface_token_classification",

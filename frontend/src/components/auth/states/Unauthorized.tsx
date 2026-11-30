@@ -6,6 +6,7 @@ import { StateScreen } from "./StateScreen";
 const ROLE_LABEL: Record<string, string> = {
   member: "Member",
   admin: "Administrator",
+  super_admin: "Super Administrator",
   reviewer: "Reviewer",
 };
 

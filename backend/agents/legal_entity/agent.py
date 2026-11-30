@@ -1,370 +1,200 @@
-"""Pehchaan — the legal entity extraction agent.
-
-Pehchaan reads the text that Dox has extracted and hands it back as
-structured entities and as the relations the text states. It never
-decides what the document means, never takes the role of a person from
-a name, and never records a relation because two names happen to be
-near each other. Every mention keeps the page it was found on, the
-offsets inside that page, and the confidence the model gave it.
-"""
-
 from __future__ import annotations
 
+import asyncio
+import inspect
+import json
 import logging
-import time
-from typing import Any, Optional
+import re
+import uuid
+from typing import Any, Dict, List
 
-from pydantic import ValidationError
-
-from backend.agent_orchestration.base import BaseAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import (
-    AgentStatus,
-    SourceType,
-    VerificationStatus,
+from backend.agents.base import BaseAgent
+from backend.agents.context import AgentContext
+from backend.agents.enums import AgentStatus
+from backend.agents.legal_entity.schemas import (
+    GraphRelationEdge,
+    LegalEntitySpan,
+    LegalNERGraphOutput,
 )
-from backend.agent_orchestration.schemas import (
-    AgentInput,
-    AgentResult,
-    EvidenceItem,
-)
-from backend.document_intelligence.schemas import (
-    DocExtractionRequest,
-    DocExtractionResult,
-    DocumentReference,
-)
-from backend.legal_entity.schemas import (
-    EntityExtractionResult,
-    ExtractionStatus,
-    LegalEntityRecord,
-    LegalRelationshipRecord,
-)
-from backend.legal_entity.service import PehchaanService
+from backend.agents.schemas import AgentInput, AgentResult, Citation
 
 logger = logging.getLogger(__name__)
 
-PEHCHAAN_ID = "pehchaan"
+LEGAL_ENTITY_AGENT_ID = "legal_entity"
 
-_EXTRACTION_STAGE = "legal_entity.extract"
-
-_DOCUMENTS_KEY = "documents"
-_EXTRACTION_RESULTS_KEY = "extraction_results"
-
-
-class PehchaanInputError(Exception):
-    """The request to the agent is not usable.
-
-    The message is safe to return to the caller. It says what is
-    wrong with the request and never what the document holds.
-    """
+_STATUTE_PATTERN = re.compile(
+    r"\b(?:Section|Sec\.?|धारा|Article|Art\.?|अनुच्छेद)\s*\d+[A-Za-z0-9()\-]*\s*(?:of\s+(?:the\s+)?)?"
+    r"(?:BNS|BNSS|BSA|IPC|CrPC|IEA|Constitution|NI Act|NDPS|POCSO)?",
+    re.IGNORECASE,
+)
 
 
-class PehchaanAgent(BaseAgent):
-    """Read the legal entities and the relations of a document."""
+def _extract_deterministic_entities(text: str, doc_id: str, lang: str) -> List[LegalEntitySpan]:
+    entities: List[LegalEntitySpan] = []
+    seen = set()
+    for match in _STATUTE_PATTERN.finditer(text):
+        raw = match.group(0).strip()
+        norm = re.sub(r"\s+", " ", raw).upper()
+        if norm in seen:
+            continue
+        seen.add(norm)
+        entities.append(
+            LegalEntitySpan(
+                entity_id=f"ent_{uuid.uuid4().hex[:10]}",
+                text=raw,
+                normalized_name=norm,
+                label="STATUTE_PROVISION",
+                language=lang,
+                document_id=doc_id,
+                page_no=1,
+                char_start=match.start(),
+                char_end=match.end(),
+                confidence=0.92,
+            )
+        )
+    return entities
 
-    agent_id = PEHCHAAN_ID
 
-    def __init__(self, service: Optional[PehchaanService] = None) -> None:
-        self._service = service
-
-    @property
-    def service(self) -> PehchaanService:
-        if self._service is None:
-            self._service = PehchaanService()
-
-        return self._service
+class LegalEntityAgent(BaseAgent):
+    agent_id = LEGAL_ENTITY_AGENT_ID
 
     async def execute(
-        self,
-        agent_input: AgentInput,
-        trace_id: str,
-        context: AgentContext,
+        self, agent_input: AgentInput, trace_id: str, context: AgentContext
     ) -> AgentResult:
-        """Read every document the request is allowed to read."""
+        auth_ctx = agent_input.authorized_context or {}
+        doc_intel = auth_ctx.get("document_intelligence", {})
+        doc_id = str(doc_intel.get("document_id") or auth_ctx.get("document_id") or "unknown_doc")
+        case_id = auth_ctx.get("case_id")
+        lang = doc_intel.get("primary_language") or auth_ctx.get("language", "en")
+        text = (
+            doc_intel.get("full_original_text")
+            or auth_ctx.get("raw_text")
+            or agent_input.query
+            or ""
+        )
 
-        started = time.perf_counter()
-
-        try:
-            documents = self._resolve_documents(agent_input, context)
-        except PehchaanInputError as exc:
+        if not text.strip():
             return AgentResult(
                 status=AgentStatus.FAILED,
-                errors=[str(exc)],
-                duration_ms=int((time.perf_counter() - started) * 1000),
+                structured_data={},
+                errors=["No text provided for Legal NER and Knowledge Graph extraction."],
             )
 
-        results: list[EntityExtractionResult] = []
-        warnings: list[str] = []
-        errors: list[str] = []
-        evidence: list[EvidenceItem] = []
+        entities = _extract_deterministic_entities(text, doc_id, lang)
+        relationships: List[GraphRelationEdge] = []
+        warnings: List[str] = []
 
-        for document in documents:
+        # LLM-assisted deep bilingual NER & relationship extraction
+        llm = getattr(context, "llm", None)
+        if llm is not None:
+            prompt = (
+                "Extract Indian legal entities and Knowledge Graph relationships from this Hindi/English legal text. "
+                "Entity labels: PARTY_ROLE, JUDICIAL_AUTHORITY, STATUTE_PROVISION, CASE_CITATION, "
+                "LEGAL_EVENT_DATE, EVIDENCE_ITEM. "
+                "Relationship types: FILED_BY, TESTIFIED_AGAINST, CONTRADICTS, CORROBORATES, CHARGED_UNDER, OCCURRED_ON. "
+                'Return strict JSON: {"entities": [{"text": "", "normalized_name": "", "label": "", "role_or_subtype": "", "page_no": 1}], '
+                '"relationships": [{"source": "", "relation_type": "", "target": "", "evidence_excerpt": ""}]}.\n\n'
+                f"TEXT:\n{text[:6000]}"
+            )
             try:
-                extraction = self._read(document)
-            except PehchaanInputError as exc:
-                errors.append(f"{document.document_id}: {exc}")
-                continue
-            except Exception:  # noqa: BLE001 - reported, never swallowed
-                logger.exception(
-                    "A document could not be read for entity extraction.",
-                    extra={
-                        "document_id": document.document_id,
-                        "trace_id": trace_id,
-                    },
-                )
-                errors.append(
-                    f"{document.document_id}: The document could not be read."
-                )
-                continue
+                gen_fn = getattr(llm, "generate_json", None) or getattr(llm, "generate", None)
+                if gen_fn is not None:
+                    raw = (
+                        await gen_fn(prompt)
+                        if inspect.iscoroutinefunction(gen_fn)
+                        else await asyncio.to_thread(gen_fn, prompt)
+                    )
+                    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw).strip(), flags=re.IGNORECASE)
+                    parsed = json.loads(cleaned)
 
-            result = self.service.extract_pages(
-                extraction.pages,
-                document_id=document.document_id,
-                language=self._language(extraction),
-            )
+                    name_to_id: Dict[str, str] = {e.normalized_name.lower(): e.entity_id for e in entities}
+                    for item in parsed.get("entities", []):
+                        norm = str(item.get("normalized_name") or item.get("text") or "").strip()
+                        if not norm:
+                            continue
+                        key = norm.lower()
+                        if key not in name_to_id:
+                            eid = f"ent_{uuid.uuid4().hex[:10]}"
+                            name_to_id[key] = eid
+                            entities.append(
+                                LegalEntitySpan(
+                                    entity_id=eid,
+                                    text=str(item.get("text") or norm),
+                                    normalized_name=norm,
+                                    label=str(item.get("label") or "PARTY_ROLE"),
+                                    role_or_subtype=item.get("role_or_subtype"),
+                                    language=lang,
+                                    document_id=doc_id,
+                                    page_no=int(item.get("page_no") or 1),
+                                    confidence=0.86,
+                                )
+                            )
 
-            results.append(result)
-            warnings.extend(
-                f"{document.document_id}: {warning}"
-                for warning in result.warnings
-            )
-            errors.extend(
-                f"{document.document_id}: {error}" for error in result.errors
-            )
-            evidence.extend(self._evidence(result))
+                    for rel in parsed.get("relationships", []):
+                        src_id = name_to_id.get(str(rel.get("source", "")).strip().lower())
+                        tgt_id = name_to_id.get(str(rel.get("target", "")).strip().lower())
+                        if src_id and tgt_id and src_id != tgt_id:
+                            relationships.append(
+                                GraphRelationEdge(
+                                    source_entity_id=src_id,
+                                    relation_type=str(rel.get("relation_type") or "RELATED_TO"),
+                                    target_entity_id=tgt_id,
+                                    document_id=doc_id,
+                                    evidence_excerpt=str(rel.get("evidence_excerpt") or "")[:240],
+                                )
+                            )
+            except Exception as exc:
+                logger.warning("LLM NER enrichment failed; using deterministic entities: %s", exc)
+                warnings.append(f"Deep LLM NER degraded ({type(exc).__name__}); retained regex statutory entities.")
 
-        status = self._status(results)
-
-        return AgentResult(
-            status=status,
-            structured_data=self._structured_data(results),
-            evidence=evidence,
-            completed_stages=(
-                [_EXTRACTION_STAGE] if results else []
-            ),
-            warnings=warnings,
-            errors=errors,
-            duration_ms=int((time.perf_counter() - started) * 1000),
-        )
-
-    # -- helpers ------------------------------------------------------------
-
-    def _read(self, document: DocumentReference) -> DocExtractionResult:
-        """Return the extracted text of a document.
-
-        The text that Dox has already read is used when it is at
-        hand. A document that was not read yet is read through the
-        document intelligence pipeline, so that the agent can be run
-        on its own.
-        """
-
-        cached = self._cached_extractions.get(document.document_id)
-
-        if cached is not None:
-            return cached
-
-        from backend.document_intelligence.service import (
-            DocumentIntelligenceService,
-        )
-
-        return DocumentIntelligenceService().extract(
-            DocExtractionRequest(
-                document_id=document.document_id,
-                storage_path=document.storage_path,
-                filename=document.filename,
-                mime_type=document.mime_type,
-                file_size=document.file_size,
-            )
-        )
-
-    @property
-    def _cached_extractions(self) -> dict[str, DocExtractionResult]:
-        if not hasattr(self, "_extractions"):
-            self._extractions: dict[str, DocExtractionResult] = {}
-
-        return self._extractions
-
-    @staticmethod
-    def _language(extraction: DocExtractionResult) -> Optional[str]:
-        language = extraction.language
-
-        value = getattr(language, "value", language)
-
-        if not isinstance(value, str) or value in {"unknown", ""}:
-            return None
-
-        return value
-
-    def _resolve_documents(
-        self,
-        agent_input: AgentInput,
-        context: AgentContext,
-    ) -> list[DocumentReference]:
-        """Return the documents the request may read.
-
-        A document that is not in the authorized scope is refused. The
-        agent does not decide what may be seen.
-        """
-
-        supplied = agent_input.authorized_context.get(_DOCUMENTS_KEY)
-
-        if not isinstance(supplied, list) or not supplied:
-            raise PehchaanInputError("No document reference was supplied.")
-
-        available: dict[str, DocumentReference] = {}
-
-        for item in supplied:
+        # Persist to Neo4j / Knowledge Graph service if attached on context
+        graph_persisted = False
+        kg_service = getattr(context, "knowledge_graph_service", None) or getattr(context, "neo4j_service", None)
+        if kg_service is not None:
             try:
-                reference = DocumentReference.model_validate(item)
-            except ValidationError:
-                continue
+                upsert_fn = getattr(kg_service, "upsert_document_graph", None)
+                if upsert_fn is not None:
+                    payload = {
+                        "case_id": case_id,
+                        "document_id": doc_id,
+                        "entities": [e.model_dump() for e in entities],
+                        "relationships": [r.model_dump() for r in relationships],
+                    }
+                    if inspect.iscoroutinefunction(upsert_fn):
+                        await upsert_fn(**payload)
+                    else:
+                        await asyncio.to_thread(upsert_fn, **payload)
+                    graph_persisted = True
+            except Exception as exc:
+                logger.warning("Knowledge Graph persistence failed for doc %s: %s", doc_id, exc)
+                warnings.append(f"Knowledge Graph sync deferred ({type(exc).__name__}).")
 
-            available[reference.document_id] = reference
+        output = LegalNERGraphOutput(
+            case_id=case_id,
+            document_id=doc_id,
+            entities=entities,
+            relationships=relationships,
+            graph_persisted=graph_persisted,
+            cypher_summary={
+                "node_count": len(entities),
+                "edge_count": len(relationships),
+                "contradiction_edges": sum(1 for r in relationships if r.relation_type == "CONTRADICTS"),
+            },
+        )
 
-        if not available:
-            raise PehchaanInputError("No document reference was supplied.")
-
-        requested = [str(item) for item in agent_input.document_ids]
-
-        if requested:
-            missing = [
-                document_id
-                for document_id in requested
-                if document_id not in available
-            ]
-
-            if missing:
-                raise PehchaanInputError(
-                    "A requested document was not supplied."
-                )
-
-            documents = [available[document_id] for document_id in requested]
-        else:
-            documents = list(available.values())
-
-        unauthorized = [
-            document.document_id
-            for document in documents
-            if not context.is_document_authorized(document.document_id)
+        citations = [
+            Citation(
+                citation_id=f"ner_{doc_id}_{idx}",
+                source_ref=doc_id,
+                passage=f"{e.label}: {e.text} (Page {e.page_no})",
+            )
+            for idx, e in enumerate(entities[:15], start=1)
         ]
 
-        if unauthorized:
-            raise PehchaanInputError(
-                "A document is outside the authorized scope of this case."
-            )
-
-        self._load_extractions(agent_input)
-
-        return documents
-
-    def _load_extractions(self, agent_input: AgentInput) -> None:
-        """Keep the extractions Dox has already made, when there are any."""
-
-        supplied = agent_input.authorized_context.get(
-            _EXTRACTION_RESULTS_KEY
+        return AgentResult(
+            status=AgentStatus.SUCCESS,
+            structured_data=output.model_dump(),
+            citations=citations,
+            completed_stages=["legal_entity.ner_and_graph"],
+            warnings=warnings,
         )
-
-        if not isinstance(supplied, list):
-            return
-
-        for item in supplied:
-            try:
-                extraction = DocExtractionResult.model_validate(item)
-            except ValidationError:
-                continue
-
-            self._cached_extractions[extraction.document_id] = extraction
-
-    @staticmethod
-    def _status(results: list[EntityExtractionResult]) -> AgentStatus:
-        if not results:
-            return AgentStatus.FAILED
-
-        if any(
-            result.status == ExtractionStatus.FAILED for result in results
-        ):
-            return AgentStatus.FAILED
-
-        if any(
-            result.status == ExtractionStatus.PARTIAL for result in results
-        ):
-            return AgentStatus.PARTIAL
-
-        return AgentStatus.SUCCESS
-
-    @staticmethod
-    def _evidence(result: EntityExtractionResult) -> list[EvidenceItem]:
-        """Give every mention the passage it was read from."""
-
-        items: list[EvidenceItem] = []
-
-        for entity in result.entities:
-            source_id = f"{result.document_id}:p{entity.page_number}"
-
-            items.append(
-                EvidenceItem(
-                    evidence_id=entity.mention_id,
-                    source_id=source_id,
-                    passage_text=entity.mention,
-                    source_type=SourceType.EXTRACTED_PASSAGE,
-                    document_id=entity.document_id,
-                    page_number=entity.page_number,
-                    retrieval_method=entity.extraction_method,
-                    verification_status=VerificationStatus.NOT_APPLICABLE,
-                    provenance={
-                        "entity_id": entity.entity_id,
-                        "category": entity.category.value,
-                        "role": entity.role,
-                        "start": entity.start,
-                        "end": entity.end,
-                        "offset_reference": entity.offset_reference,
-                        "confidence": entity.confidence,
-                        "confidence_kind": entity.confidence_kind.value,
-                    },
-                )
-            )
-
-        return items
-
-    @staticmethod
-    def _structured_data(
-        results: list[EntityExtractionResult],
-    ) -> dict[str, Any]:
-        return {
-            "documents": [
-                {
-                    "document_id": result.document_id,
-                    "status": result.status.value,
-                    "language": result.language,
-                    "entity_count": len(result.entities),
-                    "relationship_count": len(result.relationships),
-                    "entities": [
-                        PehchaanAgent._entity(entity)
-                        for entity in result.entities
-                    ],
-                    "relationships": [
-                        PehchaanAgent._relationship(relation)
-                        for relation in result.relationships
-                    ],
-                    "warnings": list(result.warnings),
-                    "errors": list(result.errors),
-                    "processing_metadata": dict(result.processing_metadata),
-                }
-                for result in results
-            ]
-        }
-
-    @staticmethod
-    def _entity(entity: LegalEntityRecord) -> dict[str, Any]:
-        return entity.model_dump(mode="json")
-
-    @staticmethod
-    def _relationship(relation: LegalRelationshipRecord) -> dict[str, Any]:
-        return relation.model_dump(mode="json")
-
-
-__all__ = [
-    "PEHCHAAN_ID",
-    "PehchaanAgent",
-    "PehchaanInputError",
-]

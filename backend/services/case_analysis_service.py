@@ -12,8 +12,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from backend.agent_orchestration.enums import SourceType
-from backend.agent_orchestration.schemas import (
+from backend.agents.enums import SourceType
+from backend.agents.schemas import (
     CaseAnalysis,
     Citation,
     Claim,
@@ -34,8 +34,8 @@ _PROVISION_PATTERN = re.compile(
 )
 
 _CITATION_KINDS = {
-    SourceType.UPLOADED_DOCUMENT: "evidence",
     SourceType.EXTRACTED_PASSAGE: "evidence",
+    SourceType.UPLOADED_DOCUMENT: "evidence",
     SourceType.LEGAL_PROVISION: "legal_source",
     SourceType.RETRIEVED_JUDGMENT: "retrieved_case",
     SourceType.RETRIEVED_CASE_RECORD: "retrieved_case",
@@ -140,7 +140,7 @@ def build_citation_payload(
             {
                 "id": citation.citation_id,
                 "kind": _CITATION_KINDS.get(
-                    SourceType.EXTRACTED_PASSAGE, "evidence"
+                    citation.source_type, "evidence"
                 ),
                 "label": citation.source_ref or citation.citation_id,
                 "document_id": document_id,
@@ -351,6 +351,16 @@ def build_report(
     if generated_at is None:
         generated_at = datetime.now(timezone.utc)
 
+    structured_data = result.structured_data if isinstance(result.structured_data, dict) else {}
+    llm_analysis = structured_data.get("llm_analysis") if isinstance(structured_data.get("llm_analysis"), dict) else {}
+    document_clauses = llm_analysis.get("document_clauses") or []
+    clause_distribution = llm_analysis.get("clause_distribution") or {
+        "high": sum(1 for c in document_clauses if str(c.get("severity", "")).lower() == "high"),
+        "medium": sum(1 for c in document_clauses if str(c.get("severity", "")).lower() == "medium"),
+        "low": sum(1 for c in document_clauses if str(c.get("severity", "")).lower() == "low"),
+        "total": len(document_clauses),
+    }
+
     return {
         "case_id": str(case_id),
         "status": "ready",
@@ -371,6 +381,22 @@ def build_report(
         "agents": list(result.completed_stages),
         "failure_reason": None,
         "warnings": list(result.warnings),
+
+        # LLM Real-Time Analytical Intelligence
+        "document_classification": llm_analysis.get("document_classification"),
+        "overall_risk_score": llm_analysis.get("overall_risk_score", 0),
+        "overall_risk_level": llm_analysis.get("overall_risk_level", "low"),
+        "favorability_score": max(-100, min(100, int(llm_analysis.get("favorability_score", 0)))),
+        "favorability_label": llm_analysis.get("favorability_label", "Balanced on Verified Record"),
+        "clause_distribution": clause_distribution,
+        "top_issues": llm_analysis.get("top_issues", []),
+        "missing_checklist": llm_analysis.get("missing_checklist", []),
+        "document_clauses": document_clauses,
+        "statutory_provisions_with_confidence": llm_analysis.get("statutory_provisions_with_confidence", []),
+        "precedents_with_confidence": llm_analysis.get("precedents_with_confidence", []),
+        "legal_ner_entities": llm_analysis.get("legal_ner_entities", []),
+        "drafting_suggestions": llm_analysis.get("drafting_suggestions", []),
+        "proactive_suggestions": llm_analysis.get("proactive_suggestions", []),
     }
 
 

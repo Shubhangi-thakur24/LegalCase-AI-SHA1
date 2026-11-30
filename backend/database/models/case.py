@@ -78,4 +78,4 @@ class Case(Base):
         back_populates="case",
         passive_deletes=True,
     )
-    owner: Mapped["User"] = relationship("User")
+    owner: Mapped["User"] = relationship("User", back_populates="cases")

@@ -1,4 +1,4 @@
-﻿"""Entity extraction for legal documents."""
+"""Entity extraction for legal documents."""
 
 import re
 

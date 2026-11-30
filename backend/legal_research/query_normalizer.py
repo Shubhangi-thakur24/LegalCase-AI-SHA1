@@ -1,4 +1,4 @@
-﻿"""Query normalizer."""
+"""Query normalizer."""
 
 from backend.documents.normalizer import normalize_text
 

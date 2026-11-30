@@ -67,17 +67,21 @@ export function camelizeKeys<T = unknown>(input: unknown): T {
 /** Accepts either a bare array or a `{ items | results | data, total, page }` envelope. */
 export function toPage<T>(data: unknown, fallback: { page?: number; pageSize?: number } = {}): Paginated<T> {
   if (Array.isArray(data)) {
-    return { items: data as T[], total: data.length, page: 1, pageSize: fallback.pageSize ?? data.length ?? 20 };
+    const pageSize = fallback.pageSize ?? (data.length || 20);
+    return { items: data as T[], total: data.length, page: 1, pageSize, totalPages: Math.ceil(data.length / pageSize) };
   }
   const record = (data ?? {}) as Record<string, unknown>;
   const items = (
     Array.isArray(record.items) ? record.items : Array.isArray(record.results) ? record.results : Array.isArray(record.data) ? record.data : []
   ) as T[];
+  const total = Number(record.total ?? record.count ?? items.length);
+  const pageSize = Number(record.pageSize ?? fallback.pageSize ?? (items.length || 20));
   return {
     items,
-    total: Number(record.total ?? record.count ?? items.length),
+    total,
     page: Number(record.page ?? fallback.page ?? 1),
-    pageSize: Number(record.pageSize ?? fallback.pageSize ?? (items.length || 20)),
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
   };
 }
 

@@ -1,1 +1,1 @@
-﻿from backend.document_intelligence import router
+from backend.document_intelligence import router

@@ -6,10 +6,8 @@ from typing import Optional
 
 
 HIGH_COURT_CODE_MAP: dict[str, str] = {
-    # Supreme Court
     "INSC": "Supreme Court of India",
     "SC": "Supreme Court of India",
-    # 25 High Courts & Bench Sub-Codes
     "DHC": "Delhi High Court",
     "DEL": "Delhi High Court",
     "BHC": "Bombay High Court",
@@ -157,6 +155,32 @@ TRIBUNAL_NAME_MAP: dict[str, str] = {
     "APTEL": "Appellate Tribunal for Electricity",
 }
 
+ACT_CODE_MAP: dict[str, dict[str, str]] = {
+    "BNS": {"en": "Bharatiya Nyaya Sanhita, 2023", "hi": "भारतीय न्याय संहिता, 2023"},
+    "BNSS": {"en": "Bharatiya Nagarik Suraksha Sanhita, 2023", "hi": "भारतीय नागरिक सुरक्षा संहिता, 2023"},
+    "BSA": {"en": "Bharatiya Sakshya Adhiniyam, 2023", "hi": "भारतीय साक्ष्य अधिनियम, 2023"},
+    "IPC": {"en": "Indian Penal Code, 1860", "hi": "भारतीय दंड संहिता, 1860"},
+    "CrPC": {"en": "Code of Criminal Procedure, 1973", "hi": "दंड प्रक्रिया संहिता, 1973"},
+    "CPC": {"en": "Code of Civil Procedure, 1908", "hi": "सिविल प्रक्रिया संहिता, 1908"},
+    "IEA": {"en": "Indian Evidence Act, 1872", "hi": "भारतीय साक्ष्य अधिनियम, 1872"},
+    "CONST": {"en": "Constitution of India", "hi": "भारत का संविधान"},
+    "NIA": {"en": "Negotiable Instruments Act, 1881", "hi": "परक्राम्य लिखत अधिनियम, 1881"},
+    "SRA": {"en": "Specific Relief Act, 1963", "hi": "विशिष्ट अनुतोष अधिनियम, 1963"},
+    "TPA": {"en": "Transfer of Property Act, 1882", "hi": "संपत्ति अंतरण अधिनियम, 1882"},
+    "ICA": {"en": "Indian Contract Act, 1872", "hi": "भारतीय संविदा अधिनियम, 1872"},
+    "Arbitration": {"en": "Arbitration and Conciliation Act, 1996", "hi": "मध्यस्थता एवं सुलह अधिनियम, 1996"},
+    "RERA": {"en": "Real Estate (Regulation and Development) Act, 2016", "hi": "रियल एस्टेट (विनियमन और विकास) अधिनियम, 2016"},
+    "Consumer": {"en": "Consumer Protection Act, 2019", "hi": "उपभोक्ता संरक्षण अधिनियम, 2019"},
+    "Companies": {"en": "Companies Act, 2013", "hi": "कंपनी अधिनियम, 2013"},
+    "IT Act": {"en": "Information Technology Act, 2000", "hi": "सूचना प्रौद्योगिकी अधिनियम, 2000"},
+    "SEBI": {"en": "SEBI Act, 1992", "hi": "सेबी अधिनियम, 1992"},
+    "Competition": {"en": "Competition Act, 2002", "hi": "प्रतिस्पर्धा अधिनियम, 2002"},
+    "Insolvency": {"en": "Insolvency and Bankruptcy Code, 2016", "hi": "दिवाला और दिवालियापन संहिता, 2016"},
+}
+
+# Export KNOWN_STATUTES for bilingual entity extractor
+KNOWN_STATUTES: dict[str, str] = {k: v["en"] for k, v in ACT_CODE_MAP.items()}
+
 
 @dataclass(frozen=True)
 class LegalCitation:
@@ -176,6 +200,20 @@ class LegalCitation:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class StatutoryInvocation:
+    """A statutory provision invocation found in legal text."""
+    act_code: str
+    act_name_en: str
+    act_name_hi: str
+    section_number: str
+    raw_text: str
+    start_char: int = 0
+    end_char: int = 0
+    subsection: Optional[str] = None
+    clause: Optional[str] = None
+
+
 _RE_INSC = re.compile(r"\b(20\d{2})\s+INSC\s+(\d+)\b")
 _RE_NEUTRAL_HC_COLON = re.compile(
     r"\b(20\d{2}):([A-Z]{2,5}(?:-[A-Z]{2,4})?):(\d+)(?:-(DB|FB|SB))?\b"
@@ -191,11 +229,77 @@ _RE_TRIBUNAL = re.compile(
     r"\b(19\d{2}|20\d{2})\s+(CAT|CESTAT|ITAT|DRT|DRAT|NCLT|NCLAT|NGT|SAT|TDSAT|CCI|RERA|NCDRC|APTEL)\s+(\d+)\b"
 )
 _RE_SCC = re.compile(r"\((\d{4})\)\s+(\d+)\s+SCC\s+(\d+)")
-_RE_SCR = re.compile(r"\[(\d{4})\]\s+(\d+)\s+S\.?C\.?R\.?\s+(\d+)")
+_RE_SCR = re.compile(r"\[(\d{4})\]\s+(?:(\d+)\s+)?S\.?C\.?R\.?\s+(\d+)")
 _RE_SCALE = re.compile(r"\((\d{4})\)\s+(\d+)\s+SCALE\s+(\d+)")
 _RE_AIR = re.compile(r"\bAIR\s+(\d{4})\s+([A-Za-z&]{2,6})\s+(\d+)\b")
 _RE_CRILJ = re.compile(
     r"\b(\d{4})\s+(?:Cri\.?\s*L\.?\s*J\.?|Cr\.?\s*L\.?\s*J\.?)\s+(\d+)\b"
+)
+
+_ACT_ALIASES: dict[str, str] = {
+    **{code.lower(): code for code in ACT_CODE_MAP},
+    "indian penal code": "IPC",
+    "code of criminal procedure": "CrPC",
+    "code of civil procedure": "CPC",
+    "indian evidence act": "IEA",
+    "constitution of india": "CONST",
+    "constitution": "CONST",
+    "negotiable instruments act": "NIA",
+    "ni act": "NIA",
+    "bharatiya nyaya sanhita": "BNS",
+    "bharatiya nagarik suraksha sanhita": "BNSS",
+    "bharatiya sakshya adhiniyam": "BSA",
+    "specific relief act": "SRA",
+    "transfer of property act": "TPA",
+    "indian contract act": "ICA",
+    "arbitration and conciliation act": "Arbitration",
+    "real estate (regulation and development) act": "RERA",
+    "consumer protection act": "Consumer",
+    "companies act": "Companies",
+    "information technology act": "IT Act",
+    "sebi act": "SEBI",
+    "competition act": "Competition",
+    "insolvency and bankruptcy code": "Insolvency",
+    "भारतीय दंड संहिता": "IPC",
+    "दंड प्रक्रिया संहिता": "CrPC",
+    "सिविल प्रक्रिया संहिता": "CPC",
+    "भारतीय साक्ष्य अधिनियम": "IEA",
+    "भारत का संविधान": "CONST",
+    "संविधान": "CONST",
+    "परक्राम्य लिखत अधिनियम": "NIA",
+    "परक्राम्य लिखित अधिनियम": "NIA",
+    "भारतीय न्याय संहिता": "BNS",
+    "भारतीय नागरिक सुरक्षा संहिता": "BNSS",
+}
+
+_ACT_NAMES_RE = "|".join(
+    re.escape(name) for name in sorted(_ACT_ALIASES.keys(), key=len, reverse=True)
+)
+_SEC_NUM_RE = r"(\d+[A-Za-z]?(?:\(\d+\))?(?:\([a-z]\))?(?:\([ivx]+\))?)"
+
+_RE_STATUTE_SECTION = re.compile(
+    rf"\b(?:section|sec\.?|§)\s+{_SEC_NUM_RE}"
+    rf"(?:\s+(?:of\s+)?(?:the\s+)?)({_ACT_NAMES_RE})\b",
+    re.IGNORECASE,
+)
+_RE_STATUTE_SECTION_SHORT = re.compile(
+    rf"\b({_ACT_NAMES_RE})\s+(?:section|sec\.?|§)\s+{_SEC_NUM_RE}\b",
+    re.IGNORECASE,
+)
+_RE_STATUTE_SECTION_HI = re.compile(
+    rf"({_ACT_NAMES_RE})\s+(?:की|के)\s+धारा\s+{_SEC_NUM_RE}"
+)
+_RE_ARTICLE = re.compile(
+    rf"\b(?:article|art\.?)\s+{_SEC_NUM_RE}"
+    r"(?:\s+(?:of\s+)?(?:the\s+)?(?:Constitution(?:\s+of\s+India)?))\b",
+    re.IGNORECASE,
+)
+_RE_ARTICLE_SHORT = re.compile(
+    rf"\b(?:Constitution(?:\s+of\s+India)?)\s+(?:article|art\.?)\s+{_SEC_NUM_RE}\b",
+    re.IGNORECASE,
+)
+_RE_ARTICLE_HI = re.compile(
+    rf"(?:भारत\s+का\s+)?संविधान\s+(?:के|की)\s+अनुच्छेद\s+{_SEC_NUM_RE}"
 )
 
 
@@ -207,8 +311,14 @@ def _resolve_hc_name(code: str) -> Optional[str]:
     return HIGH_COURT_CODE_MAP.get(base)
 
 
+def _resolve_act_name(code_or_alias: str) -> tuple[str, str, str]:
+    canonical = _ACT_ALIASES.get(code_or_alias.strip().lower(), code_or_alias)
+    if canonical in ACT_CODE_MAP:
+        return canonical, ACT_CODE_MAP[canonical]["en"], ACT_CODE_MAP[canonical]["hi"]
+    return canonical, canonical, canonical
+
+
 def extract_citations(text: str) -> list[LegalCitation]:
-    """Extract and normalize Indian primary legal citations from text."""
     if not text or not text.strip():
         return []
 
@@ -224,7 +334,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
         occupied_spans.append((citation.start_char, citation.end_char))
         found.append(citation)
 
-    # 1. Supreme Court Neutral Citations (2024 INSC 123)
     for m in _RE_INSC.finditer(text):
         year, num = int(m.group(1)), m.group(2)
         _add(
@@ -241,7 +350,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 2. High Court Colon Neutral Citations (2024:DHC:1234, 2024:KER:5678-DB, 2024:MPHC-IND:99)
     for m in _RE_NEUTRAL_HC_COLON.finditer(text):
         year = int(m.group(1))
         code = m.group(2).upper()
@@ -266,7 +374,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 3. High Court Slash Neutral Citations (2023/BHC/9012)
     for m in _RE_NEUTRAL_HC_SLASH.finditer(text):
         year = int(m.group(1))
         code = m.group(2).upper()
@@ -291,7 +398,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 4. SCC OnLine Citations (2024 SCC OnLine Del 4567)
     for m in _RE_SCC_ONLINE.finditer(text):
         year = int(m.group(1))
         court_token = m.group(2)
@@ -313,7 +419,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 5. Manupatra Citations (MANU/SC/0123/2023)
     for m in _RE_MANU.finditer(text):
         court_token = m.group(1).upper()
         doc_num = m.group(2)
@@ -333,7 +438,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 6. Tribunal & Regulatory Citations (2023 NCLT 890, 2022 ITAT 412)
     for m in _RE_TRIBUNAL.finditer(text):
         year = int(m.group(1))
         tribunal_code = m.group(2).upper()
@@ -352,7 +456,6 @@ def extract_citations(text: str) -> list[LegalCitation]:
             )
         )
 
-    # 7. Traditional Reporters: SCC, SCR, SCALE, AIR, CriLJ
     for m in _RE_SCC.finditer(text):
         year, vol, page = int(m.group(1)), m.group(2), m.group(3)
         _add(
@@ -372,9 +475,10 @@ def extract_citations(text: str) -> list[LegalCitation]:
 
     for m in _RE_SCR.finditer(text):
         year, vol, page = int(m.group(1)), m.group(2), m.group(3)
+        canon = f"[{year}] {vol} SCR {page}" if vol else f"[{year}] SCR {page}"
         _add(
             LegalCitation(
-                canonical_citation=f"[{year}] {vol} SCR {page}",
+                canonical_citation=canon,
                 reporter="SCR",
                 year=year,
                 court="Supreme Court of India",
@@ -444,9 +548,68 @@ def extract_citations(text: str) -> list[LegalCitation]:
     return found
 
 
-class CitationExtractor:
-    """Object-oriented wrapper for Knowledge Graph NLP pipelines."""
+def extract_statutory_invocations(text: str) -> list[StatutoryInvocation]:
+    if not text or not text.strip():
+        return []
 
+    found: list[StatutoryInvocation] = []
+    occupied_spans: list[tuple[int, int]] = []
+
+    def _overlaps(start: int, end: int) -> bool:
+        return any(not (end <= s or start >= e) for s, e in occupied_spans)
+
+    def _add(invocation: StatutoryInvocation) -> None:
+        if _overlaps(invocation.start_char, invocation.end_char):
+            return
+        occupied_spans.append((invocation.start_char, invocation.end_char))
+        found.append(invocation)
+
+    for pattern, act_first in (
+        (_RE_STATUTE_SECTION, False),
+        (_RE_STATUTE_SECTION_SHORT, True),
+        (_RE_STATUTE_SECTION_HI, True),
+    ):
+        for m in pattern.finditer(text):
+            raw_act = m.group(1 if act_first else 2)
+            section = m.group(2 if act_first else 1)
+            act_code, act_en, act_hi = _resolve_act_name(raw_act)
+            _add(
+                StatutoryInvocation(
+                    act_code=act_code,
+                    act_name_en=act_en,
+                    act_name_hi=act_hi,
+                    section_number=f"Section {section}",
+                    raw_text=m.group(0),
+                    start_char=m.start(),
+                    end_char=m.end(),
+                )
+            )
+
+    const_code, const_en, const_hi = _resolve_act_name("CONST")
+    for pattern in (_RE_ARTICLE, _RE_ARTICLE_SHORT, _RE_ARTICLE_HI):
+        for m in pattern.finditer(text):
+            article = m.group(1)
+            _add(
+                StatutoryInvocation(
+                    act_code=const_code,
+                    act_name_en=const_en,
+                    act_name_hi=const_hi,
+                    section_number=f"Article {article}",
+                    raw_text=m.group(0),
+                    start_char=m.start(),
+                    end_char=m.end(),
+                )
+            )
+
+    found.sort(key=lambda i: i.start_char)
+    return found
+
+
+def extract_judicial_citations(text: str) -> list[LegalCitation]:
+    return extract_citations(text)
+
+
+class CitationExtractor:
     def extract(self, text: str) -> list[LegalCitation]:
         return extract_citations(text)
 
@@ -458,3 +621,6 @@ class CitationExtractor:
                 seen.add(cite.canonical_citation)
                 unique.append(cite)
         return unique
+
+    def extract_statutes(self, text: str) -> list[StatutoryInvocation]:
+        return extract_statutory_invocations(text)

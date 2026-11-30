@@ -37,7 +37,7 @@ export default function CaseOverviewPage() {
   const links = [
     { label: "Documents", to: "documents", Icon: FileText, count: documentCount },
     { label: "Analysis", to: "analysis", Icon: ScrollText },
-    { label: "Draft Pleadings", to: "/drafting", Icon: PenTool },
+    { label: "Draft Pleadings", to: `/cases/${detail.id}/editor`, Icon: PenTool },
     { label: "Similar cases", to: "similar-cases", Icon: BookOpenText },
     { label: "Ask about this case", to: "chat", Icon: MessagesSquare },
     { label: "Courtroom simulation", to: "courtroom", Icon: Landmark },
@@ -188,7 +188,7 @@ export default function CaseOverviewPage() {
                   <Calendar className="h-3.5 w-3.5" /> Next Hearing Date
                 </span>
                 <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                  urgency.tier === "today" ? "bg-error text-paper" : urgency.tier === "tomorrow" ? "bg-warning text-paper" : "bg-brass/20 text-ink"
+                  urgency.tier === "today" ? "bg-danger text-paper" : urgency.tier === "tomorrow" ? "bg-warning text-paper" : "bg-brass/20 text-ink"
                 }`}>
                   {urgency.label}
                 </span>

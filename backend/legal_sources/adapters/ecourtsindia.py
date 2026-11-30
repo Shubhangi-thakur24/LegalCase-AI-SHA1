@@ -1,4 +1,4 @@
-﻿"""The adapter for court records and court orders.
+"""The adapter for court records and court orders.
 
 The provider behind this adapter is the eCourtsIndia Partner API. It is
 a commercial service that redistributes material obtained from the
@@ -20,7 +20,9 @@ from __future__ import annotations
 import asyncio
 import copy
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from backend.ecourts.client import ECourtsClient, render_case_record
 from backend.ecourts.config import ECourtsProviderConfig, get_ecourts_config
@@ -82,6 +84,21 @@ def _first_list(payload: dict[str, Any], *keys: str) -> list[Any]:
             return value
 
     return []
+
+
+def _extract_text_from_pdf_bytes(pdf_bytes: bytes) -> Optional[str]:
+    """Extract readable text from raw eCourts order PDF bytes using PyMuPDF."""
+    if not pdf_bytes:
+        return None
+    try:
+        import fitz
+
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+            pages = [page.get_text("text").strip() for page in doc]
+        joined = "\n\n".join(p for p in pages if p)
+        return joined.strip() or None
+    except Exception:
+        return None
 
 
 def _text(value: Any) -> Optional[str]:
@@ -320,9 +337,10 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
         if filters.title:
             unsupported.append("title")
 
+        effective_page_size = min(max(1, page_size), 10)
         raw = await self._client.search_cases_raw(
             query,
-            page_size=page_size,
+            page_size=effective_page_size,
             page_number=page,
             court_codes=court_codes or None,
             case_statuses=case_statuses or None,
@@ -462,11 +480,7 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
                 "instrument. The register reports the procedural status of "
                 "the case, which is not the same thing."
             ),
-            excerpt=(
-                f"{len(orders)} order document(s) are filed on this case."
-                if orders
-                else "No order document is filed on this case."
-            ),
+            excerpt=None,
             warnings=warnings,
             retrieved_at=retrieved_at,
             upstream_authority=self.descriptor.upstream_authority,
@@ -524,6 +538,18 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
                     )
 
             warnings: list[str] = []
+            extraction_method = "provider_markdown"
+
+            if text is None:
+                try:
+                    pdf_bytes, _ = await self._client.get_order_pdf(
+                        ref.parts[0], ref.parts[1]
+                    )
+                    text = _extract_text_from_pdf_bytes(pdf_bytes)
+                    if text:
+                        extraction_method = "ecourts_pdf_extraction"
+                except Exception:
+                    text = None
 
             if text is None:
                 return SourceDocumentContent(
@@ -533,7 +559,7 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
                     text=None,
                     paragraphs=[],
                     pdf_available=True,
-                    extraction_method="provider_markdown",
+                    extraction_method=extraction_method,
                     warnings=[
                         "The provider returned the document without "
                         "extractable text."
@@ -555,7 +581,7 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
                 paragraphs=paragraphs,
                 pdf_reference=ref.parts[1],
                 pdf_available=True,
-                extraction_method="provider_markdown",
+                extraction_method=extraction_method,
                 warnings=warnings,
                 retrieved_at=datetime.now(timezone.utc),
             )
@@ -565,10 +591,45 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
                 f"The source '{self.source_id}' does not hold {ref.kind} documents."
             )
 
-        # A case record is metadata. Its body is the register entry and
-        # nothing else, and it says so.
         record = await self._search_record(ref.parts[0])
         text = render_case_record(record)
+        order_texts: list[str] = []
+        try:
+            case_detail = await self._client.get_case(ref.parts[0])
+            data = case_detail.get("data") if isinstance(case_detail.get("data"), dict) else case_detail
+            orders = data.get("orders") or data.get("interimOrders") or []
+            if isinstance(orders, list):
+                for order in orders[:3]:
+                    fname = _text(order.get("filename") or order.get("orderFile")) if isinstance(order, dict) else None
+                    if not fname:
+                        continue
+                    try:
+                        md = await self._client.get_order_markdown(ref.parts[0], fname)
+                        md_data = md.get("data") if isinstance(md.get("data"), dict) else md
+                        ot = _text(md_data.get("markdown")) or _text(md_data.get("text")) or _text(md_data.get("markdownContent"))
+                        if ot is None:
+                            pdf_bytes, _ = await self._client.get_order_pdf(ref.parts[0], fname)
+                            ot = _extract_text_from_pdf_bytes(pdf_bytes)
+                        if ot:
+                            order_texts.append(f"--- Order: {fname} ---\n{ot}")
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        if order_texts:
+            full_text = text + "\n\n" + "\n\n".join(order_texts)
+            return SourceDocumentContent(
+                source_id=self.source_id,
+                source_document_id=ref.to_identifier(),
+                content_access=ContentAccess.FULL_TEXT_READABLE,
+                text=full_text,
+                paragraphs=[line for line in full_text.split("\n") if line.strip()],
+                pdf_available=True,
+                extraction_method="ecourts_case_and_order_extraction",
+                warnings=[],
+                retrieved_at=datetime.now(timezone.utc),
+            )
 
         return SourceDocumentContent(
             source_id=self.source_id,
@@ -699,9 +760,6 @@ class ECourtsIndiaAdapter(LegalSourceAdapter):
             if case.case_identifier.lower() == cnr.strip().lower():
                 return case
 
-        if response.cases:
-            return response.cases[0]
-
         raise LookupError(
             f"No register entry was found for court reference number {cnr}."
         )
@@ -797,10 +855,13 @@ def _as_orders(value: Any) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             continue
 
-        filename = _text(item.get("orderUrl"))
+        raw_url = _text(item.get("orderUrl"))
 
-        if not filename:
+        if not raw_url:
             continue
+
+        clean_name = Path(urlparse(raw_url).path).name
+        filename = clean_name if clean_name else "order.pdf"
 
         orders.append(
             {

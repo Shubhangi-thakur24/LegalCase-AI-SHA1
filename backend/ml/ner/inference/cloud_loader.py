@@ -55,10 +55,15 @@ class CloudModelLoader:
 
         Args:
             cache_dir: Local directory to cache downloaded models.
-                       Defaults to ~/.cache/kanoondrishti/ner_models
+                       Defaults to ~/.cache/legalcase-ai/ner_models
             provider: Cloud provider to use. If None, infers from URI scheme.
         """
-        default_cache = Path.home() / ".cache" / "kanoondrishti" / "ner_models"
+        legacy_cache = Path.home() / ".cache" / "kanoondrishti" / "ner_models"
+        default_cache = (
+            legacy_cache
+            if legacy_cache.exists()
+            else Path.home() / ".cache" / "legalcase-ai" / "ner_models"
+        )
         self.cache_dir = Path(cache_dir or default_cache)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.provider = provider
@@ -91,10 +96,18 @@ class CloudModelLoader:
         """Check if cached model is complete and valid."""
         if not cache_path.is_dir():
             return False
-        # Check for essential HuggingFace model files
-        required = {"config.json", "pytorch_model.bin", "tokenizer.json"}
         present = {f.name for f in cache_path.iterdir() if f.is_file()}
-        return required.issubset(present)
+        has_config = "config.json" in present
+        has_tokenizer = "tokenizer.json" in present or "tokenizer_config.json" in present
+        has_weights = "model.safetensors" in present or "pytorch_model.bin" in present
+        return has_config and has_tokenizer and has_weights
+
+    def _safe_dest_file(self, dest: Path, rel_path: str) -> Path:
+        dest_root = dest.resolve()
+        target = (dest_root / rel_path).resolve()
+        if not target.is_relative_to(dest_root):
+            raise CloudStorageError(f"Malicious path in cloud archive: {rel_path}")
+        return target
 
     def download_model(self, uri: str) -> Path:
         """Download model from cloud storage to local cache.
@@ -153,7 +166,7 @@ class CloudModelLoader:
                     rel_path = key[len(prefix):].lstrip("/")
                     if not rel_path:
                         continue
-                    local_file = dest / rel_path
+                    local_file = self._safe_dest_file(dest, rel_path)
                     local_file.parent.mkdir(parents=True, exist_ok=True)
                     s3.download_file(bucket, key, str(local_file))
                     logger.debug(f"Downloaded {key} -> {local_file}")
@@ -183,7 +196,7 @@ class CloudModelLoader:
                 rel_path = blob.name[len(prefix):].lstrip("/")
                 if not rel_path:
                     continue
-                local_file = dest / rel_path
+                local_file = self._safe_dest_file(dest, rel_path)
                 local_file.parent.mkdir(parents=True, exist_ok=True)
                 blob.download_to_filename(str(local_file))
                 logger.debug(f"Downloaded {blob.name} -> {local_file}")
@@ -232,7 +245,7 @@ class CloudModelLoader:
                 rel_path = blob.name[len(prefix):].lstrip("/")
                 if not rel_path:
                     continue
-                local_file = dest / rel_path
+                local_file = self._safe_dest_file(dest, rel_path)
                 local_file.parent.mkdir(parents=True, exist_ok=True)
                 with open(local_file, "wb") as f:
                     downloader = container_client.download_blob(blob.name)

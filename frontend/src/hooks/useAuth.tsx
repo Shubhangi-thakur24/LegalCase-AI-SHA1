@@ -14,6 +14,7 @@ import {
   authService,
   type AuthProviderMode,
   type LoginPayload,
+  type ProfileUpdatePayload,
   type RegisterPayload,
   type ResendResult,
   type ResetRequestResult,
@@ -55,7 +56,7 @@ interface AuthContextValue {
   dismissNotice: () => void;
   toAuthError: (error: unknown, fallback?: string) => AuthErrorPayload;
   signInWithProvider: (provider: "google" | "apple", options?: { mode?: "login" | "register" }) => Promise<AuthUser>;
-  updateProfile: (payload: { full_name?: string; role?: string; platform_goal?: string }) => Promise<AuthUser>;
+  updateProfile: (payload: ProfileUpdatePayload) => Promise<AuthUser>;
   firebaseAvailable: boolean;
 }
 
@@ -77,6 +78,23 @@ function toAuthError(error: unknown, fallback = "Something went wrong. Please tr
     return { code, message: error.message || fallback, fieldErrors: error.fieldErrors, status: error.status, email };
   }
   if (error && typeof error === "object" && "code" in error && "message" in error) {
+    const raw = error as { code: unknown; message: unknown };
+    const codeStr = String(raw.code ?? "");
+    const firebaseMessages: Record<string, string> = {
+      "auth/popup-closed-by-user": "Sign-in was cancelled before completing. Please try again.",
+      "auth/cancelled-popup-request": "Another sign-in popup is already open.",
+      "auth/popup-blocked": "Sign-in popup was blocked by your browser. Please allow popups for this site.",
+      "auth/unauthorized-domain": "This domain is not authorized for Google Sign-In in Firebase.",
+      "auth/network-request-failed": "Network error contacting Google Sign-In. Please check your connection.",
+    };
+    if (codeStr.startsWith("auth/")) {
+      return {
+        code: "unknown",
+        message: firebaseMessages[codeStr] ?? fallback,
+        fieldErrors: {},
+        status: 0,
+      };
+    }
     return error as AuthErrorPayload;
   }
   return { code: "unknown", message: fallback, fieldErrors: {}, status: 0 };
@@ -109,11 +127,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         const err = error as ApiError;
         const isAuthFailure = err?.status === 401 || err?.status === 403;
-        tokenStorage.clear();
-        setStatus("unauthenticated");
-        if (isAuthFailure) setNotice("none");
-        else if (authProviderMode === "firebase" && !isFirebaseConfigured()) setNotice("firebase_unconfigured");
-        else setNotice(authProviderMode === "local" ? "storage" : "unreachable");
+        
+        // If it's a network glitch or server unavailable (500/503), do not abruptly clear credentials
+        if (err?.code === "network_error" || (err?.status && err.status >= 500)) {
+          setNotice("unreachable");
+          // Keep whatever session state or mark unauthenticated without wiping storage immediately
+          setStatus("unauthenticated");
+        } else {
+          tokenStorage.clear();
+          setStatus("unauthenticated");
+          if (isAuthFailure) setNotice("none");
+          else setNotice(authProviderMode === "local" ? "storage" : "unreachable");
+        }
       } finally {
         if (!cancelled) setInitialised(true);
       }
@@ -174,6 +199,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = useCallback(async (payload: RegisterPayload) => {
     const result = await run(() => authService.signUp(payload));
+    if (result.requiresVerification) return result;
     if (!result.user?.id) {
       tokenStorage.clear();
       throw new ApiError("The account was created, but a session was not returned. Please sign in.", { status: 401, code: "invalid_credentials" });
@@ -214,6 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatar_url: rawUser.avatar_url ?? result.photoURL,
       is_verified: rawUser.is_verified ?? rawUser.email_verified ?? result.emailVerified,
     });
+    authUser.isNewUser = true;
     setUser(authUser);
     setStatus("authenticated");
     setNotice("none");
@@ -232,7 +259,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("authenticated");
   }, []);
 
-  const verifyEmail = useCallback((payload: { token?: string; code?: string; email?: string }) => run(() => authService.verifyEmail(payload)), [run]);
+  const verifyEmail = useCallback(async (payload: { token?: string; code?: string; email?: string }) => {
+    const result = await run(() => authService.verifyEmail(payload));
+    if (result.verified && user) setUser({ ...user, emailVerified: true });
+    return result;
+  }, [run, user]);
   const resendVerification = useCallback((email: string) => run(() => authService.resendVerification(email)), [run]);
   const requestPasswordReset = useCallback((email: string) => run(() => authService.requestPasswordReset(email)), [run]);
 
@@ -255,12 +286,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("unauthenticated");
   }, [run]);
 
-  const updateProfile = useCallback(async (payload: { full_name?: string; role?: string; platform_goal?: string }) => {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.me, {
-      method: "PATCH",
-      body: payload,
-    });
-    const updatedUser = toAuthUser(data);
+  const updateProfile = useCallback(async (payload: ProfileUpdatePayload) => {
+    const updatedUser = await authService.updateProfile(payload);
     setUser(updatedUser);
     return updatedUser;
   }, []);

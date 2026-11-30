@@ -2,9 +2,10 @@ import json
 import os
 from datetime import date
 
-import httpx
 from pydantic import ValidationError
 
+from backend.core.config import get_settings
+from backend.rag.llm.llm_factory import LLMFactory
 from backend.schemas.ai_case import (
     AICaseDraftRequest,
     AICaseDraftResponse,
@@ -28,6 +29,7 @@ Rules:
 8. Return only a valid JSON object matching the requested fields.
 9. List important unavailable fields in missing_fields.
 10. Include warnings when the source is ambiguous or contradictory.
+11. Restrict all legal classifications and statutory references strictly to the Indian Legal System (BNS, BNSS, BSA, CPC, Constitution of India, etc.). Never use foreign laws or jurisdictions.
 
 Return these fields as STRINGS (not arrays):
 title, description, case_type, court_name, case_number,
@@ -48,71 +50,55 @@ class AICaseDraftError(RuntimeError):
     """The AI provider could not produce a valid case draft."""
 
 
-def _required_env(name: str) -> str:
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise AICaseDraftError(
-            f"AI configuration is missing: {name}"
-        )
-    return value
-
-
 async def generate_case_draft(
     payload: AICaseDraftRequest,
 ) -> AICaseDraftResponse:
     """Generate a draft without persisting a case."""
 
-    api_key = _required_env("LLM_API_KEY")
-    model = _required_env("LLM_MODEL")
-    base_url = os.getenv(
-        "LLM_BASE_URL",
-        "https://api.openai.com/v1",
-    ).rstrip("/")
+    sanitized_text = (
+        payload.source_text.replace("</source_text>", "&lt;/source_text&gt;")
+        .replace("<source_text>", "&lt;source_text&gt;")
+    )
 
-    request_body = {
-        "model": model,
-        "temperature": 0,
-        "messages": [
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": (
-                    f"Requested language: {payload.language}\n\n"
-                    "Extract case metadata from the source below.\n"
-                    "Return JSON only.\n\n"
-                    "<source_text>\n"
-                    f"{payload.source_text}\n"
-                    "</source_text>"
-                ),
-            },
-        ],
-        "response_format": {"type": "json_object"},
-    }
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT,
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Requested language: {payload.language}\n\n"
+                "Extract case metadata from the source below.\n"
+                "Return JSON only.\n\n"
+                "<source_text>\n"
+                f"{sanitized_text}\n"
+                "</source_text>"
+            ),
+        },
+    ]
 
     try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            response = await client.post(
-                f"{base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=request_body,
-            )
-
-        response.raise_for_status()
-        provider_data = response.json()
-        content = provider_data["choices"][0]["message"]["content"]
+        llm = LLMFactory.create()
+        content = await llm.generate_with_messages(
+            messages,
+            temperature=0.0,
+            max_tokens=1500,
+            response_format={"type": "json_object"},
+        )
 
         if not isinstance(content, str) or not content.strip():
             raise AICaseDraftError(
                 "The AI provider returned an empty response."
             )
 
-        parsed = json.loads(content)
+        raw_json = content.strip()
+        if raw_json.startswith("```"):
+            raw_json = raw_json.strip("`")
+            if raw_json.startswith("json"):
+                raw_json = raw_json[4:].strip()
+
+        parsed = json.loads(raw_json)
         draft = AICaseDraftResponse.model_validate(parsed)
 
         if not draft.title:
@@ -129,7 +115,6 @@ async def generate_case_draft(
     except AICaseDraftError:
         raise
     except (
-        httpx.HTTPError,
         json.JSONDecodeError,
         KeyError,
         IndexError,
@@ -140,4 +125,8 @@ async def generate_case_draft(
         raise AICaseDraftError(
             "Unable to generate a valid case draft. "
             "Check AI configuration and try again."
+        ) from exc
+    except Exception as exc:
+        raise AICaseDraftError(
+            f"Unable to generate a valid case draft: {exc}"
         ) from exc

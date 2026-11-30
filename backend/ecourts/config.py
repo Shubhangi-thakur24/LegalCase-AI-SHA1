@@ -1,4 +1,4 @@
-﻿"""Configuration for the eCourtsIndia Partner API provider.
+"""Configuration for the eCourtsIndia Partner API provider.
 
 The provider owns its own configuration surface. Values are read from
 the process environment first and from the project ``.env`` file
@@ -37,6 +37,34 @@ ORDER_MARKDOWN_PATH = "/api/partner/case/{cnr}/order-md/{filename}"
 ACT_SECTION_PATH = "/api/partner/acts/{key}/sections/{number}"
 ACT_RESOLVE_PATH = "/api/partner/acts/resolve"
 ACTS_STATUS_PATH = "/api/partner/acts/status"
+ENUMS_PATH = "/api/partner/enums"
+COURT_STRUCTURE_STATES_PATH = "/api/partner/causelist/court-structure/states"
+COURT_STRUCTURE_DISTRICTS_PATH = (
+    "/api/partner/causelist/court-structure/states/{state}/districts"
+)
+COURT_STRUCTURE_COMPLEXES_PATH = (
+    "/api/partner/causelist/court-structure/states/{state}"
+    "/districts/{district}/complexes"
+)
+COURT_STRUCTURE_COURTS_PATH = (
+    "/api/partner/causelist/court-structure/states/{state}"
+    "/districts/{district}/complexes/{complex}/courts"
+)
+CAUSELIST_AVAILABLE_DATES_PATH = "/api/partner/causelist/available-dates"
+CAUSELIST_CNR_BATCH_PATH = "/api/partner/causelist/cnr/batch"
+CAUSELIST_SEARCH_PATH = "/api/partner/causelist/search"
+ELECTORAL_SEARCH_PATH = "/api/partner/electoral/search"
+ELECTORAL_EPIC_PATH = "/api/partner/electoral/epic/{epic}"
+ELECTORAL_CAPABILITIES_PATH = "/api/partner/electoral/capabilities"
+LEGAL_CHECK_PATH = "/api/partner/legal-check"
+LEGAL_CHECK_STATUS_PATH = "/api/partner/legal-check/{code}"
+LEGAL_CHECK_REPORT_PATH = "/api/partner/legal-check/{code}/report"
+LEGAL_CHECK_LOG_PATH = "/api/partner/legal-check/{code}/log"
+LEGAL_CHECK_MODELS_PATH = "/api/partner/legal-check/models"
+CASE_REFRESH_PATH = "/api/partner/case/{cnr}/refresh"
+CASE_BULK_REFRESH_PATH = "/api/partner/case/bulk-refresh"
+CASE_BULK_REFRESH_STATUS_PATH = "/api/partner/case/bulk-refresh-status"
+ORDER_AI_PATH = "/api/partner/case/{cnr}/order-ai/{filename}"
 
 VERIFIED_ENDPOINTS = (
     SEARCH_PATH,
@@ -49,6 +77,29 @@ VERIFIED_ENDPOINTS = (
     ACT_SECTION_PATH,
     ACT_RESOLVE_PATH,
     ACTS_STATUS_PATH,
+)
+
+DOCUMENTED_ENDPOINTS = (
+    ENUMS_PATH,
+    COURT_STRUCTURE_STATES_PATH,
+    COURT_STRUCTURE_DISTRICTS_PATH,
+    COURT_STRUCTURE_COMPLEXES_PATH,
+    COURT_STRUCTURE_COURTS_PATH,
+    CAUSELIST_AVAILABLE_DATES_PATH,
+    CAUSELIST_CNR_BATCH_PATH,
+    CAUSELIST_SEARCH_PATH,
+    ELECTORAL_SEARCH_PATH,
+    ELECTORAL_EPIC_PATH,
+    ELECTORAL_CAPABILITIES_PATH,
+    LEGAL_CHECK_PATH,
+    LEGAL_CHECK_STATUS_PATH,
+    LEGAL_CHECK_REPORT_PATH,
+    LEGAL_CHECK_LOG_PATH,
+    LEGAL_CHECK_MODELS_PATH,
+    CASE_REFRESH_PATH,
+    CASE_BULK_REFRESH_PATH,
+    CASE_BULK_REFRESH_STATUS_PATH,
+    ORDER_AI_PATH,
 )
 
 API_KEY_ALIASES = ("ECOURT_WEBAPI_KEY", "ECOURTS_API_KEY")
@@ -275,22 +326,21 @@ def _int_env(
     return result
 
 
-_cached_config: Optional[ECourtsProviderConfig] = None
+def get_ecourts_config(*, force_refresh: bool = False) -> ECourtsProviderConfig:
+    """Return a provider configuration instance.
 
-
-def get_ecourts_config() -> ECourtsProviderConfig:
-    """Return a cached provider configuration instance."""
-    global _cached_config
-    if _cached_config is None:
-        _cached_config = ECourtsProviderConfig()
-    return _cached_config
+    By default, returns a fresh configuration read from the current environment
+    to avoid cache lock-in when .env is loaded after first import. Pass
+    force_refresh=True to explicitly bypass any cached instance.
+    """
+    # Always create fresh config to avoid stale cache from early imports
+    # before .env was loaded. The pydantic Settings reads from env_file each time.
+    return ECourtsProviderConfig()
 
 
 def reset_ecourts_config() -> None:
-    """Drop the cached configuration so the next read re-resolves it."""
-
-    global _cached_config
-    _cached_config = None
+    """No-op retained for backward compatibility."""
+    pass
 
 
 __all__ = [
@@ -310,4 +360,25 @@ __all__ = [
     "effective_env",
     "get_ecourts_config",
     "reset_ecourts_config",
+    "DOCUMENTED_ENDPOINTS",
+    "ENUMS_PATH",
+    "COURT_STRUCTURE_STATES_PATH",
+    "COURT_STRUCTURE_DISTRICTS_PATH",
+    "COURT_STRUCTURE_COMPLEXES_PATH",
+    "COURT_STRUCTURE_COURTS_PATH",
+    "CAUSELIST_AVAILABLE_DATES_PATH",
+    "CAUSELIST_CNR_BATCH_PATH",
+    "CAUSELIST_SEARCH_PATH",
+    "ELECTORAL_SEARCH_PATH",
+    "ELECTORAL_EPIC_PATH",
+    "ELECTORAL_CAPABILITIES_PATH",
+    "LEGAL_CHECK_PATH",
+    "LEGAL_CHECK_STATUS_PATH",
+    "LEGAL_CHECK_REPORT_PATH",
+    "LEGAL_CHECK_LOG_PATH",
+    "LEGAL_CHECK_MODELS_PATH",
+    "CASE_REFRESH_PATH",
+    "CASE_BULK_REFRESH_PATH",
+    "CASE_BULK_REFRESH_STATUS_PATH",
+    "ORDER_AI_PATH",
 ]

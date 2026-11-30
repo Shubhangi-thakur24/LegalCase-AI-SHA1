@@ -12,7 +12,7 @@ A label that is not in the table is not dropped. It becomes
 
 from __future__ import annotations
 
-from backend.legal_entity.schemas import EntityCategory
+from backend.agents.legal_entity.schemas import EntityCategory
 
 # The label the model gives a span, without its B or I prefix.
 NER_LABEL_TO_CATEGORY: dict[str, EntityCategory] = {

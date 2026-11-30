@@ -5,9 +5,11 @@ import asyncio
 import json
 import logging
 import re
+import time
+import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from fastapi import (
@@ -20,7 +22,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -295,7 +297,10 @@ async def list_cases(
         .where(
             or_(
                 Case.owner_id == user.id,
-                Case.id.in_(shared_case_ids),
+                and_(
+                    Case.id.in_(shared_case_ids),
+                    Case.security_level != "PRIVATE",
+                ),
                 Case.security_level == "PUBLIC",
             )
         )
@@ -367,6 +372,12 @@ async def chat_with_case(
     case_security_level = getattr(case, "security_level", "PRIVATE") or "PRIVATE"
     response.headers["X-Case-Security-Level"] = case_security_level
 
+    if payload.mode == "web" and case_security_level == "PRIVATE":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="External web research is disabled for PRIVATE cases.",
+        )
+
     # 2. Retrieve documents belonging exclusively to this case.
     document_result = (
         await db.execute(
@@ -374,7 +385,7 @@ async def chat_with_case(
                 Document.id,
                 Document.processing_status,
                 Document.filename,
-                Document.text_preview,
+                Document.normalized_text,
             ).where(Document.case_id == case_id)
         )
     ).all()
@@ -388,7 +399,9 @@ async def chat_with_case(
     }
 
     # 3. Handle Web Research mode directly or when no case documents are yet processed.
-    if payload.mode == "web" or (not processed_documents and payload.mode == "all"):
+    if payload.mode == "web" or (
+        not processed_documents and payload.mode == "all" and case_security_level != "PRIVATE"
+    ):
         from backend.api.web_research import web_research_case
         from backend.schemas.web_research import WebResearchRequest
         try:
@@ -435,24 +448,20 @@ async def chat_with_case(
                     warnings=["NO_PROCESSED_DOCUMENTS", "WEB_RESEARCH_UNAVAILABLE"],
                 )
 
-    # Do not generate legal answers without processed evidence in RAG mode.
-    if not processed_documents:
-        return CaseChatResponse(
-            query=payload.query,
-            answer=(
-                "No processed documents with extracted text are available "
-                "in this case. Process a document or switch to Web mode."
-            ),
-            citations=[],
-            evidence_found=False,
-            warnings=["NO_PROCESSED_DOCUMENTS"],
-        )
-
-    allowed_document_ids = set(processed_documents.keys())
+    # If no processed documents are yet uploaded, proceed with general legal intelligence via LLM
+    allowed_document_ids = set(processed_documents.keys()) if processed_documents else set()
 
     # Ensure document paragraphs are indexed in BM25 keyword search on demand
     try:
         service = await get_case_chat_service(request)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Case-chat service unavailable for case %s.", case_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Case chat is temporarily unavailable.",
+        ) from exc
         keyword_search = getattr(request.app.state, "keyword_search", None)
         if keyword_search is not None:
             indexed_chunks = getattr(keyword_search, "_chunks", {})
@@ -494,6 +503,7 @@ async def chat_with_case(
         if (doc_item.get("normalized_text") or "").strip()
     ]
     metrics: dict[str, Any] = {}
+    suggested_queries: list[str] = []
     try:
         conv_history = payload.get_conversation_history()
         ans_result = await service.answer(
@@ -504,9 +514,17 @@ async def chat_with_case(
             top_k=payload.top_k,
             fallback_documents=fallback_docs,
             history=[h.model_dump() for h in conv_history] if conv_history else None,
+            mode="rag",
+            allow_external_tools=False,
         )
-        answer, results = ans_result[0], ans_result[1]
-        metrics = getattr(ans_result, "metrics", {}) or {}
+        answer, results = ans_result.answer, ans_result.citations
+        suggested_queries = list((getattr(ans_result, "metadata", None) or {}).get("suggested_queries") or [])
+        metrics = {
+            "retrieval_ms": ans_result.retrieval_ms,
+            "total_latency_ms": ans_result.total_latency_ms,
+            "token_count": ans_result.token_count,
+            "tokens_per_second": ans_result.tokens_per_second,
+        }
 
     except HTTPException:
         raise
@@ -818,6 +836,7 @@ async def chat_with_case(
         query=payload.query,
         answer=answer,
         citations=citations,
+        suggested_queries=suggested_queries,
         evidence_found=bool(citations),
         warnings=warnings,
         latency_metrics=CaseChatLatencyMetrics(**metrics) if metrics else None,
@@ -844,14 +863,18 @@ async def stream_chat_with_case(
         allowed_roles={"VIEWER", "EDITOR"},
     )
     case_security_level = getattr(case, "security_level", "PRIVATE") or "PRIVATE"
-
+    if payload.mode == "web" and case_security_level == "PRIVATE":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="External web research is disabled for PRIVATE cases.",
+        )
     document_result = (
         await db.execute(
             select(
                 Document.id,
                 Document.processing_status,
                 Document.filename,
-                Document.text_preview,
+                Document.normalized_text,
             ).where(Document.case_id == case_id)
         )
     ).all()
@@ -868,8 +891,11 @@ async def stream_chat_with_case(
 
     async def event_generator():
         t_stream_start = time.perf_counter()
+        yield f"event: agent_step\ndata: {json.dumps({'step': 'planning', 'language': payload.language}, ensure_ascii=False)}\n\n"
         # 1. If Web Research mode requested OR (no processed documents and mode is 'all'):
-        if payload.mode == "web" or (not processed_documents and payload.mode == "all"):
+        if payload.mode == "web" or (
+            not processed_documents and payload.mode == "all" and case_security_level != "PRIVATE"
+        ):
             try:
                 from backend.api.web_research import web_research_case
                 from backend.schemas.web_research import WebResearchRequest
@@ -904,8 +930,6 @@ async def stream_chat_with_case(
 
                 chunk_size = 32
                 for k in range(0, len(ans_text), chunk_size):
-                    if await request.is_disconnected():
-                        break
                     yield f"event: token\ndata: {json.dumps({'delta': ans_text[k : k + chunk_size]}, ensure_ascii=False)}\n\n"
                     await asyncio.sleep(0.002)
 
@@ -928,133 +952,71 @@ async def stream_chat_with_case(
                     yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
                     return
 
-        if not processed_documents:
-            no_docs_msg = "No processed documents with extracted text are available in this case. Process a document or switch to Web mode."
-            yield f"event: token\ndata: {json.dumps({'delta': no_docs_msg})}\n\n"
-            yield f"event: done\ndata: {json.dumps({'status': 'complete', 'metrics': {'total_latency_ms': round((time.perf_counter() - t_stream_start) * 1000, 2)}})}\n\n"
-            return
-
-        # 2. Run local document stream and concurrently launch web research if mode is 'all'
-        web_task = None
-        if payload.mode == "all" and case_security_level != "PRIVATE":
-            from backend.api.web_research import web_research_case
-            from backend.schemas.web_research import WebResearchRequest
-
-            async def _safe_web_research():
-                try:
-                    from backend.database.session import SessionLocal
-                    async with SessionLocal() as web_db:
-                        return await web_research_case(
-                            request=request,
-                            case_id=case_id,
-                            payload=WebResearchRequest(
-                                query=payload.query,
-                                language=payload.language if payload.language in {"en", "hi"} else "en",
-                                top_k=4,
-                            ),
-                            user=user,
-                            db=web_db,
-                        )
-                except Exception as w_err:
-                    logger.debug("Background web research task note: %s", w_err)
-                    return None
-
-            web_task = asyncio.create_task(_safe_web_research())
-
-        accumulated_citations = []
-        service = await get_case_chat_service(request)
-        fallback_docs = [
-            {
-                "case_id": str(case_id),
-                "document_id": doc_id,
-                "text": (doc_item.get("normalized_text") or "")[:2000],
-                "filename": doc_item.get("filename", "Pleading"),
-                "page_number": 1,
-            }
-            for doc_id, doc_item in processed_documents.items()
-            if (doc_item.get("normalized_text") or "").strip()
-        ]
+        # 2. The agentic planner selects document and external legal-source tools.
         try:
+            service = await get_case_chat_service(request)
+            fallback_docs = [
+                {
+                    "case_id": str(case_id),
+                    "document_id": doc_id,
+                    "text": (doc_item.get("normalized_text") or "")[:4000],
+                    "filename": doc_item.get("filename", "Pleading"),
+                    "page_number": 1,
+                }
+                for doc_id, doc_item in processed_documents.items()
+                if (doc_item.get("normalized_text") or "").strip()
+            ]
             conv_history_stream = payload.get_conversation_history()
             async for kind, payload_data in service.stream_answer(
                 query=payload.query,
                 case_id=str(case_id),
                 allowed_document_ids=allowed_document_ids,
                 language=payload.language,
-                top_k=payload.top_k,
+                top_k=max(payload.top_k, 10),
                 fallback_documents=fallback_docs,
                 history=[h.model_dump() for h in conv_history_stream] if conv_history_stream else None,
+                request=request,
+                user=user,
+                db=db,
+                mode=payload.mode or "all",
+                allow_external_tools=case_security_level != "PRIVATE",
             ):
-                if await request.is_disconnected():
-                    break
-                if kind == "citations":
+                if kind == "agent_step":
+                    yield f"event: agent_step\ndata: {json.dumps(payload_data, ensure_ascii=False)}\n\n"
+                elif kind == "citations":
                     citations_payload = [
                         {
                             "id": r.get("source_ref") or f"S{i+1}",
                             "sourceRef": r.get("source_ref") or f"S{i+1}",
-                            "documentId": str(r.get("document_id") or ""),
-                            "filename": r.get("filename") or "Case Document",
+                            "documentId": str(r.get("document_id") or "") or None,
+                            "filename": r.get("filename") or r.get("label") or "Case Document",
                             "pageNumber": r.get("page_number", 1),
                             "quote": (r.get("text") or "")[:400],
-                            "kind": "evidence",
+                            "kind": "web" if r.get("source_tool") == "web_search" else ("provision" if r.get("source_tool") == "ecourts_api" else "evidence"),
                             "caseName": r.get("case_name") or getattr(case, "title", None),
                             "court": r.get("court") or getattr(case, "court_name", None),
                             "judgmentDate": r.get("judgment_date") or r.get("date"),
-                            "legalProvision": r.get("legal_provision"),
+                            "legalProvision": r.get("legal_provision") or r.get("provision"),
+                            "statuteActId": r.get("act_id"),
+                            "statuteSection": r.get("section_number"),
+                            "sectionTitle": r.get("section_title") or r.get("provision"),
+                            "corpus": r.get("corpus") or ("eCourts" if r.get("source_tool") == "ecourts_api" else None),
                             "paragraphReference": r.get("paragraph_reference") or (f"¶ {r.get('paragraph_index')}" if r.get("paragraph_index") is not None else None),
-                            "sourceUrl": r.get("source_url"),
-                            "verified": bool(r.get("verified", True)),
+                            "sourceUrl": r.get("source_url") or r.get("url") or r.get("official_reference_url"),
+                            "verified": bool(r.get("verified", r.get("source_tool") != "web_search")),
                             "verificationStatus": r.get("verification_status", "verified"),
                         }
                         for i, r in enumerate(payload_data)
                     ]
-                    accumulated_citations = citations_payload
                     yield f"event: citations\ndata: {json.dumps(citations_payload, ensure_ascii=False)}\n\n"
                 elif kind == "token":
                     yield f"event: token\ndata: {json.dumps({'delta': payload_data}, ensure_ascii=False)}\n\n"
                 elif kind == "done":
-                    # Before sending done, attach completed web research if mode is 'all'
-                    if web_task and not await request.is_disconnected():
-                        try:
-                            web_resp = await asyncio.wait_for(asyncio.shield(web_task), timeout=3.0)
-                            if web_resp and getattr(web_resp, "sources", None):
-                                web_cits = [
-                                    {
-                                        "id": f"W{i+1}",
-                                        "sourceRef": f"W{i+1}",
-                                        "label": s.label or f"Web Source {i+1}",
-                                        "filename": s.label or f"Web Precedent {i+1}",
-                                        "sourceUrl": s.url,
-                                        "kind": "web",
-                                        "quote": (s.excerpt or s.label or "")[:400],
-                                        "caseName": s.label,
-                                        "court": "Supreme Court / High Court" if any(w in (s.label or "").lower() for w in ("supreme", "high court", "sc", "hc")) else None,
-                                        "verified": bool(s.url),
-                                        "verificationStatus": "verified" if s.url and any(d in s.url.lower() for d in ("gov.in", "nic.in", "indiankanoon")) else "partially_verified",
-                                    }
-                                    for i, s in enumerate(web_resp.sources[:4])
-                                ]
-                                yield f"event: citations\ndata: {json.dumps(accumulated_citations + web_cits, ensure_ascii=False)}\n\n"
-
-                            if web_resp and getattr(web_resp, "answer", None) and "insufficient" not in web_resp.answer.lower() and len(web_resp.answer.strip()) > 40:
-                                web_header = "\n\n### Real-Time Legal Web Research & Precedents\n"
-                                yield f"event: token\ndata: {json.dumps({'delta': web_header}, ensure_ascii=False)}\n\n"
-                                for k in range(0, len(web_resp.answer), 32):
-                                    if await request.is_disconnected():
-                                        break
-                                    yield f"event: token\ndata: {json.dumps({'delta': web_resp.answer[k : k + 32]}, ensure_ascii=False)}\n\n"
-                                    await asyncio.sleep(0.002)
-                        except Exception as web_stream_err:
-                            logger.debug("Streaming web augmentation deferred: %s", web_stream_err)
-
                     yield f"event: done\ndata: {json.dumps(payload_data)}\n\n"
         except Exception as exc:
             logger.warning("Stream chat error: %s", exc)
             yield f"event: error\ndata: {json.dumps({'detail': 'Streaming interrupted due to a server error.'})}\n\n"
             yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
-        finally:
-            if web_task and not web_task.done():
-                web_task.cancel()
 
     return StreamingResponse(
         event_generator(),
@@ -1066,6 +1028,66 @@ async def stream_chat_with_case(
             "X-Case-Security-Level": case_security_level,
         },
     )
+
+
+@router.post("/{case_id}/chat/feedback", status_code=status.HTTP_200_OK)
+@limiter.limit("30/minute")
+async def submit_case_chat_feedback(
+    request: Request,
+    case_id: UUID,
+    payload: dict[str, Any],
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Record user feedback so agentic chat & legal research adapt source weights."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    service = await get_case_chat_service(request)
+    store = getattr(service, "learning_store", None)
+    if store is None:
+        return {"recorded": False, "reason": "learning_store_unavailable"}
+
+    from urllib.parse import urlparse
+
+    helpful = bool(payload.get("helpful", True))
+    signal = 1.0 if helpful else -1.0
+    domain_tag = str(payload.get("domain_tag") or "general_india_law")
+    reason_code = str(payload.get("reason_code") or ("user_upvoted" if helpful else "user_downvoted"))
+    cited_urls = payload.get("cited_urls") or []
+    overruled_url = str(payload.get("overruled_url") or "")
+    trace_id = str(payload.get("trace_id") or uuid.uuid4().hex)
+
+    recorded_count = 0
+    for url in cited_urls[:5]:
+        domain = urlparse(str(url)).netloc.lower().lstrip("www.")
+        if domain:
+            store.record_feedback(
+                trace_id=trace_id,
+                case_id=str(case_id),
+                source_type="user_feedback",
+                signal_value=signal,
+                reason_code=reason_code,
+                domain_tag=domain_tag,
+                source_domain=domain,
+                overruled_url=overruled_url if not helpful else "",
+            )
+            recorded_count += 1
+
+    if recorded_count == 0:
+        store.record_feedback(
+            trace_id=trace_id,
+            case_id=str(case_id),
+            source_type="user_feedback",
+            signal_value=signal,
+            reason_code=reason_code,
+            domain_tag=domain_tag,
+            overruled_url=overruled_url if not helpful else "",
+        )
+    return {"recorded": True, "helpful": helpful, "signals": max(1, recorded_count)}
 
 
 # ---------------------------------------------------------------------
@@ -1117,6 +1139,10 @@ async def update_case(
         "security_level" in changes
         and changes["security_level"] != getattr(case, "security_level", None)
     )
+    revoke_collaborators = security_changed and (
+        (getattr(case, "security_level", "PRIVATE") or "PRIVATE") == "PRIVATE"
+        or changes["security_level"] == "PRIVATE"
+    )
 
     if "title" in changes:
         title = changes["title"]
@@ -1143,6 +1169,15 @@ async def update_case(
         changes[field] = normalize_optional_text(changes[field])
 
     try:
+        if revoke_collaborators:
+            await db.execute(
+                update(CaseAccess)
+                .where(
+                    CaseAccess.case_id == case_id,
+                    CaseAccess.revoked_at.is_(None),
+                )
+                .values(revoked_at=datetime.now(timezone.utc))
+            )
         for field, value in changes.items():
             setattr(case, field, value)
 
@@ -1311,6 +1346,12 @@ async def grant_case_access(
         allowed_roles={"VIEWER", "EDITOR"},
     )
     _require_case_owner(case, user)
+
+    if (getattr(case, "security_level", "PRIVATE") or "PRIVATE") == "PRIVATE":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Set the case security tier to RESTRICTED or PUBLIC before granting collaborator access.",
+        )
 
     identifier = payload.user_email_or_id.strip()
     try:
@@ -1501,7 +1542,7 @@ def _safe_uuids(ids: list) -> list[UUID]:
 
 
 async def _search_keyword(db, case_id, query, language, document_ids, top_k):
-    escaped_query = _escape_like_wildcards(query)
+    terms = re.findall(r"[\w]+", query, flags=re.UNICODE)[:12] or [query]
     stmt = (
         select(DocumentChunk, Document, Case)
         .join(Document, Document.id == DocumentChunk.document_id)
@@ -1509,7 +1550,12 @@ async def _search_keyword(db, case_id, query, language, document_ids, top_k):
         .where(
             Document.case_id == case_id,
             Document.status.in_(["PROCESSED", "REVIEW_REQUIRED"]),
-            DocumentChunk.text.ilike(f"%{escaped_query}%", escape="\\"),
+            *(
+                DocumentChunk.text.ilike(
+                    f"%{_escape_like_wildcards(term)}%", escape="\\"
+                )
+                for term in terms
+            ),
         )
         .order_by(DocumentChunk.chunk_index.asc())
         .limit(top_k)
@@ -1559,7 +1605,7 @@ async def _search_keyword(db, case_id, query, language, document_ids, top_k):
     return results
 
 
-async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
+async def _search_advanced(db, case_id, query, filters, language, document_ids, top_k):
     unsupported = [k for k in filters if k not in _SUPPORTED_ADVANCED_FILTER_KEYS]
     applied = {k: v for k, v in filters.items() if k in _SUPPORTED_ADVANCED_FILTER_KEYS}
 
@@ -1567,6 +1613,13 @@ async def _search_advanced(db, case_id, filters, language, document_ids, top_k):
         Document.case_id == case_id,
         Document.status.in_(["PROCESSED", "REVIEW_REQUIRED"]),
     ]
+    query_terms = re.findall(r"[\w]+", query, flags=re.UNICODE)[:12]
+    conditions.extend(
+        Document.normalized_text.ilike(
+            f"%{_escape_like_wildcards(term)}%", escape="\\"
+        )
+        for term in query_terms
+    )
     if language:
         conditions.append(Document.language == language)
     if document_ids:
@@ -1745,7 +1798,7 @@ def _capabilities(mode: str) -> list:
             "mode": "ai",
             "supported": True,
             "implementation": "native",
-            "data_source_required": "Processed case documents indexed in Qdrant with embeddings (BAAI/bge-m3).",
+            "data_source_required": "Processed case documents indexed in Qdrant with embeddings (intfloat/multilingual-e5-small).",
             "licensing_note": "Uses only documents already authorized for the case and uploaded by the case owner.",
             "warning": None,
         },
@@ -1856,18 +1909,22 @@ async def search_case_documents(
                     "evidence_found": False,
                     "mode": "ai",
                 },
-                capabilities=_capabilities(payload.mode),
+                capabilities=_capabilities(payload.mode.value),
             )
 
         try:
-            service = get_case_chat_service(request)
-            answer_text, evidence = await service.answer(
+            service = await get_case_chat_service(request)
+            ans_result = await service.answer(
                 query=payload.query,
                 case_id=str(case.id),
                 allowed_document_ids=processed_document_ids,
                 language=payload.language,
                 top_k=payload.top_k,
             )
+            if isinstance(ans_result, tuple):
+                answer_text, evidence = ans_result
+            else:
+                answer_text, evidence = ans_result.answer, ans_result.citations
         except HTTPException:
             raise
         except Exception as exc:
@@ -1946,7 +2003,7 @@ async def search_case_documents(
                 "evidence_found": len(evidence) > 0,
                 "mode": "ai",
             },
-            capabilities=_capabilities(payload.mode),
+            capabilities=_capabilities(payload.mode.value),
         )
 
     if payload.mode == SearchMode.KEYWORD:
@@ -1967,13 +2024,14 @@ async def search_case_documents(
             results=results,
             warnings=warnings,
             retrieval={"mode": "keyword"},
-            capabilities=_capabilities(payload.mode),
+            capabilities=_capabilities(payload.mode.value),
         )
 
     if payload.mode == SearchMode.ADVANCED:
         results, unsupported = await _search_advanced(
             db,
             case.id,
+            payload.query,
             payload.filters,
             payload.language,
             allowed_document_ids,
@@ -1992,7 +2050,7 @@ async def search_case_documents(
             unsupported_filters=unsupported,
             warnings=warnings,
             retrieval={"mode": "advanced"},
-            capabilities=_capabilities(payload.mode),
+            capabilities=_capabilities(payload.mode.value),
         )
 
     if payload.mode == SearchMode.CITATION:
@@ -2015,7 +2073,7 @@ async def search_case_documents(
             results=results,
             warnings=warnings,
             retrieval={"mode": "citation", "note": _CITATION_HINT},
-            capabilities=_capabilities(payload.mode),
+            capabilities=_capabilities(payload.mode.value),
         )
 
     if payload.mode == SearchMode.ACT_SECTION:
@@ -2038,12 +2096,12 @@ async def search_case_documents(
             results=results,
             warnings=warnings,
             retrieval={"mode": "act_section", "note": _ACT_SECTION_HINT},
-            capabilities=_capabilities(payload.mode),
+            capabilities=_capabilities(payload.mode.value),
         )
 
     raise HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail=f"Unsupported search mode: {payload.mode}",
+        detail=f"Unsupported search mode: {payload.mode.value}",
     )
 
 

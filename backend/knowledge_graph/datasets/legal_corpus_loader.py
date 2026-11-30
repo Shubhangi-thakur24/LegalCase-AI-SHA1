@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Generator, Iterator, Optional
 
 from backend.knowledge_graph.nlp.bilingual_entity_extractor import BilingualLegalEntityExtractor
-from backend.knowledge_graph.nlp.citation_extractor import KNOWN_STATUTES
+from backend.knowledge_graph.nlp.citation_extractor import ACT_CODE_MAP
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class LegalCorpusLoader:
         ]
 
         for act_code, sec_num, title_en, title_hi, year, authority in CORE_PROVISIONS:
-            meta = KNOWN_STATUTES.get(act_code, {})
+            meta = ACT_CODE_MAP.get(act_code, {})
             act_title_en = meta.get("en", authority)
             act_title_hi = meta.get("hi", authority)
             doc_id = f"statute:{act_code.lower()}_{sec_num.replace(' ', '_').lower()}"

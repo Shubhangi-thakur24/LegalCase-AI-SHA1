@@ -14,7 +14,10 @@ class PDFExtractionResult:
     metadata: dict[str, str | None]
     page_texts: tuple[str, ...]
 
-def extract_pdf_text(file_path: str | Path) -> PDFExtractionResult:
+def extract_pdf_text(
+    file_path: str | Path,
+    max_pages: int | None = None,
+) -> PDFExtractionResult:
     path = Path(file_path)
 
     if not path.is_file():
@@ -45,7 +48,10 @@ def extract_pdf_text(file_path: str | Path) -> PDFExtractionResult:
             pages_with_text = 0
             pages_without_text = []
 
-            for page_number in range(1, len(document) + 1):
+            total_pages = len(document)
+            limit = min(total_pages, max_pages) if max_pages is not None else total_pages
+
+            for page_number in range(1, limit + 1):
                 page = document[page_number - 1]
                 extracted_text = page.get_text("text")
                 if not isinstance(extracted_text, str):
@@ -60,10 +66,10 @@ def extract_pdf_text(file_path: str | Path) -> PDFExtractionResult:
 
             return PDFExtractionResult(
                 text="\n\n".join(page_texts),
-                page_count=len(document),
+                page_count=total_pages,
                 pages_with_text=pages_with_text,
                 pages_without_text=tuple(pages_without_text),
-                metadata= metadata,
+                metadata=metadata,
                 page_texts=tuple(page_texts),
             )
 

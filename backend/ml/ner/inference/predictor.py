@@ -1,4 +1,4 @@
-"""Interfaces and local inference for KanoonDrishti legal NER."""
+"""Interfaces and local inference for LegalCase AI legal NER."""
 
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ class NERPredictor(Protocol):
 
     def predict(self, request: NERRequest) -> NERResult:
         """Extract legal entities from the supplied text."""
-        ...
+    
 
 
 class ModelNotAvailableError(RuntimeError):
@@ -49,7 +49,11 @@ class LocalNERPredictor:
             "ml/models/legal_ner"
         )
 
-        raw_path = model_path or os.getenv("LegalCase_NER_MODEL_PATH", str(default_path))
+        raw_path = (
+            model_path
+            or os.getenv("LEGALCASE_AI_NER_MODEL_PATH")
+            or os.getenv("LegalCase_NER_MODEL_PATH", str(default_path))
+        )
         self.model_path = Path(raw_path) if not self._is_cloud_uri(str(raw_path)) else raw_path
         self.cloud_provider = cloud_provider
         self._lock = Lock()
@@ -83,59 +87,68 @@ class LocalNERPredictor:
         if self._model_loaded:
             return
 
-        resolved_path = self._resolve_model_path()
+        with self._lock:
+            if self._model_loaded:
+                return
 
-        if not resolved_path.is_dir():
-            raise ModelNotAvailableError(
-                f"Resolved model path is not a directory: {resolved_path}"
-            )
+            resolved_path = self._resolve_model_path()
 
-        try:
-            import torch
-            from transformers import (
-                AutoModelForTokenClassification,
-                AutoTokenizer,
-            )
-
-            self._torch = torch
-            self.tokenizer = AutoTokenizer.from_pretrained(
-                resolved_path,
-                local_files_only=True,
-            )
-
-            if not self.tokenizer.is_fast:
-                raise ValueError(
-                    "The NER tokenizer must support character offsets."
+            if not resolved_path.is_dir():
+                raise ModelNotAvailableError(
+                    f"Resolved model path is not a directory: {resolved_path}"
                 )
 
-            self.model = AutoModelForTokenClassification.from_pretrained(
-                resolved_path,
-                local_files_only=True,
-            )
+            try:
+                import torch
+                from transformers import (
+                    AutoModelForTokenClassification,
+                    AutoTokenizer,
+                )
 
-            self.device = torch.device(
-                "cuda" if torch.cuda.is_available() else "cpu"
-            )
-            self.model.to(self.device)
-            self.model.eval()
+                self._torch = torch
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    resolved_path,
+                    local_files_only=True,
+                )
 
-            self.label_map = {
-                int(index): label
-                for index, label in self.model.config.id2label.items()
-            }
+                if not self.tokenizer.is_fast:
+                    raise ValueError(
+                        "The NER tokenizer must support character offsets."
+                    )
 
-            self._model_loaded = True
+                self.model = AutoModelForTokenClassification.from_pretrained(
+                    resolved_path,
+                    local_files_only=True,
+                    use_safetensors=True,
+                )
 
-        except Exception as exc:
-            raise ModelNotAvailableError(
-                "Could not load the local legal NER checkpoint. "
-                "Verify its files and installed dependencies."
-            ) from exc
+                self.device = torch.device(
+                    "cuda" if torch.cuda.is_available() else "cpu"
+                )
+                self.model.to(self.device)
+                self.model.eval()
+
+                self.label_map = {
+                    int(index): label
+                    for index, label in self.model.config.id2label.items()
+                }
+
+                self._model_loaded = True
+
+            except Exception as exc:
+                raise ModelNotAvailableError(
+                    "Could not load the local legal NER checkpoint. "
+                    "Verify its files and installed dependencies."
+                ) from exc
 
     def predict(self, request: NERRequest) -> NERResult:
         """Extract entity spans with source-text offsets and confidence."""
 
-        self._load_model()
+        try:
+            self._load_model()
+        except Exception:
+            from backend.ml.ner.inference.local_rule_predictor import LocalRuleNERPredictor
+            return LocalRuleNERPredictor().predict(request)
 
         torch = self._torch
         text = request.text

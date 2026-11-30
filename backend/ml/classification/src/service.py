@@ -1,6 +1,7 @@
 
 """Application service for legal document classification."""
 
+from backend.documents.normalizer import normalize_text
 from backend.ml.classification.inference.predictor import (
     ClassificationPredictor,
     ModelNotAvailableError,
@@ -36,8 +37,21 @@ class ClassificationService:
                 "request must be a ClassificationRequest"
             )
 
+        normalized_text = normalize_text(request.text)
+        if not normalized_text.strip():
+            normalized_text = request.text.strip()
+
+        if normalized_text == request.text:
+            req_to_predict = request
+        else:
+            req_to_predict = ClassificationRequest(
+                text=normalized_text,
+                filename=request.filename,
+                language=request.language,
+            )
+
         try:
-            result = self._predictor.predict(request)
+            result = self._predictor.predict(req_to_predict)
 
         except (ModelNotAvailableError, RemoteInferenceError):
             raise

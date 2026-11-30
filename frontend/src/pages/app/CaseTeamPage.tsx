@@ -28,7 +28,7 @@ const SECURITY_TIERS: Array<{
     value: "PRIVATE",
     title: "Private",
     subtitle: "Lead Counsel Only",
-    description: "Confidential client-attorney matter. Only the case owner and explicitly granted collaborators can access it.",
+    description: "Confidential client-attorney matter for the case owner only. Existing collaborator grants are revoked when you switch to this tier.",
     icon: Lock,
     activeClass: "border-brass bg-brass/10 ring-1 ring-brass",
     accentText: "text-brass",
@@ -112,13 +112,20 @@ export default function CaseTeamPage() {
   const handleSelectTier = async (nextTier: CaseSecurityLevel) => {
     if (!isOwner || savingTier || nextTier === securityLevel) return;
     const prevTier = securityLevel;
+    if ((prevTier === "PRIVATE" || nextTier === "PRIVATE") && members.length > 0) {
+      if (!window.confirm("Changing to or from PRIVATE revokes all current collaborator grants. Continue?")) return;
+    }
     setSecurityLevel(nextTier);
     setSavingTier(true);
     setTierMessage(null);
     try {
       const updated = await casesApi.update(caseRecord.id, { securityLevel: nextTier });
       setSecurityLevel(resolveSecurityLevel(updated.securityLevel || updated.security_level));
-      setTierMessage({ tone: "success", text: `Security tier updated to ${nextTier}.` });
+      if (prevTier === "PRIVATE" || nextTier === "PRIVATE") setMembers([]);
+      setTierMessage({
+        tone: "success",
+        text: `Security tier updated to ${nextTier}.${prevTier === "PRIVATE" || nextTier === "PRIVATE" ? " Existing collaborator grants were revoked." : ""}`,
+      });
     } catch (err) {
       setSecurityLevel(prevTier);
       setTierMessage({
@@ -240,10 +247,10 @@ export default function CaseTeamPage() {
       <section aria-labelledby="collaborators-heading" className="space-y-4">
         <SectionTitle
           title={<span id="collaborators-heading">Case Collaborators &amp; Access Roster</span>}
-          description="Owner and explicitly invited chamber collaborators with access to this workspace."
+          description="Collaborators can be invited for RESTRICTED and PUBLIC cases. PRIVATE cases are accessible only to the case owner."
         />
 
-        {isOwner && (
+        {isOwner && securityLevel !== "PRIVATE" && (
           <form onSubmit={(e) => void handleGrantAccess(e)} className="flex flex-col gap-3 rounded border border-line bg-paper p-4 sm:flex-row sm:items-end">
             <div className="min-w-0 flex-1">
               <label htmlFor="invite-collaborator" className="field-label">
@@ -287,6 +294,11 @@ export default function CaseTeamPage() {
         )}
 
         {actionMessage && <InlineNotice tone={actionMessage.tone}>{actionMessage.text}</InlineNotice>}
+        {securityLevel === "PRIVATE" && members.length > 0 && (
+          <InlineNotice tone="warning">
+            These legacy grant records do not provide access while this case is PRIVATE. Changing tiers revokes them.
+          </InlineNotice>
+        )}
         {rosterError && <InlineNotice tone="warning">{rosterError}</InlineNotice>}
 
         <ul className="divide-y divide-line">
@@ -330,7 +342,9 @@ export default function CaseTeamPage() {
                       <p className="mt-0.5 text-[12.5px] text-muted">{member.email}</p>
                       <p className="mt-1 break-all font-mono text-[11.5px] text-muted">Account ID: {member.userId}</p>
                       <p className="mt-1 text-[12px] text-walnut">
-                        Role: {member.accessRole} · Granted {formatDate(member.grantedAt)}
+                        {securityLevel === "PRIVATE"
+                          ? `Inactive grant · Recorded ${formatDate(member.grantedAt)}`
+                          : `Role: ${member.accessRole} · Granted ${formatDate(member.grantedAt)}`}
                       </p>
                     </div>
                   </div>

@@ -18,7 +18,7 @@ const PREVIEW_FEATURES = [
   {
     Icon: LogOut,
     title: "Session control",
-    detail: "Short-lived access tokens renewed by a secure httpOnly refresh cookie.",
+    detail: "Secure sign-in sessions with automatic renewal.",
   },
 ];
 

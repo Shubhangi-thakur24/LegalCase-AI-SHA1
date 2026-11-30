@@ -1,4 +1,4 @@
-﻿"""Inference client using existing LLM provider."""
+"""Inference client using existing LLM provider."""
 
 from backend.rag.llm.llm_provider import OpenAICompatibleLLM
 

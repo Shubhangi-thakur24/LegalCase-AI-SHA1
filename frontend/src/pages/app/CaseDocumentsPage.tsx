@@ -47,7 +47,25 @@ export default function CaseDocumentsPage() {
         const existing = current ?? [];
         return [created, ...existing.filter((document) => document.id !== created.id)];
       });
-      setPollProcessing(created.status === "queued" || created.status === "processing");
+      setPollProcessing(true);
+
+      // Immediately kick off bilingual EN/HI extraction, Legal NER, classification tags,
+      // precedent code extraction, and real-time AI document analysis.
+      void documentsApi
+        .process(detail.id, created.id)
+        .then((processedDoc) => {
+          setUploaded(processedDoc);
+          documents.setData((current) => {
+            const existing = current ?? [];
+            return [processedDoc, ...existing.filter((document) => document.id !== processedDoc.id)];
+          });
+          setPollProcessing(
+            processedDoc.status === "queued" || processedDoc.status === "processing"
+          );
+        })
+        .catch(() => {
+          setPollProcessing(false);
+        });
       return true;
     } catch (error) {
       setUploadError(describeError(error, "the document upload"));

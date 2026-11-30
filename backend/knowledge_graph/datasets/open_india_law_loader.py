@@ -398,6 +398,7 @@ class OpenIndiaLawLoader:
     ) -> Iterator[RawLegalRecord]:
         from dotenv import load_dotenv
         from huggingface_hub import hf_hub_download
+        from huggingface_hub.utils import HfHubHTTPError
 
         project_root = Path(__file__).resolve().parents[3]
         load_dotenv(project_root / ".env")
@@ -405,15 +406,35 @@ class OpenIndiaLawLoader:
 
         token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY") or None
         os.environ["HF_HUB_OFFLINE"] = "0"
-        import huggingface_hub.constants
-        huggingface_hub.constants.HF_HUB_OFFLINE = False
+        try:
+            import huggingface_hub.constants
+            huggingface_hub.constants.HF_HUB_OFFLINE = False
+        except ImportError:
+            pass
 
-        local_path = hf_hub_download(
-            repo_id=self.HF_REPO_ID,
-            filename=filename,
-            repo_type="dataset",
-            token=token,
-        )
+        try:
+            local_path = hf_hub_download(
+                repo_id=self.HF_REPO_ID,
+                filename=filename,
+                repo_type="dataset",
+                token=token,
+            )
+        except HfHubHTTPError as e:
+            if e.response is not None and e.response.status_code == 401:
+                raise RuntimeError(
+                    f"Hf download failed: authentication required. Set HF_TOKEN or HUGGINGFACE_API_KEY in .env"
+                ) from e
+            elif e.response is not None and e.response.status_code == 404:
+                raise FileNotFoundError(
+                    f"Hf dataset file not found: {filename} in {self.HF_REPO_ID}"
+                ) from e
+            else:
+                raise RuntimeError(f"HF download failed: {e}") from e
+        except ImportError:
+            raise RuntimeError("huggingface_hub not installed. Run: pip install huggingface_hub")
+        except Exception as e:
+            raise RuntimeError(f"Unexpected error during HF download: {e}") from e
+
         if local_path.endswith(".jsonl"):
             yield from self.iter_jsonl(local_path, subset=subset, limit=limit)
         else:

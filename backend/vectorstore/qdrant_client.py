@@ -1,4 +1,5 @@
-﻿
+
+import asyncio
 import logging
 
 from qdrant_client import AsyncQdrantClient, models
@@ -27,7 +28,8 @@ def create_qdrant_client() -> AsyncQdrantClient:
     return AsyncQdrantClient(
         url=settings.qdrant_url,
         api_key=settings.qdrant_api_key,
-        timeout=3,
+        timeout=10,
+        check_compatibility=False,
     )
 
 
@@ -36,7 +38,7 @@ async def check_qdrant_connection(
 ) -> bool:
     """Check whether Qdrant responds to a collection-list request."""
     try:
-        await client.get_collections()
+        await asyncio.wait_for(client.get_collections(), timeout=5.0)
         return True
     except Exception:
         logger.info("Qdrant is unavailable.", exc_info=True)
@@ -83,6 +85,19 @@ async def ensure_collection(
                 vectors_config=models.VectorParams(
                     size=vector_size,
                     distance=models.Distance.COSINE,
+                    on_disk=True,
+                ),
+                quantization_config=models.ScalarQuantization(
+                    scalar=models.ScalarQuantizationConfig(
+                        type=models.ScalarType.INT8,
+                        quantile=0.99,
+                        always_ram=True,
+                    ),
+                ),
+                hnsw_config=models.HnswConfigDiff(
+                    m=16,
+                    ef_construct=128,
+                    on_disk=False,
                 ),
             )
 

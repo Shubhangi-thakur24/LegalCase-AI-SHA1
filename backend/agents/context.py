@@ -8,6 +8,7 @@ reading it.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -18,24 +19,41 @@ class AgentContext:
 
     user_id: str
     case_id: Optional[str] = None
-    authorized_document_ids: set[str] = field(default_factory=set)
+    authorized_document_ids: frozenset[str] = field(default_factory=frozenset)
     db: Any = None
     llm: Any = None
     legal_research_service: Any = None
     ecourts_service: Any = None
+    indian_kanoon_service: Any = None
+    graph_retriever: Any = None
+    case_retrieval_agent: Any = None
     entity_service: Any = None
     classification_service: Any = None
+    precedent_service: Any = None
+    web_research_service: Any = None
+    knowledge_graph_service: Any = None
+    neo4j_service: Any = None
     options: dict[str, Any] = field(default_factory=dict)
 
-    def is_document_authorized(self, document_id: str) -> bool:
-        """Return whether the document is inside the authorized scope."""
+    def __post_init__(self) -> None:
+        raw_ids: Iterable[Any] = self.authorized_document_ids or ()
+        normalized = frozenset(
+            str(item).strip()
+            for item in raw_ids
+            if item is not None and str(item).strip()
+        )
+        object.__setattr__(self, "authorized_document_ids", normalized)
 
-        if not self.authorized_document_ids:
+    def is_document_authorized(self, document_id: Any) -> bool:
+        """Return whether the document is inside the authorized scope."""
+        if not self.authorized_document_ids or document_id is None:
             return False
 
-        return str(document_id) in {
-            str(item) for item in self.authorized_document_ids
-        }
+        normalized_id = str(document_id).strip()
+        if not normalized_id:
+            return False
+
+        return normalized_id in self.authorized_document_ids
 
 
 __all__ = ["AgentContext"]

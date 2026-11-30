@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from backend.ml.common.model_metadata import ModelMetadata
 

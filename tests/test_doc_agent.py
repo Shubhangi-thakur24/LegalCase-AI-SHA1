@@ -14,10 +14,10 @@ import pytest
 from docx import Document as DocxDocument
 from PIL import Image, ImageDraw
 
-from backend.agent_orchestration.agents.doc_agent import DocAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import AgentStatus
-from backend.agent_orchestration.schemas import AgentInput
+from backend.agents.document_intelligence.agent import DocAgent
+from backend.agents.context import AgentContext
+from backend.agents.enums import AgentStatus
+from backend.agents.schemas import AgentInput
 from backend.documents.processing_service import process_stored_document
 from backend.document_intelligence.schemas import (
     DocExtractionRequest,
@@ -489,7 +489,8 @@ def _document_mock(path: Path):
     return document
 
 
-async def test_processing_keeps_the_page_of_every_chunk(tmp_path: Path):
+async def test_processing_keeps_the_page_of_every_chunk(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("backend.documents.storage.STORAGE_DIR", tmp_path)
     path = _write_pdf(
         tmp_path / "judgment.pdf",
         ["FIRST PAGE MARKER", "SECOND PAGE MARKER"],
@@ -517,7 +518,9 @@ async def test_processing_keeps_the_page_of_every_chunk(tmp_path: Path):
 
 async def test_processing_marks_a_document_that_could_not_be_read_as_failed(
     tmp_path: Path,
+    monkeypatch,
 ):
+    monkeypatch.setattr("backend.documents.storage.STORAGE_DIR", tmp_path)
     path = tmp_path / "broken.pdf"
     path.write_bytes(b"%PDF-1.7 broken")
 

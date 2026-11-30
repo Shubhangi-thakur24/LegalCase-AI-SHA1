@@ -1,7 +1,10 @@
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
+from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from backend.core.security import is_strong_password
 
 
 class FirebaseLoginRequest(BaseModel):
@@ -35,10 +38,17 @@ class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
     phone: str | None = Field(default=None, min_length=6, max_length=20)
     phone_verification_proof: str | None = Field(default=None, max_length=512)
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password_strength(cls, value: str) -> str:
+        if not is_strong_password(value):
+            raise ValueError("Weak password. Use 10+ characters with upper/lowercase, a number, and a symbol.")
+        return value
 
 
 class LoginRequest(BaseModel):
@@ -56,7 +66,12 @@ class UserResponse(BaseModel):
     phone: str | None = None
     avatar_url: str | None = None
     platform_goal: str | None = None
+    professional_role: str | None = None
+    role_detail: str | None = None
+    linkedin_url: str | None = None
     is_verified: bool = False
+    is_new_user: bool = False
+    has_firebase_login: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -114,7 +129,14 @@ class ResetPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     token: str = Field(min_length=1, max_length=512)
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_password_strength(cls, value: str) -> str:
+        if not is_strong_password(value):
+            raise ValueError("Weak password. Use 10+ characters with upper/lowercase, a number, and a symbol.")
+        return value
 
 
 class FirebaseLinkRequest(BaseModel):
@@ -172,9 +194,24 @@ class PhoneOTPVerifyRequest(BaseModel):
     email: EmailStr | None = Field(default=None, description="Provided during OTP send")
 
 
+class EmailOTPRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: EmailStr
+
+
 class PatchProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
-    role: str | None = Field(default=None, min_length=1, max_length=50)
+    professional_role: str | None = Field(default=None, pattern="^(ADVOCATE|RESEARCHER|COUNSEL|INDIVIDUAL)$")
     platform_goal: str | None = Field(default=None, min_length=1, max_length=255)
+    role_detail: str | None = Field(default=None, max_length=255)
+    linkedin_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("linkedin_url")
+    @classmethod
+    def linkedin_only(cls, value: str | None) -> str | None:
+        if value and urlsplit(value if "://" in value else f"https://{value}").hostname not in {"linkedin.com", "www.linkedin.com"}:
+            raise ValueError("Enter a LinkedIn profile URL.")
+        return value

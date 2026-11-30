@@ -1,3 +1,4 @@
+import base64
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,6 +15,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     test_database_url: str | None = None
+    run_migrations: bool = True
+    db_pool_size: int = 20
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 10
+    db_pool_recycle: int = 300
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 43200  # 30 days (persists until logout)
@@ -28,7 +34,7 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"
-    qdrant_collection_name: str = "legal_document_chunks"
+    qdrant_collection_name: str = "legal_chunks_e5"
     qdrant_api_key: str | None = None
     # Primary provider for LegalCase AI. KodeKloud Claude-Haiku API
     # is the primary default; local providers remain available for development.
@@ -111,15 +117,20 @@ class Settings(BaseSettings):
     # forbidden in production.
     auth_delivery_preview_enabled: bool = False
     frontend_base_url: str = "http://localhost:5173"
+    claude_base_url: str = "https://api.anthropic.com/v1"
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: str | None = None
     smtp_from_email: str = "noreply@legalcase.local"
     smtp_use_tls: bool = True
+    # Super-admin bootstrap credentials must be supplied through deployment secrets.
+    super_admin_email: str | None = None
+    super_admin_password: str | None = None
     # Live web research & search connectors configuration
     web_search_enabled: bool = True
     web_search_provider: str = "duckduckgo"
+    tavily_api_key: str | None = None
     web_search_timeout_seconds: int = 15
     web_search_max_results: int = 10
     web_search_max_retries: int = 2
@@ -129,13 +140,49 @@ class Settings(BaseSettings):
         "services.ecourts.gov.in,ecourts.gov.in,indiankanoon.org,duckduckgo.com,html.duckduckgo.com"
     )
 
+    # Database connection pool settings for horizontal scale
+    db_pool_size: int = 20
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 10
+    db_pool_recycle: int = 300
+    db_pool_mode: str = "session"
+
+    # Distributed Object Storage (S3 / MinIO / Local)
+    storage_backend: str = "local"
+    document_encryption_key: str | None = None
+    document_encryption_key_previous: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_bucket_name: str = "legalcase-documents"
+    s3_region: str = "us-east-1"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+
+    # Distributed Task Queue & Worker Scaling
+    queue_enabled: bool = True
+    queue_name: str = "legalcase:tasks"
+    queue_dlq_name: str = "legalcase:tasks:dlq"
+    queue_max_retries: int = 3
+    queue_visibility_timeout_seconds: int = 300
+
+    # Redis Multi-Layer Query & Auth Caching
+    cache_enabled: bool = True
+    cache_default_ttl_seconds: int = 300
+    cache_auth_ttl_seconds: int = 300
+    cache_case_perm_ttl_seconds: int = 120
+
+    # AI Inference Concurrency Limiting
+    llm_concurrency_limit: int = 25
+
+    # Reverse Proxy & Load Balancer Trust
+    trusted_proxies: str = "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
     @field_validator("environment")
     @classmethod
     def validate_environment(cls, value: str) -> str:
         normalized = value.strip().lower()
         if not normalized:
             raise ValueError("ENVIRONMENT must not be empty")
-        return normalized
+        return "production" if normalized == "prod" else normalized
 
     @field_validator("jwt_algorithm")
     @classmethod
@@ -166,6 +213,23 @@ class Settings(BaseSettings):
             raise ValueError("RATE_LIMIT_PER_MINUTE must be positive")
         return value
 
+    @field_validator("document_encryption_key", "document_encryption_key_previous")
+    @classmethod
+    def validate_document_encryption_key(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        try:
+            key = (
+                bytes.fromhex(value)
+                if len(value) == 64
+                else base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+            )
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Document encryption keys must be base64 or 64-character hex.") from exc
+        if len(key) != 32:
+            raise ValueError("Document encryption keys must decode to exactly 32 bytes.")
+        return value
+
     @model_validator(mode="after")
     def _validate_production_cookie_security(self) -> "Settings":
         """Fail fast on insecure cookie, JWT, CORS, or preview settings."""
@@ -180,6 +244,10 @@ class Settings(BaseSettings):
             )
 
         if env == "production":
+            if not self.document_encryption_key:
+                raise ValueError(
+                    "DOCUMENT_ENCRYPTION_KEY must be configured when ENVIRONMENT=production."
+                )
             if not self.cookie_secure:
                 raise ValueError(
                     "COOKIE_SECURE must be true when ENVIRONMENT=production. "
@@ -194,6 +262,10 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "JWT_SECRET_KEY must be at least 32 characters when ENVIRONMENT=production."
                 )
+            if not self.database_url.startswith("postgresql+asyncpg://"):
+                raise ValueError(
+                    "DATABASE_URL must use postgresql+asyncpg:// when ENVIRONMENT=production."
+                )
         return self
     neo4j_enabled: bool = False
     neo4j_uri: str = "bolt://127.0.0.1:7687"
@@ -201,12 +273,21 @@ class Settings(BaseSettings):
     neo4j_password: str = ""
     neo4j_auth_token: str | None = None
     neo4j_database: str = "neo4j"
+    neo4j_connection_timeout_seconds: float = 15.0
     kodekey_api_key: str | None = None
+    kloudkey_api_key: str | None = None
+    kodecloud_api_key: str | None = None
     kodekey_base_url: str = "https://api.ai.kodekloud.com/v1"
     kodekey_model: str | None = "claude-haiku-5-5"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.6-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    gemini_live_model: str = "gemini-3.8-live"
+    gemini_live_voice: str = "Puck"
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_publishable_key: str | None = None
+    supabase_service_role_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / "backend" / ".env",
@@ -229,6 +310,7 @@ class Settings(BaseSettings):
             "kk_kodekey",
             "kodekey",
             "kodekloud",
+            "kloudkey",
             "gemini",
         }
         if normalized not in supported:
@@ -241,12 +323,18 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
-        if not value.startswith("postgresql+asyncpg://"):
-            raise ValueError(
-                "DATABASE_URL must use postgresql+asyncpg:// and cannot use SQLite"
-            )
-        return value
+        if value.startswith("postgresql+asyncpg://"):
+            return value
+        if value.startswith("sqlite+aiosqlite://") or value.startswith("sqlite://"):
+            return value
+        raise ValueError(
+            "DATABASE_URL must use postgresql+asyncpg:// (or sqlite+aiosqlite:// for testing)"
+        )
 
+
+    @property
+    def DATABASE_URL(self) -> str:
+        return self.database_url
 
 @lru_cache
 def get_settings() -> Settings:

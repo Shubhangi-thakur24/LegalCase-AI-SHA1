@@ -10,15 +10,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from backend.core.config import get_settings
 from backend.database.base import Base
-from backend.database.models import (
-    Analysis,
-    Case,
-    CaseAccess,
-    Conversation,
-    Document,
-    DocumentChunk,
-    User,
-)
+import backend.database.models  # noqa: F401 - ensures all models are registered on Base.metadata
 
 config: Config = context.config
 settings = get_settings()

@@ -2,50 +2,15 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { UserRound, Mail, Lock, ChevronRight, Loader2, Eye, EyeOff, Check, Circle } from "lucide-react";
+import { UserRound, Mail, Lock, ChevronRight, Loader2, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { authDestination } from "@/utils/authDestination";
 import { registerSchema, type RegisterValues } from "@/validation/authSchemas";
 import { AuthAlert } from "../AuthAlert";
-
-type RoleOption = { value: string; label: string };
-
-const ROLES: RoleOption[] = [
-  { value: "lawyer", label: "Lawyer" },
-  { value: "student", label: "Student" },
-  { value: "advocate", label: "Advocate" },
-];
+import { PasswordStrength } from "../PasswordStrength";
 
 interface RegisterFormProps {
   onLogin: () => void;
-}
-
-type PasswordStrength = {
-  score: number;
-  label: string;
-  colorClass: string;
-  checks: { label: string; passed: boolean }[];
-};
-
-function getPasswordStrength(password: string): PasswordStrength {
-  const checks = [
-    { label: "At least 8 characters", passed: password.length >= 8 },
-    { label: "An uppercase letter", passed: /[A-Z]/.test(password) },
-    { label: "A lowercase letter", passed: /[a-z]/.test(password) },
-    { label: "A number", passed: /\d/.test(password) },
-    { label: "A special character", passed: /[^A-Za-z0-9]/.test(password) },
-  ];
-  const score = checks.filter((check) => check.passed).length;
-  const label =
-    password.length === 0 ? "" :
-    score <= 2 ? "Weak" :
-    score <= 3 ? "Fair" :
-    score === 4 ? "Good" : "Strong";
-  const colorClass =
-    score <= 2 ? "bg-red-500" :
-    score === 3 ? "bg-amber-500" :
-    score === 4 ? "bg-emerald-500" : "bg-green-600";
-
-  return { score, label, colorClass, checks };
 }
 
 function GoogleMark() {
@@ -62,7 +27,6 @@ function GoogleMark() {
 export function RegisterForm({ onLogin }: RegisterFormProps) {
   const {
     signUp,
-    providerMode,
     firebaseAvailable,
     signInWithProvider,
     status,
@@ -96,7 +60,6 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
     defaultValues: {
       fullName: "",
       email: routeEmail,
-      role: "lawyer",
       password: "",
       confirmPassword: "",
       acceptTerms: false as unknown as true,
@@ -105,12 +68,10 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
 
   const password = watch("password");
   const values = watch();
-  const passwordStrength = getPasswordStrength(password ?? "");
 
   useEffect(() => {
     if (status === "authenticated") {
-      const nextDest = (!user?.platformGoal || user?.role === "member") ? "/onboarding" : "/dashboard";
-      navigate(nextDest, { replace: true });
+      if (user) navigate(authDestination(user), { replace: true });
     }
   }, [status, user, navigate]);
 
@@ -124,11 +85,9 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
     setFormError(null);
     setSocialError(null);
     setSocialLoading(true);
-
     try {
-      const authUser = await signInWithProvider("google", { mode: "register" });
-      const nextDest = (!authUser.platformGoal || authUser.role === "member") ? "/onboarding" : "/dashboard";
-      navigate(nextDest, { replace: true });
+      await signInWithProvider("google", { mode: "register" });
+      navigate("/auth/continue", { replace: true });
     } catch (error) {
       const payload = toAuthError(error, "Google sign-in could not be completed. Please try again.");
       if (payload.code === "email_already_registered" || (error as any)?.status === 409) {
@@ -150,13 +109,20 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
     setSocialError(null);
 
     try {
-      await signUp({
+      const result = await signUp({
         fullName: data.fullName.trim(),
         email: data.email.trim(),
         password: data.password,
       });
+      if (result.requiresVerification) {
+        navigate(`/verify-account?email=${encodeURIComponent(result.email)}`, { replace: true });
+      }
     } catch (error) {
       const payload = toAuthError(error, "We could not create your account. Please try again.");
+      if (payload.code === "weak_password" || payload.fieldErrors?.password) {
+        setError("password", { type: "server", message: "Weak password. Choose a stronger one." });
+        return;
+      }
       if (payload.code === "email_already_registered" || (error as any)?.status === 409) {
         setFormError({
           title: "Email already registered",
@@ -183,7 +149,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         <p className="mt-2 text-sm leading-6 text-muted">Create an account to organize documents and explore evidence-backed legal research.</p>
       </header>
 
-      {(firebaseAvailable || providerMode === "firebase") && (
+      {firebaseAvailable && (
         <>
           <button
             type="button"
@@ -282,35 +248,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
             </button>
           </div>
           {errors.password && <p id="register-password-error" className="mt-1 text-xs text-danger">{errors.password.message}</p>}
-          {password.length > 0 && (
-            <div className="mt-3 space-y-2" aria-live="polite">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted">Password strength</span>
-                <span className={`text-xs font-semibold ${
-                  passwordStrength.score <= 2 ? "text-danger" :
-                  passwordStrength.score === 3 ? "text-warning" : "text-success"
-                }`}>{passwordStrength.label}</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1" role="img" aria-label={`Password strength: ${passwordStrength.label}`}>
-                {Array.from({ length: 5 }, (_, index) => (
-                  <span
-                    key={index}
-                    className={`h-1.5 rounded-full ${
-                      index < passwordStrength.score ? passwordStrength.colorClass : "bg-line-soft"
-                    }`}
-                  />
-                ))}
-              </div>
-              <ul className="grid grid-cols-1 gap-1 text-xs text-muted sm:grid-cols-2">
-                {passwordStrength.checks.map((check) => (
-                  <li key={check.label} className={`flex items-center gap-1.5 ${check.passed ? "text-success" : "text-muted"}`}>
-                    {check.passed ? <Check className="h-3 w-3 shrink-0" aria-hidden /> : <Circle className="h-3 w-3 shrink-0" aria-hidden />}
-                    {check.label}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <PasswordStrength value={password ?? ""} forceWeak={errors.password?.type === "server"} />
         </div>
 
         <div>
@@ -335,19 +273,6 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
           {values.confirmPassword && values.confirmPassword === password && !errors.confirmPassword && (
             <p className="mt-1 text-xs text-success">Passwords match.</p>
           )}
-        </div>
-
-        <div>
-          <label htmlFor="register-role" className="mb-1.5 block text-sm font-medium text-ink">Your role</label>
-          <select
-            id="register-role"
-            {...register("role")}
-            className="min-h-11 w-full rounded-[4px] border border-line bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-courtroom focus:ring-2 focus:ring-brass/25"
-          >
-            <option value="">Select your role</option>
-            {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-          </select>
-          {errors.role && <p className="mt-1 text-xs text-danger">{errors.role.message}</p>}
         </div>
 
         <div>

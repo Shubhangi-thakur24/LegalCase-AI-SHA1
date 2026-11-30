@@ -37,6 +37,10 @@ export function SourceCard({ citation, caseId, index, compact = false, className
     citation.caseTitle,
   ].filter(Boolean);
   const documentHref = citation.documentId && caseId ? `/cases/${caseId}/documents/${citation.documentId}` : null;
+  const statuteCode = citation.statuteActId?.split("_")[0]?.toUpperCase();
+  const statuteHref = citation.statuteActId && citation.statuteSection
+    ? `/laws/${encodeURIComponent(citation.statuteActId)}/${encodeURIComponent(citation.statuteSection)}`
+    : null;
 
   return (
     <article className={cn("rounded-[4px] border", compact ? "p-3.5" : "p-4", surface.wrap, className)}>
@@ -52,6 +56,13 @@ export function SourceCard({ citation, caseId, index, compact = false, className
         )}
       </div>
       <p className="mt-1.5 font-serif text-[15px] leading-snug text-ink">{citation.label}</p>
+      {statuteHref && (
+        <>
+          <p className="mt-2 text-[11px] text-muted">{citation.sectionTitle || citation.provision || `Section ${citation.statuteSection}`} · {citation.corpus || "Verified legal source"}</p>
+          <span className="mt-2 inline-flex rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">{statuteCode || "STATUTE"}</span>
+          <Link to={statuteHref} className="link-brass mt-2 block !text-[12px]">Read section</Link>
+        </>
+      )}
       {citation.excerpt && !compact && <p className="mt-2 font-serif text-[14px] italic leading-relaxed text-ink/80">“{citation.excerpt}”</p>}
       {locator.length > 0 && <p className="mt-2.5 text-[11.5px] text-muted">{locator.join(" · ")}</p>}
       {documentHref && (

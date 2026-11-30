@@ -204,7 +204,7 @@ def _process_pdf(
     ocr_dpi: int,
     max_pages: int | None = None,
 ) -> DocumentProcessingResult:
-    native_result = extract_pdf_text(path)
+    native_result = extract_pdf_text(path, max_pages=max_pages)
     total_pages = native_result.page_count
     truncated = False
 
@@ -214,7 +214,7 @@ def _process_pdf(
 
     # A document longer than the allowed number of pages is read up to
     # that limit. The result says that the rest was not read.
-    if max_pages is not None and len(raw_page_texts) > max_pages:
+    if max_pages is not None and total_pages > max_pages:
         raw_page_texts = raw_page_texts[:max_pages]
         truncated = True
 
@@ -244,8 +244,14 @@ def _process_pdf(
                 raise ValueError("Encrypted PDFs are not supported")
 
             for page_number in pages_without_text:
+                native_page_text = raw_page_texts[page_number - 1]
                 try:
                     page = pdf.load_page(page_number - 1)
+                    rect = page.rect
+                    width_px = rect.width * (ocr_dpi / 72.0)
+                    height_px = rect.height * (ocr_dpi / 72.0)
+                    if width_px * height_px > 40_000_000:
+                        raise ValueError(f"Page {page_number} pixmap dimensions ({width_px:.0f}x{height_px:.0f}) exceed safe limit")
 
                     pixmap = page.get_pixmap(
                         dpi=ocr_dpi,
@@ -266,8 +272,13 @@ def _process_pdf(
                     # not stop the rest of the document from being read.
                     category = _ocr_failure_category(exc)
 
-                    page_methods[page_number - 1] = EXTRACTION_FAILED
-                    page_errors[page_number - 1] = category
+                    # Never silently discard extracted content: if native text was present, keep it.
+                    if native_page_text.strip():
+                        page_methods[page_number - 1] = EXTRACTION_NATIVE
+                        page_errors[page_number - 1] = f"{category}_preserved_native"
+                    else:
+                        page_methods[page_number - 1] = EXTRACTION_FAILED
+                        page_errors[page_number - 1] = category
 
                     logger.warning(
                         "A page could not be read with optical character "
@@ -282,17 +293,37 @@ def _process_pdf(
                     )
                     continue
 
-                raw_page_texts[page_number - 1] = result.text
-                page_texts[page_number - 1] = normalize_text(result.text)
-                page_methods[page_number - 1] = EXTRACTION_OCR
-                page_ocr_confidences[page_number - 1] = result.confidence
-                page_word_counts[page_number - 1] = result.word_count
+                # Never silently discard extracted content:
+                ocr_text = result.text.strip()
+                if ocr_text:
+                    if native_page_text.strip() and native_page_text.strip() not in ocr_text:
+                        combined_raw = f"{ocr_text}\n{native_page_text.strip()}"
+                    else:
+                        combined_raw = ocr_text
 
-                if result.word_count > 0:
-                    ocr_scores.append(
-                        (result.confidence, result.word_count)
-                    )
-                    ocr_word_count += result.word_count
+                    raw_page_texts[page_number - 1] = combined_raw
+                    page_texts[page_number - 1] = normalize_text(combined_raw)
+                    page_methods[page_number - 1] = EXTRACTION_OCR
+                    page_ocr_confidences[page_number - 1] = result.confidence
+                    page_word_counts[page_number - 1] = result.word_count
+
+                    if result.word_count > 0:
+                        ocr_scores.append(
+                            (result.confidence, result.word_count)
+                        )
+                        ocr_word_count += result.word_count
+                else:
+                    # OCR produced no text: preserve native text if present
+                    if native_page_text.strip():
+                        raw_page_texts[page_number - 1] = native_page_text
+                        page_texts[page_number - 1] = normalize_text(native_page_text)
+                        page_methods[page_number - 1] = EXTRACTION_NATIVE
+                    else:
+                        raw_page_texts[page_number - 1] = ""
+                        page_texts[page_number - 1] = ""
+                        page_methods[page_number - 1] = EXTRACTION_OCR
+                        page_ocr_confidences[page_number - 1] = 0.0
+                        page_word_counts[page_number - 1] = 0
 
     text = normalize_text("\n\n".join(page_texts).strip())
     raw_text = "\n\n".join(raw_page_texts).strip()

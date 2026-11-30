@@ -1,4 +1,4 @@
-﻿from backend.document_intelligence.text_normalizer import TextNormalizer
+from backend.document_intelligence.text_normalizer import TextNormalizer
 
 
 def test_normalizer_basic():

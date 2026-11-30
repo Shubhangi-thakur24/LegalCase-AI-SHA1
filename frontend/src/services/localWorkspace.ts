@@ -130,6 +130,7 @@ export async function localWorkspaceRequest<T>(path: string, options: RequestOpt
       total: records.length,
       page,
       pageSize,
+      totalPages: Math.ceil(records.length / pageSize),
     };
     return response as T;
   }
@@ -179,6 +180,7 @@ export async function localWorkspaceRequest<T>(path: string, options: RequestOpt
       id: createId(),
       ownerId: user.id,
       type: "case_created",
+      action: "case_created",
       title: "Case created",
       caseId: created.id,
       caseTitle: created.title,
@@ -215,6 +217,7 @@ export async function localWorkspaceRequest<T>(path: string, options: RequestOpt
       total: records.length,
       page,
       pageSize,
+      totalPages: Math.ceil(records.length / pageSize),
     };
     return response as T;
   }

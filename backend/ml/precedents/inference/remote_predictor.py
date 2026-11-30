@@ -1,5 +1,6 @@
 import math
 import os
+from urllib.parse import urlparse
 
 import httpx
 
@@ -40,11 +41,14 @@ class RemotePrecedentPredictor(PrecedentPredictor):
             else os.getenv("PRECEDENT_INFERENCE_URL")
         )
 
-        if configured_url is not None and (
-            not isinstance(configured_url, str)
-            or not configured_url.strip()
-        ):
-            raise ValueError("endpoint_url must not be empty")
+        if configured_url is not None:
+            if not isinstance(configured_url, str) or not configured_url.strip():
+                raise ValueError("endpoint_url must not be empty")
+            parsed = urlparse(configured_url)
+            if parsed.scheme not in {"http", "https"}:
+                raise ValueError(f"Invalid URL scheme: {parsed.scheme}")
+            if parsed.username or parsed.password:
+                raise ValueError("URL cannot contain user credentials")
 
         self.endpoint_url = configured_url
         self.timeout_seconds = float(timeout_seconds)
@@ -116,13 +120,20 @@ class RemotePrecedentPredictor(PrecedentPredictor):
                         "Each precedent result must be a JSON object"
                     )
 
+                raw_source_url = item.get("source_url")
+                valid_source_url = None
+                if raw_source_url and isinstance(raw_source_url, str):
+                    parsed_s = urlparse(raw_source_url.strip())
+                    if parsed_s.scheme in {"http", "https"}:
+                        valid_source_url = raw_source_url.strip()
+
                 results.append(
                     PrecedentResult(
                         case_id=item.get("case_id", ""),
                         title=item.get("title", ""),
                         relevance_score=item.get("relevance_score", 0.0),
                         citation=item.get("citation"),
-                        source_url=item.get("source_url"),
+                        source_url=valid_source_url,
                         supporting_text=item.get("supporting_text"),
                     )
                 )

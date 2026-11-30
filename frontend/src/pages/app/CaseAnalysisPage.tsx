@@ -1,36 +1,29 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
-  AlertTriangle,
-  ArrowRight,
   BookOpen,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Copy,
-  FileCheck2,
   FileText,
-  Info,
   Layers,
   MessageSquare,
   RefreshCw,
   Scale,
   Shield,
-  ShieldAlert,
   Tag,
-  X,
   XCircle,
 } from "lucide-react";
-import type { AnalysisReport, CaseDetail } from "@/api/types";
+import type { AnalysisReport } from "@/api/types";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EASE } from "@/components/ui/Motion";
 import { useCase } from "@/components/layout/CaseWorkspaceLayout";
 import { Button } from "@/components/ui/Button";
 import { AnimatedWorkingIcon } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
-import { formatDate } from "@/utils/format";
+import { documentsApi } from "@/api/documents";
+import { createDocumentHighlight, fetchDocumentHighlights, type LibraryHighlightItem } from "@/api/library";
+import type { CaseDocument, DocumentDetail } from "@/api/types";
 import {
   getEnhancedCaseAnalysis,
   getCachedAnalysis,
@@ -42,6 +35,8 @@ type ActiveTab = "document" | "summary" | "review" | "qa" | "agents";
 
 export default function CaseAnalysisPage() {
   const caseDetail = useCase();
+  const petitioner = caseDetail.parties?.find((party) => /petitioner|applicant|plaintiff/i.test(party.role))?.name;
+  const respondent = caseDetail.parties?.find((party) => /respondent|defendant/i.test(party.role))?.name;
   const reduce = useReducedMotion();
   const [activeTab, setActiveTab] = useState<ActiveTab>("document");
   const [loading, setLoading] = useState(false);
@@ -49,11 +44,15 @@ export default function CaseAnalysisPage() {
     () => getCachedAnalysis(caseDetail.id) ?? createInitialReport(caseDetail)
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [selectedClauseId, setSelectedClauseId] = useState<string | null>(null);
   const [showAllIssues, setShowAllIssues] = useState(false);
   const [qaQuery, setQaQuery] = useState("");
   const [qaAnswer, setQaAnswer] = useState<string | null>(null);
   const [qaLoading, setQaLoading] = useState(false);
+  const [sourceDocument, setSourceDocument] = useState<DocumentDetail | null>(null);
+  const [sourceFact, setSourceFact] = useState<string | null>(null);
+  const [sourceMessage, setSourceMessage] = useState("");
+  const [sourceHighlights, setSourceHighlights] = useState<LibraryHighlightItem[]>([]);
+  const [savingFact, setSavingFact] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -105,6 +104,52 @@ export default function CaseAnalysisPage() {
     }
   };
 
+  const findFactInDocuments = async (fact: string) => {
+    setSourceFact(fact);
+    setSourceDocument(null);
+    setSourceMessage("Searching extracted case documents…");
+    try {
+      const docs: CaseDocument[] = await documentsApi.list(caseDetail.id);
+      for (const doc of docs) {
+        const detail = await documentsApi.get(caseDetail.id, doc.id);
+        const text = detail.extractedText || detail.pagesText?.map((page) => page.text).join("\n") || "";
+        const index = text.toLocaleLowerCase().indexOf(fact.trim().toLocaleLowerCase());
+        if (index >= 0) {
+          setSourceDocument({ ...detail, extractedText: text });
+          setSourceHighlights(await fetchDocumentHighlights(doc.id));
+          setSourceMessage("");
+          return;
+        }
+      }
+      setSourceMessage("No exact match was found in the extracted text of this case’s documents.");
+    } catch {
+      setSourceMessage("Could not load the case documents. Please try again.");
+    }
+  };
+
+  const saveFactHighlight = async () => {
+    if (!sourceDocument || !sourceFact) return;
+    const text = sourceDocument.extractedText || "";
+    const start = text.toLocaleLowerCase().indexOf(sourceFact.trim().toLocaleLowerCase());
+    if (start < 0) return;
+    setSavingFact(true);
+    try {
+      const page = sourceDocument.pagesText?.find((item) => item.text.includes(sourceFact))?.page;
+      const saved = await createDocumentHighlight({
+        doc_id: sourceDocument.id,
+        color: "yellow",
+        selected_text: text.slice(start, start + sourceFact.trim().length),
+        anchor: { source: "case-analysis", start, end: start + sourceFact.trim().length, page },
+      });
+      setSourceHighlights((items) => [saved, ...items]);
+      setSourceMessage("Fact saved to your document highlights.");
+    } catch {
+      setSourceMessage("Could not save this highlight. Please try again.");
+    } finally {
+      setSavingFact(false);
+    }
+  };
+
   const distribution = report.clauseDistribution ?? {
     high: 0,
     medium: 0,
@@ -137,10 +182,11 @@ export default function CaseAnalysisPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <Button
             size="sm"
             variant="secondary"
+            className="whitespace-nowrap"
             onClick={handleRegenerate}
             loading={loading}
             leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
@@ -149,7 +195,7 @@ export default function CaseAnalysisPage() {
           </Button>
           <Link
             to={`/cases/${caseDetail.id}/chat`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-orange-600 px-3 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-orange-700"
+            className="btn-primary !min-h-[36px] !px-3.5 !py-2 !text-[12px] whitespace-nowrap"
           >
             <MessageSquare className="h-3.5 w-3.5" />
             <span>Open Chat</span>
@@ -269,9 +315,9 @@ export default function CaseAnalysisPage() {
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={reduce ? false : { opacity: 0, y: 8 }}
+              initial={reduce ? undefined : { opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={reduce ? false : { opacity: 0, y: -8 }}
+              exit={reduce ? undefined : { opacity: 0, y: -8 }}
               transition={{ duration: reduce ? 0 : 0.22, ease: EASE }}
             >
               {/* TAB 1: Document View Styled Like Physical Printed Paper */}
@@ -310,7 +356,7 @@ export default function CaseAnalysisPage() {
                     {report.documentTitle || caseDetail?.title || "Case Record"}
                   </h3>
                   <p className="mt-1 font-serif text-[13px] text-muted">
-                    {caseDetail?.petitioner ? `${caseDetail.petitioner} v. ${caseDetail?.respondent || "State / Respondent"}` : (caseDetail?.description || "Authentic Case Document Record")}
+                    {petitioner ? `${petitioner} v. ${respondent || "State / Respondent"}` : (caseDetail?.description || "Authentic Case Document Record")}
                   </p>
                 </div>
 
@@ -388,7 +434,8 @@ export default function CaseAnalysisPage() {
                         <span className="mt-0.5 text-xs font-bold text-orange-600">
                           {String(idx + 1).padStart(2, "0")}
                         </span>
-                        <span className="text-ink/90">{typeof fact === "string" ? fact : fact.text}</span>
+                        <span className="min-w-0 flex-1 text-ink/90">{typeof fact === "string" ? fact : fact.text}</span>
+                        <button type="button" onClick={() => void findFactInDocuments(typeof fact === "string" ? fact : fact.text)} className="shrink-0 text-xs font-semibold text-orange-700 underline-offset-2 hover:underline">Find in document</button>
                       </li>
                     ))}
                   </ul>
@@ -413,6 +460,28 @@ export default function CaseAnalysisPage() {
                   </ul>
                 </div>
               )}
+
+              {sourceFact && (
+                <section className="rounded-lg border border-orange-200 bg-orange-50/50 p-4" aria-live="polite">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-serif text-base font-semibold text-ink">Source document</h4>
+                    {sourceDocument && <Button size="sm" variant="secondary" onClick={() => void saveFactHighlight()} loading={savingFact} disabled={sourceHighlights.some((item) => item.selected_text === sourceFact)}>Save highlight</Button>}
+                  </div>
+                  <p className="mt-1 text-xs text-muted">{sourceDocument?.name || sourceMessage}</p>
+                  {sourceDocument && <p className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded border border-line bg-white p-4 font-serif text-sm leading-7 text-ink">{(() => { const text = sourceDocument.extractedText || ""; const start = text.toLocaleLowerCase().indexOf(sourceFact.trim().toLocaleLowerCase()); return start < 0 ? text : <>{text.slice(Math.max(0, start - 280), start)}<mark className="rounded bg-yellow-200 px-0.5">{text.slice(start, start + sourceFact.trim().length)}</mark>{text.slice(start + sourceFact.trim().length, Math.min(text.length, start + sourceFact.trim().length + 420))}</>; })()}</p>}
+                  {sourceMessage && <p className="mt-2 text-sm text-muted">{sourceMessage}</p>}
+                </section>
+              )}
+
+              <section className="rounded-lg border border-line bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-serif text-base font-semibold text-ink">Evidence reviewed</h4>
+                  <span className="text-xs text-muted">{report.evidenceCount} source{report.evidenceCount === 1 ? "" : "s"}{report.confidence != null ? ` · ${Math.round(report.confidence * 100)}% confidence` : ""}</span>
+                </div>
+                {(report.warnings?.length || report.limitations) ? <p className="mt-2 text-sm text-amber-900">{report.limitations || report.warnings.join(" · ")}</p> : null}
+                <ul className="mt-3 space-y-2">{(report.sources || []).slice(0, 6).map((source) => <li key={source.id} className="rounded border border-line-soft bg-paper/50 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><p className="text-sm font-semibold text-ink">{source.title || source.label || source.citation || "Referenced material"}{source.page ? ` · p. ${source.page}` : ""}</p>{source.url && <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-orange-700 underline">Official source ↗</a>}</div>{source.excerpt && <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted">{source.excerpt}</p>}{source.supportStatus && <p className="mt-1 text-[10px] uppercase tracking-wide text-muted">Support: {source.supportStatus.replace(/_/g, " ")}</p>}</li>)}</ul>
+                {!report.sources?.length && <p className="mt-2 text-sm text-muted">No source references were returned with this analysis.</p>}
+              </section>
             </div>
           )}
 
@@ -649,8 +718,8 @@ export default function CaseAnalysisPage() {
                   </p>
                   <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-[11.5px]">
                     <span className="text-muted">Statutory Crosswalk: Active</span>
-                    <Link to={`/cases/${caseDetail.id}/precedents`} className="font-semibold text-orange-600 hover:text-orange-700">
-                      Precedents →
+                    <Link to={`/cases/${caseDetail.id}/similar-cases`} className="font-semibold text-courtroom hover:underline">
+                      Similar Cases →
                     </Link>
                   </div>
                 </div>

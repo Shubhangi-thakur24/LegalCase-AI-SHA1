@@ -8,6 +8,7 @@ from qdrant_client import AsyncQdrantClient
 
 from backend.vectorstore.qdrant_client import ensure_collection
 from backend.vectorstore.qdrant_service import (
+    delete_case_chunks,
     delete_document_chunks,
     search_chunks,
     upsert_chunk,
@@ -31,13 +32,17 @@ class QdrantStore:
 
         self.client = client
         self.vector_size = vector_size
+        self._initialized: bool = False
 
     async def initialize(self) -> None:
         """Validate or initialize the shared Qdrant collection."""
+        if self._initialized:
+            return
         await ensure_collection(
             client=self.client,
             vector_size=self.vector_size,
         )
+        self._initialized = True
 
     async def add_chunk(
         self,
@@ -126,9 +131,23 @@ class QdrantStore:
     async def delete_document(
         self,
         document_id: UUID,
+        case_id: UUID | str | None = None,
     ) -> None:
         """Delete all vectors associated with a document."""
+        await self.initialize()
         await delete_document_chunks(
             self.client,
             document_id=document_id,
+            case_id=case_id,
+        )
+
+    async def delete_by_case_id(
+        self,
+        case_id: UUID | str,
+    ) -> None:
+        """Delete all vectors associated with a case to purge stale indexes."""
+        await self.initialize()
+        await delete_case_chunks(
+            self.client,
+            case_id=case_id,
         )

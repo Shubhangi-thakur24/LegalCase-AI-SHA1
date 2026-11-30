@@ -1,4 +1,4 @@
-﻿# Bilingual Legal Document Intelligence
+﻿# LegalCase AI — Bilingual Legal Document Intelligence
 
 This module provides comprehensive document intelligence capabilities for Hindi and English legal documents.
 

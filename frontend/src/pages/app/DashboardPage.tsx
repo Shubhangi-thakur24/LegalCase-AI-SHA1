@@ -1,26 +1,29 @@
-import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Search, AlertTriangle, X, FolderOpen } from "lucide-react";
+import { Plus, AlertTriangle, Clock3, FileSearch, FolderOpen } from "lucide-react";
 import { casesApi } from "@/api/cases";
 import { documentsApi } from "@/api/documents";
+import { historyApi } from "@/api/history";
 import { dataServiceConnected } from "@/api/client";
 import { useResource } from "@/hooks/useResource";
-import { useDashboardMotion } from "@/hooks/useDashboardMotion";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, NotConnectedState, ResourceBoundary } from "@/components/ui/States";
 import { DashboardLoading } from "@/components/dashboard/DashboardLoading";
-import { DashboardCaseCard } from "@/components/dashboard/DashboardCaseCard";
+import { ActivityList } from "@/components/legal/Lists";
 
 const DOCUMENT_REFRESH_MS = 15_000;
 
 export default function DashboardPage() {
-  const [searchQuery, setSearchQuery] = useState("");
-
   const cases = useResource(
     (signal) => casesApi.list({ status: "active", pageSize: 20, signal }),
     [],
     { enabled: dataServiceConnected, subject: "your active cases" }
+  );
+
+  const activity = useResource(
+    (signal) => historyApi.list({ pageSize: 6, signal }),
+    [],
+    { enabled: dataServiceConnected, subject: "recent workspace activity" }
   );
 
   const attentionDocs = useResource(
@@ -39,46 +42,38 @@ export default function DashboardPage() {
   const initiallyLoading = dataServiceConnected
     && cases.status === "loading" && cases.data === undefined;
 
-  const activeCases = cases.data?.items ?? [];
-
-  const filteredCases = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return activeCases;
-    return activeCases.filter((item) => {
-      const title = item.title?.toLowerCase() ?? "";
-      const caseNumber = item.caseNumber?.toLowerCase() ?? "";
-      const court = (item.court || item.courtName)?.toLowerCase() ?? "";
-      const type = item.caseType?.toLowerCase() ?? "";
-      return title.includes(q) || caseNumber.includes(q) || court.includes(q) || type.includes(q);
-    });
-  }, [activeCases, searchQuery]);
-
-  const { containerRef } = useDashboardMotion(".case-card", [filteredCases.length, searchQuery]);
-
   const attentionItems = attentionDocs.data ?? [];
   const hasAttention = attentionItems.length > 0;
 
   return (
     <ContentContainer>
       {/* Top Header Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            Active Matters
-          </h1>
-          {cases.status === "success" && (
-            <span className="rounded-full border border-line bg-paper px-2.5 py-0.5 text-[11.5px] font-medium text-muted">
-              {cases.data.total} {cases.data.total === 1 ? "matter" : "matters"}
-            </span>
-          )}
+      <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow">Chambers Workspace</p>
+          <div className="mt-1.5 flex items-center gap-3">
+            <h1 className="display text-[1.9rem] sm:text-[2.25rem]">
+              Your workspace
+            </h1>
+            {cases.status === "success" && (
+              <span className="rounded-[3px] border border-line bg-paper px-2.5 py-0.5 text-[11.5px] font-medium text-muted">
+                {cases.data.total} {cases.data.total === 1 ? "matter" : "matters"}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ButtonLink to="/research" size="sm" variant="secondary">
+            Legal Research
+          </ButtonLink>
+          <ButtonLink to="/courtroom" size="sm" variant="secondary">
+            Courtroom
+          </ButtonLink>
           <ButtonLink
             to="/cases/new"
             size="sm"
             leadingIcon={<Plus className="h-3.5 w-3.5" aria-hidden />}
-            className="shadow-sm"
           >
             New case
           </ButtonLink>
@@ -90,38 +85,12 @@ export default function DashboardPage() {
       ) : initiallyLoading ? (
         <DashboardLoading />
       ) : (
-        <div className="mt-6 space-y-5">
-          {/* Active Matters In-Memory Filter */}
-          <div
-            role="search"
-            className="group relative flex items-center rounded-lg border border-line bg-paper px-3.5 py-2.5 shadow-xs transition-all duration-200 focus-within:border-navy focus-within:ring-2 focus-within:ring-navy/10"
-          >
-            <Search className="h-4 w-4 shrink-0 text-muted transition-colors group-focus-within:text-ink" aria-hidden />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter active matters by title, CNR, or court..."
-              aria-label="Filter active cases"
-              className="h-full w-full bg-transparent px-3 text-[13.5px] text-ink outline-hidden placeholder:font-serif placeholder:italic placeholder:text-muted/65"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear filter"
-                className="rounded-sm p-1 text-muted hover:text-ink transition-colors"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            )}
-          </div>
-
+        <div className="mt-6 space-y-8">
           {/* Conditional Alert Banner (0 height when caught up) */}
           {hasAttention && (
-            <div className="alert-strip flex items-center justify-between rounded-md border-l-3 border-amber-500 bg-amber-500/10 px-4 py-3 text-[13px] text-ink transition-all">
+            <div className="alert-strip flex items-center justify-between rounded-[4px] border border-warning/35 border-l-[3px] border-l-warning bg-warning-soft/75 px-4 py-3 text-[13px] text-ink transition-all">
               <div className="flex items-center gap-2.5 min-w-0">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden />
                 <span className="truncate">
                   <strong>{attentionItems.length} {attentionItems.length === 1 ? "document requires" : "documents require"} attention:</strong>{" "}
                   {attentionItems[0]?.name}
@@ -130,80 +99,71 @@ export default function DashboardPage() {
               </div>
               <Link
                 to="/documents"
-                className="ml-3 shrink-0 text-[12px] font-semibold text-amber-900 transition-colors hover:text-ink hover:underline"
+                className="ml-3 shrink-0 text-[12px] font-semibold text-walnut transition-colors hover:text-ink hover:underline"
               >
-                Review documents →
+                Review documents
               </Link>
             </div>
           )}
+          {attentionDocs.status === "error" && (
+            <p role="status" className="text-sm text-muted">
+              Document review alerts could not be loaded. <Link to="/documents" className="font-semibold text-walnut underline">Check documents</Link>.
+            </p>
+          )}
 
-          {/* Active Case Grid (2-Column Responsive Layout) */}
-          <ResourceBoundary
-            resource={cases}
-            loadingLabel="Loading active matters"
-            isEmpty={() => activeCases.length === 0}
-            empty={
-              <EmptyState
-                compact
-                className="mt-6"
-                title="No active cases right now"
-                description="Create a new matter or open the full archive to resume work."
-                action={
-                  <div className="flex flex-wrap justify-center gap-3">
-                    <ButtonLink to="/cases/new" size="sm">Create case</ButtonLink>
-                    <ButtonLink to="/cases" size="sm" variant="secondary">All cases</ButtonLink>
-                  </div>
-                }
-              />
-            }
-          >
-            {() => (
-              filteredCases.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-line bg-paper/50 py-12 text-center">
-                  <FolderOpen className="mx-auto h-8 w-8 text-muted/60" aria-hidden />
-                  <p className="mt-3 font-serif text-[16px] text-ink">No active matters matching &ldquo;{searchQuery}&rdquo;</p>
-                  <p className="mt-1 text-[12.5px] text-muted">Try a different keyword or research this query across public legal sources.</p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="rounded-md border border-line bg-paper px-3 py-1.5 text-[12px] font-medium text-ink hover:border-brass/40"
-                    >
-                      Clear search
-                    </button>
-                    <ButtonLink
-                      to={`/research?q=${encodeURIComponent(searchQuery)}`}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Search legal sources
-                    </ButtonLink>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  ref={containerRef}
-                  className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+            <section aria-labelledby="continue-matter-heading">
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <h2 id="continue-matter-heading" className="font-serif text-lg text-ink">Continue a matter</h2>
+                <Link to="/cases" className="text-xs font-semibold text-walnut hover:underline">All cases →</Link>
+              </div>
+              <ResourceBoundary
+                resource={cases}
+                loadingLabel="Loading active matters"
+                isEmpty={(data) => data.items.length === 0}
+                empty={<EmptyState compact className="mt-5" title="No active cases" description="Create a matter to organize its documents and legal work." action={<ButtonLink to="/cases/new" size="sm">Create case</ButtonLink>} />}
+              >
+                {(data) => (
+                  <ul className="divide-y divide-line-soft">
+                    {data.items.slice(0, 3).map((item) => (
+                      <li key={item.id}>
+                        <Link to={`/cases/${item.id}`} className="flex items-center justify-between gap-4 py-4 hover:text-brass">
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-ink">{item.title}</span>
+                            <span className="mt-1 block truncate text-xs text-muted">{[item.caseNumber, item.court || item.courtName].filter(Boolean).join(" · ") || "Active matter"}</span>
+                          </span>
+                          <span className="shrink-0 text-xs text-muted">{item.documentCount ?? 0} docs</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </ResourceBoundary>
+            </section>
+
+            <section aria-labelledby="recent-activity-heading">
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <h2 id="recent-activity-heading" className="font-serif text-lg text-ink">Recent activity</h2>
+                <Link to="/history" className="text-xs font-semibold text-walnut hover:underline">Full history →</Link>
+              </div>
+              <div className="mt-5">
+                <ResourceBoundary
+                  resource={activity}
+                  loadingLabel="Loading recent activity"
+                  isEmpty={(data) => data.items.length === 0}
+                  empty={<p className="py-2 text-sm text-muted">Activity will appear here as you work on cases and documents.</p>}
                 >
-                  {filteredCases.map((item) => (
-                    <DashboardCaseCard key={item.id} caseItem={item} />
-                  ))}
-                </div>
-              )
-            )}
-          </ResourceBoundary>
+                  {(data) => <ActivityList entries={data.items} compact />}
+                </ResourceBoundary>
+              </div>
+            </section>
+          </div>
 
-          {/* Subtle Bottom Navigation Navigation */}
-          {activeCases.length > 0 && (
-            <div className="flex items-center justify-between border-t border-line-soft pt-4 text-[12px] text-muted">
-              <Link to="/cases" className="link-brass font-medium">
-                View all cases (including drafts & archived) →
-              </Link>
-              <Link to="/history" className="transition-colors hover:text-ink">
-                Full activity history
-              </Link>
-            </div>
-          )}
+          <div className="flex flex-wrap gap-3 border-t border-line-soft pt-5 text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5 text-brass" aria-hidden /> All matter documents, intelligence pipelines and research are synchronized.</span>
+            <Link to="/documents" className="inline-flex items-center gap-1.5 font-semibold text-walnut hover:underline"><FileSearch className="h-3.5 w-3.5" aria-hidden /> Browse documents</Link>
+            <Link to="/cases" className="inline-flex items-center gap-1.5 font-semibold text-walnut hover:underline"><FolderOpen className="h-3.5 w-3.5" aria-hidden /> Manage cases</Link>
+          </div>
         </div>
       )}
     </ContentContainer>

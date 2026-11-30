@@ -1,4 +1,4 @@
-﻿"""Lightweight language detection for Hindi, English, and mixed text."""
+"""Lightweight language detection for Hindi, English, and mixed text."""
 
 import unicodedata
 
@@ -19,23 +19,28 @@ def detect_language(text: str) -> str | None:
     latin = 0
 
     for character in text:
-        if not unicodedata.category(character).startswith("L"):
+        cp = ord(character)
+        if 0x0900 <= cp <= 0x097F or "DEVANAGARI" in unicodedata.name(character, ""):
+            devanagari += 1
             continue
 
-        name = unicodedata.name(character, "")
-
-        if "DEVANAGARI" in name:
-            devanagari += 1
-        elif "LATIN" in name:
+        cat = unicodedata.category(character)
+        if cat.startswith("L") and "LATIN" in unicodedata.name(character, ""):
             latin += 1
 
     total = devanagari + latin
-
-    if total < 5:
+    if total == 0:
         return None
 
-    if devanagari >= 5 and latin >= 5:
-        if min(devanagari, latin) / total >= 0.15:
-            return "mixed"
+    if devanagari > 0 and latin == 0:
+        return "hi"
+
+    if latin > 0 and devanagari == 0:
+        return "en" if latin >= 2 else None
+
+    # Both scripts are present
+    ratio = min(devanagari, latin) / total
+    if ratio >= 0.15:
+        return "mixed"
 
     return "hi" if devanagari > latin else "en"

@@ -1,4 +1,4 @@
-﻿"""Align character-level legal entities with tokenizer output."""
+"""Align character-level legal entities with tokenizer output."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any

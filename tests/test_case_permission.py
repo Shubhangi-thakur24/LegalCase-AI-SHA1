@@ -32,7 +32,7 @@ async def test_case_owner_is_authorized_without_a_case_access_row():
 
 @pytest.mark.asyncio
 async def test_active_case_access_is_authorized_for_its_actual_allowed_role():
-    case = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    case = SimpleNamespace(id=uuid4(), owner_id=uuid4(), security_level="RESTRICTED")
     user = SimpleNamespace(id=uuid4())
     db = FakeDatabase(case, SimpleNamespace(access_role="VIEWER"))
 
@@ -49,7 +49,7 @@ async def test_active_case_access_is_authorized_for_its_actual_allowed_role():
 
 @pytest.mark.asyncio
 async def test_case_access_with_a_disallowed_role_is_forbidden():
-    case = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    case = SimpleNamespace(id=uuid4(), owner_id=uuid4(), security_level="RESTRICTED")
     user = SimpleNamespace(id=uuid4())
     db = FakeDatabase(case, SimpleNamespace(access_role="VIEWER"))
 
@@ -66,7 +66,7 @@ async def test_case_access_with_a_disallowed_role_is_forbidden():
 
 @pytest.mark.asyncio
 async def test_user_without_active_case_access_cannot_read_the_case():
-    case = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    case = SimpleNamespace(id=uuid4(), owner_id=uuid4(), security_level="RESTRICTED")
     user = SimpleNamespace(id=uuid4())
     db = FakeDatabase(case)
 
@@ -79,7 +79,7 @@ async def test_user_without_active_case_access_cannot_read_the_case():
 
 @pytest.mark.asyncio
 async def test_case_access_role_comparison_is_case_insensitive():
-    case = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    case = SimpleNamespace(id=uuid4(), owner_id=uuid4(), security_level="RESTRICTED")
     user = SimpleNamespace(id=uuid4())
     db = FakeDatabase(case, SimpleNamespace(access_role="editor"))
 
@@ -91,6 +91,25 @@ async def test_case_access_role_comparison_is_case_insensitive():
     )
 
     assert result is case
+
+
+@pytest.mark.asyncio
+async def test_private_case_denies_existing_collaborator_even_with_cached_access():
+    from unittest.mock import AsyncMock, patch
+
+    case = SimpleNamespace(id=uuid4(), owner_id=uuid4(), security_level="PRIVATE")
+    user = SimpleNamespace(id=uuid4())
+    db = FakeDatabase(case)
+
+    with patch(
+        "backend.core.case_permission.get_cached_case_access",
+        AsyncMock(return_value="EDITOR"),
+    ):
+        with pytest.raises(HTTPException) as error:
+            await get_authorized_case(case.id, user, db, allowed_roles={"EDITOR"})
+
+    assert error.value.status_code == 404
+    assert db.calls == 1
 
 
 @pytest.mark.asyncio

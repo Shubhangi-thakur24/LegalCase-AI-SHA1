@@ -18,13 +18,13 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional, Sequence
 
-from backend.legal_entity.labels import (
+from backend.agents.legal_entity.labels import (
     category_for_label,
     graph_type_for_category,
     role_for_label,
 )
-from backend.legal_entity.relationships import extract_relationships
-from backend.legal_entity.schemas import (
+from backend.agents.legal_entity.relationships import extract_relationships
+from backend.agents.legal_entity.schemas import (
     ConfidenceKind,
     EntityExtractionResult,
     EntityCategory,

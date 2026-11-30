@@ -1,10 +1,11 @@
-"""Doc — the document intelligence agent.
+"""Dox — the document intelligence agent.
 
-Doc reads an authorized legal document and reports what was read: the
+Dox reads an authorized legal document and reports what was read: the
 pages, the language, the confidence of the optical character
-recognition when it was needed, and what could not be read.
+recognition when it was needed, and what could not be read. The class
+that a workflow calls is ``DocAgent``.
 
-Doc does not interpret the document. It hands the extracted text to the
+Dox does not interpret the document. It hands the extracted text to the
 classification agent and to the entity agent, which own that work, and
 it reports the outcome of that handover without inventing a result when
 one of them is unavailable.
@@ -21,14 +22,14 @@ from typing import Any, Optional
 
 from pydantic import ValidationError
 
-from backend.agent_orchestration.base import BaseAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import (
+from backend.agents.base import BaseAgent
+from backend.agents.context import AgentContext
+from backend.agents.enums import (
     AgentStatus,
     SourceType,
     VerificationStatus,
 )
-from backend.agent_orchestration.schemas import (
+from backend.agents.schemas import (
     AgentInput,
     AgentResult,
     EvidenceItem,
@@ -355,7 +356,9 @@ class DocAgent(BaseAgent):
                 "ocr_confidence": result.ocr_confidence,
                 "needs_review": result.needs_review,
                 "truncated": result.truncated,
-                "quality_score": result.quality_score,
+                "quality_status": result.quality_status,
+                "quality_metrics": result.quality_metrics,
+                "quality_issues": list(result.quality_issues),
                 "processing_time_ms": result.processing_time_ms,
                 "warnings": list(result.warnings),
                 "errors": list(result.errors),
@@ -404,5 +407,7 @@ class DocAgent(BaseAgent):
         return structured
 
 
-__all__ = ["DOC_AGENT_ID", "DocAgent", "DocAgentInputError"]
+DocumentIntelligenceAgent = DocAgent
+
+__all__ = ["DOC_AGENT_ID", "DocAgent", "DocAgentInputError", "DocumentIntelligenceAgent"]
 

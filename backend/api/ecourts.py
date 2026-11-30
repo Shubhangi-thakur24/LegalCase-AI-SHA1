@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 import uuid
 from typing import Any, Dict
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.agents.case_retrieval.agent import MilaanAgent
 from backend.agents.context import AgentContext
 from backend.agents.enums import AgentStatus
+from backend.agents.registry import get_agent
 from backend.agents.schemas import AgentInput
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
@@ -94,6 +94,16 @@ DETAIL_BY_ERROR_KIND: Dict[str, str] = {
 }
 
 
+def _resolve_case_retrieval_agent() -> Any:
+    """Resolve MilaanAgent through AgentRegistry with a safe fallback."""
+    for registry_key in ("case_retrieval", "milaan"):
+        try:
+            return get_agent(registry_key)
+        except Exception:
+            continue
+    return MilaanAgent()
+
+
 @router.post(
     "/cases/search",
     response_model=ECourtsSearchResponse,
@@ -120,12 +130,14 @@ async def search_court_records(
 
         case_id = str(payload.case_id)
 
+    retrieval_agent = _resolve_case_retrieval_agent()
+
     context = AgentContext(
         user_id=str(user.id),
         case_id=case_id,
         db=db,
         ecourts_service=get_ecourts_client(request),
-        case_retrieval_agent=MilaanAgent(),
+        case_retrieval_agent=retrieval_agent,
     )
 
     agent_input = AgentInput(
@@ -150,7 +162,7 @@ async def search_court_records(
         },
     )
 
-    result = await MilaanAgent().execute(
+    result = await retrieval_agent.execute(
         agent_input,
         trace_id=agent_input.request_id,
         context=context,
@@ -239,7 +251,6 @@ def _raise_for_failure(result: Any) -> None:
     structured = dict(getattr(result, "structured_data", {}) or {})
 
     error_kind = str(structured.get("error_kind") or "provider_error")
-    message = str(structured.get("error") or "The court register lookup failed.")
 
     status_code = STATUS_BY_ERROR_KIND.get(error_kind, DEFAULT_ERROR_STATUS)
     detail = DETAIL_BY_ERROR_KIND.get(error_kind, "The court register lookup failed.")

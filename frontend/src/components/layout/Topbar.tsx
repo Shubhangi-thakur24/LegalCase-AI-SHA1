@@ -4,26 +4,31 @@ import { ArrowUpRight, Briefcase, ChevronRight, Lock, Menu, Search } from "lucid
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
+import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { AuthStatus } from "@/components/auth/AuthStatus";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { useShell } from "./AppShell";
 
-const LABELS: Record<string, string> = {
-  dashboard: "Home",
-  cases: "Cases",
-  documents: "Documents",
-  library: "Legal Library",
-  drafting: "Drafting Studio",
-  research: "Legal Research",
-  courtroom: "Courtroom",
-  history: "History",
-  profile: "Profile",
-  settings: "Settings",
-  new: "New case",
-  chat: "Chat",
-  analysis: "Analysis",
-  similar: "Similar Cases",
+const LABELS: Record<string, TranslationKey> = {
+  dashboard: "nav_home",
+  cases: "nav_cases",
+  documents: "nav_documents",
+  library: "nav_legal_library",
+  drafting: "nav_drafting_studio",
+  editor: "nav_drafting_studio",
+  research: "nav_legal_research",
+  courtroom: "nav_courtroom",
+  history: "nav_history",
+  profile: "nav_profile",
+  settings: "nav_settings",
+  chat: "tab_chat",
+  analysis: "tab_analysis",
+  similar: "tab_similar",
+  team: "tab_team",
+  timeline: "tab_timeline",
+  export: "tab_export",
+  archive: "tab_archive",
 };
 
 interface Crumb {
@@ -31,21 +36,22 @@ interface Crumb {
   to: string;
 }
 
-function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: string | null): Crumb[] {
+function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: string | null, t: (key: TranslationKey) => string): Crumb[] {
   const segments = pathname.split("/").filter(Boolean);
-  if (segments.length === 0) return [{ label: "Home", to: "/dashboard" }];
-  const crumbs: Crumb[] = [{ label: LABELS[segments[0]] ?? segments[0], to: `/${segments[0]}` }];
+  if (segments.length === 0) return [{ label: t("nav_home"), to: "/dashboard" }];
+  const label = (segment: string) => LABELS[segment] ? t(LABELS[segment]) : segment;
+  const crumbs: Crumb[] = [{ label: label(segments[0]), to: `/${segments[0]}` }];
 
   if (segments[0] === "cases" && segments[1]) {
     if (segments[1] === "new") {
-      crumbs.push({ label: "New case", to: "/cases/new" });
+      crumbs.push({ label: t("new_case"), to: "/cases/new" });
       return crumbs;
     }
     const caseBase = `/cases/${segments[1]}`;
-    crumbs.push({ label: caseTitle ?? "Case", to: caseBase });
-    if (segments[2]) crumbs.push({ label: LABELS[segments[2]] ?? segments[2], to: `${caseBase}/${segments[2]}` });
-    if (segments[2] === "documents" && segments[3]) crumbs.push({ label: documentTitle ?? "Document", to: pathname });
-    if (segments[2] === "courtroom" && segments[3]) crumbs.push({ label: "Scorecard", to: pathname });
+    crumbs.push({ label: caseTitle ?? t("case_workspace"), to: caseBase });
+    if (segments[2]) crumbs.push({ label: label(segments[2]), to: `${caseBase}/${segments[2]}` });
+    if (segments[2] === "documents" && segments[3]) crumbs.push({ label: documentTitle ?? t("nav_documents"), to: pathname });
+    if (segments[2] === "courtroom" && segments[3]) crumbs.push({ label: t("scorecard"), to: pathname });
   }
   return crumbs;
 }
@@ -83,7 +89,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { t } = useTranslation();
   const { enabled: privacyLockEnabled, lock: lockWorkspace } = usePrivacyLock();
   const [query, setQuery] = useState("");
-  const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle);
+  const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle, t);
 
   const matterOptions =
     activeCase && !cases.some((item) => item.id === activeCase.id)
@@ -203,4 +209,3 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
     </header>
   );
 }
-

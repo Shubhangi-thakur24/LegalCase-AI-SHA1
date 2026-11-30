@@ -12,6 +12,8 @@ export interface RegisterPayload {
   fullName: string;
   email: string;
   organisation?: string;
+  phone?: string;
+  phoneVerificationProof?: string;
   password: string;
 }
 
@@ -33,9 +35,11 @@ export interface SignInResult {
   expiresAt?: string;
 }
 
-export interface SignUpResult extends SignInResult {
+export interface SignUpResult {
+  user?: AuthUser;
+  accessToken?: string;
   email: string;
-  requiresVerification: false;
+  requiresVerification: boolean;
 }
 
 export interface VerifyResult {
@@ -55,11 +59,32 @@ export interface ResetRequestResult {
   delivery?: DeliveryPreview;
 }
 
+export interface SendOtpResult {
+  accepted: boolean;
+  delivery?: {
+    channel: "sms" | "voice" | "preview";
+    code?: string;
+    expiresAt: string;
+  };
+}
+
+export interface VerifyPhoneOtpResult {
+  verified: boolean;
+  phone: string;
+}
+
 export interface ResetResult {
   reset: boolean;
   user?: AuthUser;
   accessToken?: string;
   expiresAt?: string;
+}
+
+export interface ProfileUpdatePayload {
+  professional_role?: string;
+  platform_goal?: string;
+  role_detail?: string;
+  linkedin_url?: string;
 }
 
 /** Every authentication backend implements this contract. */
@@ -72,8 +97,12 @@ export interface AuthProvider {
   signOut(): Promise<void>;
   verifyEmail(payload: { token?: string; code?: string; email?: string }, signal?: AbortSignal): Promise<VerifyResult>;
   resendVerification(email: string, signal?: AbortSignal): Promise<ResendResult>;
+  sendEmailOtp(email: string, signal?: AbortSignal): Promise<SendOtpResult>;
+  sendPhoneOtp(phone: string, signal?: AbortSignal): Promise<SendOtpResult>;
+  verifyPhoneOtp(phone: string, otp: string, signal?: AbortSignal): Promise<VerifyPhoneOtpResult>;
   requestPasswordReset(email: string, signal?: AbortSignal): Promise<ResetRequestResult>;
   resetPassword(payload: { token: string; password: string }, signal?: AbortSignal): Promise<ResetResult>;
+  updateProfile(payload: ProfileUpdatePayload): Promise<AuthUser>;
   /** Present only on providers that keep data on the device. */
   wipeLocalData?(): Promise<void>;
 }

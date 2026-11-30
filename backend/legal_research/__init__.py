@@ -1,1 +1,1 @@
-﻿"""Unified Legal Research and Hybrid RAG module."""
+"""Unified Legal Research and Hybrid RAG module."""

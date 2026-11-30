@@ -1,6 +1,8 @@
 """Resilient Failover LLM provider with token/quota circuit breaker."""
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 import time
 from typing import Any, AsyncIterator
@@ -16,7 +18,7 @@ class FailoverLLM:
         *,
         primary: Any,
         fallback: Any,
-        cooldown_seconds: int = 60,
+        cooldown_seconds: int = 300,
     ) -> None:
         self.primary = primary
         self.fallback = fallback
@@ -48,10 +50,12 @@ class FailoverLLM:
             "429",
             "422",
             "rate limit",
+            "rate_limit",
             "token limit",
             "tokens per minute",
             "tpm",
             "quota",
+            "exhausted",
             "budget",
             "exceededbudget",
             "over budget",
@@ -59,10 +63,14 @@ class FailoverLLM:
             "credit",
             "payment",
             "402",
+            "401",
+            "403",
             "context_length_exceeded",
             "maximum context length",
+            "500",
             "503",
             "502",
+            "unavailable",
             "connection refused",
             "timeout",
         )
@@ -107,9 +115,9 @@ class FailoverLLM:
         temperature: float = 0.2,
     ) -> AsyncIterator[str]:
         """Stream token deltas from primary or failover directly to fallback."""
+        streamed_any = False
         if not self._is_primary_on_cooldown() and hasattr(self.primary, "stream_with_messages"):
             try:
-                streamed_any = False
                 async for chunk in self.primary.stream_with_messages(
                     messages, max_tokens=max_tokens, temperature=temperature
                 ):
@@ -123,6 +131,10 @@ class FailoverLLM:
                 else:
                     logger.warning("Primary LLM streaming error: %s. Engaging fallback.", exc)
                     self._mark_primary_rate_limited(str(exc))
+                if streamed_any:
+                    # Tokens were already emitted; do not repeat from scratch via fallback
+                    logger.warning("Primary LLM aborted mid-stream; preserving streamed content.")
+                    return
 
         logger.info("Routing streaming LLM request to fallback provider (%s)", getattr(self.fallback, "model", "gemini"))
         if hasattr(self.fallback, "stream_with_messages"):
@@ -140,6 +152,15 @@ class FailoverLLM:
     async def generate(self, prompt: str) -> str:
         return await self.generate_with_messages([{"role": "user", "content": prompt}])
 
+    async def complete(self, prompt: str) -> str:
+        """Compatibility wrapper for complete."""
+        return await self.generate(prompt)
+
+    async def stream_complete(self, prompt: str) -> AsyncIterator[str]:
+        """Compatibility wrapper for stream_complete."""
+        async for chunk in self.stream_with_messages([{"role": "user", "content": prompt}]):
+            yield chunk
+
     async def health_check(self) -> bool:
         if hasattr(self.primary, "health_check") and not self._is_primary_on_cooldown():
             try:
@@ -156,16 +177,30 @@ class FailoverLLM:
 
     async def aclose(self) -> None:
         for prov in (self.primary, self.fallback):
-            if hasattr(prov, "aclose"):
-                try:
-                    await prov.aclose()
-                except Exception:
-                    pass
+            for method_name in ("aclose", "close"):
+                fn = getattr(prov, method_name, None)
+                if callable(fn):
+                    try:
+                        res = fn()
+                        if inspect.isawaitable(res):
+                            await res
+                    except Exception:
+                        pass
 
     def close(self) -> None:
         for prov in (self.primary, self.fallback):
-            if hasattr(prov, "close"):
+            fn = getattr(prov, "close", None)
+            if callable(fn):
                 try:
-                    prov.close()
+                    if inspect.iscoroutinefunction(fn):
+                        try:
+                            loop = asyncio.get_running_loop()
+                            loop.create_task(fn())
+                        except RuntimeError:
+                            pass
+                        continue
+                    res = fn()
+                    if inspect.isawaitable(res):
+                        res.close()
                 except Exception:
                     pass

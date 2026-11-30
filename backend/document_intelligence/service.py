@@ -53,6 +53,29 @@ def build_processing_metadata(
             ),
             "detectedLanguage": result.language.value,
             "normalizationStatus": "applied",
+            "qualityStatus": result.quality_status,
+            "qualityMetrics": result.quality_metrics,
+            "qualityIssues": result.quality_issues,
+            "processingStatus": result.status.value,
+            "needsReview": result.needs_review,
+            "warnings": result.warnings,
+            "errors": result.errors,
+            "pages": [
+                {
+                    "pageNumber": page.page_number,
+                    "extractionMethod": page.extraction_method,
+                    "qualityStatus": page.quality_status.value,
+                    "language": page.language.value,
+                    "characterCount": page.char_count,
+                    "wordCount": page.word_count if page.is_ocr else None,
+                    "ocrConfidence": page.ocr_confidence,
+                    "warnings": page.warnings,
+                    "errors": page.errors,
+                    "text": page.text,
+                    "sourceText": page.source_text,
+                }
+                for page in result.pages
+            ],
         }
     )
 
@@ -178,9 +201,14 @@ class DocumentIntelligenceService:
         handoff.classification_needs_review = classification.needs_review
 
         try:
-            handoff.document_type = DocumentType(classification.label)
-        except ValueError:
-            handoff.document_type = DocumentType.OTHER
+            handoff.document_type = DocumentType(
+                classification.label.strip().lower()
+            )
+        except (AttributeError, ValueError):
+            # The label does not name a document type. It is kept as the
+            # label it is. An unknown type is not reported as another
+            # type.
+            handoff.document_type = None
 
     def _extract_entities(
         self,

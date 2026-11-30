@@ -1,4 +1,4 @@
-﻿from backend.legal_research.query_analyzer import QueryAnalyzer
+from backend.legal_research.query_analyzer import QueryAnalyzer
 
 
 def test_query_analyzer_basic():

@@ -1,10 +1,10 @@
 """Vector retriever using existing infrastructure."""
 
+import asyncio
 from backend.rag.retrieval.retriever import Retriever
 from backend.rag.retrieval.hybrid_search import HybridSearch
 from backend.rag.retrieval.semantic_search import SemanticSearch
 from backend.rag.retrieval.keyword_search import KeywordSearch
-from backend.rag.embeddings.embedding_service import EmbeddingService
 from backend.vectorstore.qdrant_store import QdrantStore
 
 
@@ -21,9 +21,11 @@ class VectorRetriever:
         self.embedding_service = embedding_service
         self.keyword_search = keyword_search
         self._retriever = None
+        self._lock = asyncio.Lock()
 
     def _build_retriever(self, qdrant_client):
         if self.embedding_service is None:
+            from backend.rag.embeddings.embedding_service import EmbeddingService
             self.embedding_service = EmbeddingService()
         qdrant_store = QdrantStore(
             client=qdrant_client,
@@ -44,7 +46,9 @@ class VectorRetriever:
 
     async def retrieve(self, query: str, case_id: str, allowed_document_ids: set[str], top_k: int = 5, **kwargs):
         if self._retriever is None:
-            self._retriever = self._build_retriever(self.qdrant_client)
+            async with self._lock:
+                if self._retriever is None:
+                    self._retriever = self._build_retriever(self.qdrant_client)
         results = await self._retriever.retrieve(
             query=query,
             case_id=case_id,

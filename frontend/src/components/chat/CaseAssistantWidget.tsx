@@ -1,11 +1,9 @@
-import React, { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertCircle,
   BookOpen,
   Bot,
   Check,
-  ChevronDown,
   Copy,
   ExternalLink,
   FileCheck2,
@@ -28,7 +26,6 @@ import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 import { ClaudeThinkingIndicator } from "@/components/chat/ClaudeThinkingIndicator";
 import {
   getEnhancedCaseAnalysis,
-  buildEnhancedLegalAnalysis,
 } from "@/services/legalAnalysisService";
 
 interface ExtendedChatMessage extends ChatMessage {
@@ -142,6 +139,7 @@ export function CaseAssistantWidget({ caseDetail }: CaseAssistantWidgetProps) {
         language,
         mode,
         caseTitle: caseDetail.title,
+        history: messages.filter((message) => !message.status).slice(-6).map(({ role, content }) => ({ role, content })),
       });
 
       const assistantReplies: ExtendedChatMessage[] = replies
@@ -158,6 +156,7 @@ export function CaseAssistantWidget({ caseDetail }: CaseAssistantWidgetProps) {
         {
           id: `error-${Date.now()}`,
           role: "assistant",
+          language,
           content:
             language === "hi"
               ? "क्षमा करें, इस समय उत्तर प्राप्त नहीं हो सका। कृपया पुनः प्रयास करें।"
@@ -333,6 +332,7 @@ ${draftingSummary}
         {
           id: `error-${Date.now()}`,
           role: "assistant",
+          language,
           content:
             "Could not complete full analysis. Please ensure documents are uploaded or retry.",
           createdAt: new Date().toISOString(),

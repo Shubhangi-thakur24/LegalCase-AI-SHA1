@@ -71,10 +71,29 @@ class Entity(BaseModel):
 
 
 class Provision(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     provision_type: str
     text: str
     citation: str | None = None
     relevance_score: float | None = None
+    act: str | None = None
+    section: str | None = None
+    statute_era: str | None = None
+    is_historical: bool = False
+    is_current: bool = False
+    current_equivalent: str | None = None
+    historical_equivalent: str | None = None
+    offense_or_subject: str | None = None
+    key_ingredients: list[str] = Field(default_factory=list)
+    labels: list[str] = Field(default_factory=list)
+    confidence: float | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    evidence_snippet: str | None = None
+    is_authoritative_valid: bool = True
+    validation_source: str | None = None
+    validation_notes: str | None = None
 
 
 class PageExtraction(BaseModel):
@@ -175,7 +194,8 @@ class DocExtractionResult(BaseModel):
     ocr_confidence: float | None = None
     ocr_word_count: int = 0
     needs_review: bool = False
-    quality_score: float | None = None
+    quality_status: str = "unknown"
+    quality_metrics: dict[str, Any] = Field(default_factory=dict)
     quality_issues: list[str] = Field(default_factory=list)
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)

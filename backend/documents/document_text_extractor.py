@@ -46,5 +46,11 @@ def extract_txt_text(file_path: str | Path) -> str:
 
     try:
         return path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("The TXT file must use UTF-8 encoding") from exc
+    except UnicodeDecodeError:
+        try:
+            return path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            try:
+                return path.read_text(encoding="latin-1")
+            except Exception as exc:
+                raise ValueError("The TXT file could not be decoded") from exc

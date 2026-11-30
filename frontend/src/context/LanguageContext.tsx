@@ -1,4 +1,4 @@
-import React, { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { t, type TranslationKey } from "@/i18n/translations";
 

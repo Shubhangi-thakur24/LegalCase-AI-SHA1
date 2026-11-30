@@ -1,4 +1,4 @@
-﻿"""Exceptions for legal research module."""
+"""Exceptions for legal research module."""
 
 
 class LegalResearchError(Exception):

@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from backend.document_intelligence.language_detector import LanguageDetector
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import socket
 import time
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -21,39 +22,101 @@ logger = logging.getLogger(__name__)
 _driver: Optional[AsyncDriver] = None
 _CIRCUIT_TRIPPED_UNTIL: float = 0.0
 _CIRCUIT_REASON: str = "Neo4j is unconfigured or offline."
+_AUTH_LOGGED: bool = False
+
+
+def _resolve_neo4j_config() -> dict[str, Any]:
+    """Resolve Neo4j settings from Pydantic settings with os.environ fallback."""
+    settings: Any = None
+    try:
+        settings = cast(Any, get_settings())
+    except Exception:
+        settings = None
+
+    env_enabled = os.getenv("NEO4J_ENABLED")
+    if env_enabled is not None:
+        enabled = env_enabled.strip().lower() not in {"0", "false", "no", "off"}
+    else:
+        enabled = bool(getattr(settings, "neo4j_enabled", False))
+
+    uri = (
+        getattr(settings, "neo4j_uri", None)
+        or os.getenv("NEO4J_URI")
+        or ""
+    ).strip()
+
+    username = (
+        getattr(settings, "neo4j_username", None)
+        or os.getenv("NEO4J_USERNAME")
+        or os.getenv("NEO4J_USER")
+        or "neo4j"
+    ).strip()
+
+    password = (
+        getattr(settings, "neo4j_auth_token", None)
+        or getattr(settings, "neo4j_password", None)
+        or os.getenv("NEO4J_AUTH_TOKEN")
+        or os.getenv("NEO4J_PASSWORD")
+        or ""
+    ).strip()
+
+    database = (
+        getattr(settings, "neo4j_database", None)
+        or os.getenv("NEO4J_DATABASE")
+        or "neo4j"
+    ).strip()
+
+    raw_timeout = (
+        getattr(settings, "neo4j_connection_timeout_seconds", None)
+        or os.getenv("NEO4J_CONNECTION_TIMEOUT_SECONDS")
+        or 15.0
+    )
+    try:
+        timeout = float(raw_timeout)
+    except (TypeError, ValueError):
+        timeout = 15.0
+
+    return {
+        "enabled": enabled,
+        "uri": uri,
+        "username": username,
+        "password": password,
+        "database": database,
+        "timeout": timeout,
+    }
 
 
 def is_neo4j_available() -> bool:
     """Return whether Neo4j is enabled and circuit breaker is currently closed (healthy)."""
-    try:
-        settings = cast(Any, get_settings())
-        if not getattr(settings, "neo4j_enabled", False):
-            return False
-    except Exception:
-        pass
+    cfg = _resolve_neo4j_config()
+    if not cfg["enabled"] or not cfg["uri"] or not cfg["password"]:
+        return False
     return time.time() >= _CIRCUIT_TRIPPED_UNTIL
 
 
 def reset_circuit_breaker() -> None:
     """Reset the circuit breaker to force an active probe on next call."""
-    global _CIRCUIT_TRIPPED_UNTIL, _CIRCUIT_REASON
+    global _CIRCUIT_TRIPPED_UNTIL, _CIRCUIT_REASON, _AUTH_LOGGED
     _CIRCUIT_TRIPPED_UNTIL = 0.0
     _CIRCUIT_REASON = "Neo4j circuit breaker reset."
+    _AUTH_LOGGED = False
 
 
-def _extract_hostname(uri: str) -> str:
-    """Extract host from bolt://, neo4j://, or neo4j+s:// URI."""
+def _extract_host_port(uri: str) -> tuple[str, int]:
+    """Extract (host, port) from bolt://, neo4j://, or neo4j+s:// URI."""
     try:
         parsed = urlparse(uri)
-        return parsed.hostname or uri.split("://")[-1].split(":")[0]
+        host = parsed.hostname or uri.split("://")[-1].split(":")[0]
+        port = parsed.port or 7687
+        return host, port
     except Exception:
-        return uri.split("://")[-1].split(":")[0]
+        return uri.split("://")[-1].split(":")[0], 7687
 
 
 def get_neo4j_driver() -> Optional[AsyncDriver]:
     """Create or return the process-wide async Neo4j driver.
 
-    Fails fast with None in 0ms if the circuit breaker is tripped.
+    Fails fast with None in 0ms if disabled, unconfigured, or circuit breaker is tripped.
     """
     global _driver
     if not is_neo4j_available():
@@ -62,28 +125,19 @@ def get_neo4j_driver() -> Optional[AsyncDriver]:
     if _driver is not None:
         return _driver
 
-    settings = cast(Any, get_settings())
-
-    if not getattr(settings, "neo4j_enabled", False):
-        return None
-
-    uri = getattr(settings, "neo4j_uri", None)
-    username = getattr(settings, "neo4j_username", "neo4j")
-    password = (
-        getattr(settings, "neo4j_auth_token", None)
-        or getattr(settings, "neo4j_password", None)
-    )
-
-    if not uri or not username or not password:
+    cfg = _resolve_neo4j_config()
+    if not cfg["enabled"] or not cfg["uri"] or not cfg["username"] or not cfg["password"]:
         return None
 
     try:
         from neo4j import AsyncGraphDatabase, basic_auth
+
         _driver = AsyncGraphDatabase.driver(
-            uri,
-            auth=basic_auth(username, password),
-            max_connection_pool_size=5,
-            connection_timeout=1.0,
+            cfg["uri"],
+            auth=basic_auth(cfg["username"], cfg["password"]),
+            max_connection_pool_size=10,
+            connection_timeout=cfg["timeout"],
+            max_connection_lifetime=3600,
         )
         return _driver
     except Exception as exc:
@@ -93,55 +147,46 @@ def get_neo4j_driver() -> Optional[AsyncDriver]:
 
 async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
     """Check Neo4j connectivity with DNS fail-fast and circuit breaker."""
-    global _CIRCUIT_TRIPPED_UNTIL, _CIRCUIT_REASON
+    global _CIRCUIT_TRIPPED_UNTIL, _CIRCUIT_REASON, _AUTH_LOGGED
 
-    settings = cast(Any, get_settings())
+    cfg = _resolve_neo4j_config()
 
-    if not getattr(settings, "neo4j_enabled", False):
+    if not cfg["enabled"]:
         return {
             "connected": False,
-            "reason": "Neo4j is disabled; local in-memory knowledge graph active (52,480 cases).",
+            "reason": "Neo4j is disabled; local in-memory knowledge graph active (verified landmark cases only).",
         }
 
-    uri = getattr(settings, "neo4j_uri", None)
-    username = getattr(settings, "neo4j_username", None)
-    password = (
-        getattr(settings, "neo4j_auth_token", None)
-        or getattr(settings, "neo4j_password", None)
-    )
-
-    if not uri or not username or not password:
+    if not cfg["uri"] or not cfg["username"] or not cfg["password"]:
         return {
             "connected": False,
-            "reason": "Neo4j is not fully configured.",
+            "reason": "Neo4j is not fully configured (missing URI, username, or password).",
         }
 
-    # 1. Fast-fail if circuit breaker is already tripped and not forced
     if not force_check and not is_neo4j_available():
         return {
             "connected": False,
             "reason": _CIRCUIT_REASON,
         }
 
-    # 2. Fast DNS probe (500ms timeout) to avoid 5-second socket stalls
-    host = _extract_hostname(uri)
-    port = 7687
+    timeout = cfg["timeout"]
+    host, port = _extract_host_port(cfg["uri"])
+
     try:
         loop = asyncio.get_running_loop()
         await asyncio.wait_for(
             loop.getaddrinfo(host, port, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM),
-            timeout=0.5,
+            timeout=min(3.0, timeout),
         )
     except (socket.gaierror, asyncio.TimeoutError, OSError) as dns_err:
-        _CIRCUIT_TRIPPED_UNTIL = time.time() + 600.0  # 10 minutes
-        _CIRCUIT_REASON = f"Neo4j host '{host}' DNS unresolvable ({dns_err}); circuit tripped for 10m."
+        _CIRCUIT_TRIPPED_UNTIL = time.time() + 60.0
+        _CIRCUIT_REASON = f"Neo4j host '{host}' DNS unresolvable or unreachable ({dns_err})."
         logger.debug(_CIRCUIT_REASON)
         return {
             "connected": False,
             "reason": _CIRCUIT_REASON,
         }
 
-    # 3. Connection verify
     try:
         driver = get_neo4j_driver()
         if driver is None:
@@ -150,17 +195,16 @@ async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
                 "reason": "Neo4j driver could not be created.",
             }
 
-        await asyncio.wait_for(driver.verify_connectivity(), timeout=1.0)
-        async with driver.session(
-            database=getattr(settings, "neo4j_database", "neo4j")
-        ) as session:
-            result = await session.run(
-                "RETURN 1 AS connected, datetime() AS checked_at"
+        await asyncio.wait_for(driver.verify_connectivity(), timeout=timeout)
+        async with driver.session(database=cfg["database"]) as session:
+            result = await asyncio.wait_for(
+                session.run("RETURN 1 AS connected, datetime() AS checked_at"),
+                timeout=timeout,
             )
             record = await result.single()
 
         if record is None or record["connected"] != 1:
-            _CIRCUIT_TRIPPED_UNTIL = time.time() + 300.0
+            _CIRCUIT_TRIPPED_UNTIL = time.time() + 60.0
             _CIRCUIT_REASON = "Neo4j returned invalid connectivity result."
             return {
                 "connected": False,
@@ -169,13 +213,32 @@ async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
 
         checked_at = record["checked_at"]
         _CIRCUIT_TRIPPED_UNTIL = 0.0
+        _AUTH_LOGGED = False
         return {
             "connected": True,
-            "checked_at": checked_at.iso_format(),
+            "checked_at": checked_at.iso_format() if hasattr(checked_at, "iso_format") else str(checked_at),
         }
     except Exception as exc:
-        _CIRCUIT_TRIPPED_UNTIL = time.time() + 300.0
-        _CIRCUIT_REASON = _safe_error_message(exc)
+        err_code = getattr(exc, "code", None) or ""
+        safe_msg = _safe_error_message(exc)
+        if "Unauthorized" in err_code or "Unauthorized" in safe_msg or exc.__class__.__name__ == "AuthError":
+            _CIRCUIT_TRIPPED_UNTIL = time.time() + 300.0
+            _CIRCUIT_REASON = (
+                f"Neo4j authentication failed for user '{cfg['username']}' at '{host}'; "
+                "verify NEO4J_USERNAME/NEO4J_PASSWORD in .env."
+            )
+            if not _AUTH_LOGGED:
+                logger.warning(_CIRCUIT_REASON)
+                _AUTH_LOGGED = True
+            await close_neo4j_driver()
+            return {
+                "connected": False,
+                "neo4j_code": err_code or "Neo.ClientError.Security.Unauthorized",
+                "reason": _CIRCUIT_REASON,
+            }
+
+        _CIRCUIT_TRIPPED_UNTIL = time.time() + 60.0
+        _CIRCUIT_REASON = safe_msg
         return {
             "connected": False,
             "reason": _CIRCUIT_REASON,

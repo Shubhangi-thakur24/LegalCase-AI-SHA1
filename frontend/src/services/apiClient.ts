@@ -25,16 +25,18 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: ApiErrorCode;
   readonly fieldErrors: Record<string, string>;
+  readonly data?: Record<string, unknown>;
 
   constructor(
     message: string,
-    options: { status?: number; code?: ApiErrorCode; fieldErrors?: Record<string, string> } = {}
+    options: { status?: number; code?: ApiErrorCode; fieldErrors?: Record<string, string>; data?: Record<string, unknown> } = {}
   ) {
     super(message);
     this.name = "ApiError";
     this.status = options.status ?? 0;
     this.code = options.code ?? "unknown";
     this.fieldErrors = options.fieldErrors ?? {};
+    this.data = options.data;
   }
 }
 
@@ -44,6 +46,8 @@ export interface RequestOptions {
   /** Attach the bearer token and allow the refresh cycle. Default true. */
   auth?: boolean;
   signal?: AbortSignal;
+  /** Internal retry guard for transient service unavailability. */
+  _isRetry?: boolean;
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -172,7 +176,7 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
       method,
       headers,
       body: body === undefined ? undefined : isMultipart ? (body as FormData) : JSON.stringify(body),
-      credentials: auth ? "include" : "same-origin",
+      credentials: "include",
       signal,
     });
   } catch (error) {
@@ -185,11 +189,17 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
   }
 
   // A single silent refresh attempt, then the original request is replayed once.
-  if (response.status === 401 && auth && path !== "/auth/refresh" && token) {
+  if (response.status === 401 && auth && path !== "/auth/refresh") {
     const refreshed = await requestRefresh();
     if (refreshed) {
       return apiRequest<TResponse>(path, { ...options, auth: true });
     }
+  }
+
+  // A single silent retry on temporary 503 service unavailable (e.g. database pooler reconnecting)
+  if (response.status === 503 && !options._isRetry) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return apiRequest<TResponse>(path, { ...options, _isRetry: true });
   }
 
   const contentType = response.headers.get("content-type") ?? "";
@@ -205,6 +215,7 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
           status: response.status,
           code: code ?? topLevelCode ?? codeFromStatus(response.status),
           fieldErrors,
+          data: payload,
         });
       } catch (error) {
         if (error instanceof ApiError) throw error;
@@ -231,14 +242,20 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
   return (await response.json()) as TResponse;
 }
 
+const AUTH_BASE = "/auth";
+
 export const endpoints = {
-  login: "/auth/login",
-  register: "/auth/register",
-  refresh: "/auth/refresh",
-  logout: "/auth/logout",
-  me: "/auth/me",
-  verifyEmail: "/auth/verify-email",
-  resendVerification: "/auth/resend-verification",
-  forgotPassword: "/auth/forgot-password",
-  resetPassword: "/auth/reset-password",
+  login: `${AUTH_BASE}/login`,
+  register: `${AUTH_BASE}/register`,
+  firebaseLogin: `${AUTH_BASE}/firebase-login`,
+  refresh: `${AUTH_BASE}/refresh`,
+  logout: `${AUTH_BASE}/logout`,
+  me: `${AUTH_BASE}/me`,
+  verifyEmail: `${AUTH_BASE}/verify-email`,
+  resendVerification: `${AUTH_BASE}/resend-verification`,
+  sendEmailOtp: `${AUTH_BASE}/send-email-otp`,
+  sendPhoneOtp: `${AUTH_BASE}/send-phone-otp`,
+  verifyPhoneOtp: `${AUTH_BASE}/verify-phone-otp`,
+  forgotPassword: `${AUTH_BASE}/forgot-password`,
+  resetPassword: `${AUTH_BASE}/reset-password`,
 };

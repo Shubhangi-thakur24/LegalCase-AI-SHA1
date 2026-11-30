@@ -6,6 +6,7 @@ key is required. Results are never fabricated.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Optional
 
@@ -21,6 +22,40 @@ from backend.web_research.security import (
 )
 
 _SCI_SEARCH = "https://main.sci.gov.in/supremecourt/jdisp/Jdispmain.php"
+
+_DATE_META_ATTRS = (
+    {"name": "citation_publication_date"},
+    {"name": "date"},
+    {"name": "publication_date"},
+    {"property": "article:published_time"},
+)
+
+_DATE_RE = re.compile(r"\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
+
+
+def _extract_publication_date(element) -> Optional[str]:
+    """Extract a publication date from an HTML element where possible."""
+    for attrs in _DATE_META_ATTRS:
+        el = element.find("meta", attrs=attrs)
+        if el is not None and el.get("content"):
+            return str(el.get("content")).strip()
+
+    time_el = element.find("time")
+    if time_el is not None:
+        dt = time_el.get("datetime") or time_el.get_text(" ", strip=True)
+        if dt:
+            return dt.strip()
+
+    for el in element.find_all(class_=lambda c: bool(c) and "date" in " ".join(c)):
+        text = el.get_text(" ", strip=True)
+        if text:
+            return text
+
+    match = _DATE_RE.search(element.get_text(" ", strip=True))
+    if match:
+        return match.group(0)
+
+    return None
 
 
 class SupremeCourtConnector(SearchConnector):
@@ -89,6 +124,9 @@ class SupremeCourtConnector(SearchConnector):
 
             full_url = href if href.startswith("http") else f"https://main.sci.gov.in{href}"
 
+            container = link.parent or link
+            publication_date = _extract_publication_date(container)
+
             results.append(
                 SearchResult(
                     title=text or "Untitled",
@@ -98,6 +136,7 @@ class SupremeCourtConnector(SearchConnector):
                     retrieval_timestamp=time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
                     ),
+                    publication_date=publication_date,
                     raw={},
                 )
             )
@@ -111,12 +150,14 @@ class SupremeCourtConnector(SearchConnector):
         """Fetch a Supreme Court page and return its text content."""
 
         try:
-            response = await safe_fetch(
-                url,
-                client=httpx.AsyncClient(timeout=self.timeout_seconds),
-                timeout_seconds=self.timeout_seconds,
-                max_bytes=default_max_bytes(),
-            )
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await safe_fetch(
+                    url,
+                    client=client,
+                    allowed_hosts={"main.sci.gov.in", "sci.gov.in", "www.sci.gov.in"},
+                    timeout_seconds=self.timeout_seconds,
+                    max_bytes=default_max_bytes(),
+                )
         except Exception as exc:  # noqa: BLE001
             return FetchResult(
                 url=url,
@@ -140,6 +181,8 @@ class SupremeCourtConnector(SearchConnector):
                 ),
             )
 
+        publication_date = _extract_publication_date(soup)
+
         for tag in soup(["script", "style", "nav", "header", "footer"]):
             tag.decompose()
 
@@ -156,6 +199,7 @@ class SupremeCourtConnector(SearchConnector):
             retrieval_timestamp=time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             ),
+            publication_date=publication_date,
         )
 
     async def metadata(self, url: str) -> dict[str, Any]:
@@ -172,6 +216,7 @@ class SupremeCourtConnector(SearchConnector):
         return {
             "url": url,
             "title": fetch_result.title,
+            "publication_date": fetch_result.publication_date,
             "content_type": fetch_result.content_type,
             "status_code": fetch_result.status_code,
             "retrieved_at": fetch_result.retrieval_timestamp,

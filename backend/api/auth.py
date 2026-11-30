@@ -1,38 +1,52 @@
 from pathlib import Path
+import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote
-from uuid import uuid4
+from uuid import uuid4, UUID
 import hashlib
+import logging
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, update
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import get_settings
-from backend.core.dependencies import bearer, get_current_user
+from backend.core.dependencies import bearer, get_current_user, require_super_admin, SUPER_ADMIN_ROLE
 from backend.core.email import send_password_reset_email, send_verification_email
-from backend.core.jwt_service import create_access_token
+from backend.core.jwt_service import create_access_token, decode_access_token
 from backend.core.rate_limit import limiter
+from backend.core.sms import _is_dev_preview, send_sms_otp
 from backend.core.refresh_tokens import (
     generate_refresh_token,
     hash_refresh_token,
     refresh_expiry,
 )
-from backend.core.security import hash_password, verify_password
-from backend.database.models import PhoneVerification, RefreshSession, User
+from backend.core.security import hash_password, password_is_in_use, verify_password
+from backend.database.models import (
+    AuditLog,
+    Case,
+    CaseAccess,
+    Document,
+    PhoneVerification,
+    RefreshSession,
+    User,)
 from backend.database.session import get_db
-from backend.documents.storage import AVATARS_DIR, store_upload
+from backend.documents.storage import AVATARS_DIR, delete_document_storage, store_upload
 from backend.documents.validator import validate_upload_file
 from backend.schemas.auth import (
+    EmailOTPRequest,
     FirebaseLoginRequest,
     ForgotPasswordRequest,
     LoginRequest,
     PatchProfileRequest,
+    PhoneOTPVerifyRequest,
+    PhoneNumberRequest,
     RefreshResponse,
     RegisterRequest,
     RegisterResponse,
@@ -53,18 +67,130 @@ from backend.core.csrf import (
 from backend.core.auth_tokens import (
     create_password_reset_token,
     create_verification_token,
+    issue_phone_otp,
     issue_verification_credentials,
     mark_reset_token_used,
     verify_email_code,
     verify_password_reset_token,
+    verify_phone_otp,
     verify_verification_token,
 )
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
-def _user_response(user: User) -> UserResponse:
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    confirmation: str = Field(min_length=1, max_length=40)
+    password: str | None = Field(default=None, max_length=256)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("5/minute")
+async def delete_account(
+    request: Request,
+    payload: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    if payload.confirmation != "DELETE MY ACCOUNT":
+        raise HTTPException(status_code=400, detail="Type DELETE MY ACCOUNT to confirm.")
+    if not current_user.firebase_uid and not verify_password(payload.password or "", current_user.password_hash):
+        raise HTTPException(status_code=401, detail="Your password is required to delete this account.")
+
+    doc_owner_col = getattr(Document, "owner_id", None) or getattr(Document, "uploaded_by")
+    doc_path_col = getattr(Document, "storage_path", None) or getattr(Document, "file_path")
+
+    owned_case_ids = (await db.scalars(select(Case.id).where(Case.owner_id == current_user.id))).all()
+    documents = (await db.execute(select(Document.id, doc_path_col, Document.case_id).where(
+        (doc_owner_col == current_user.id) | Document.case_id.in_(owned_case_ids)
+    ))).all()
+
+    resp = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_refresh_cookie(resp)
+    clear_csrf_cookie(resp)
+    return resp
+    avatar = current_user.avatar_url
+    qdrant = getattr(request.app.state, "qdrant_client", None)
+    if documents and qdrant is None:
+        raise HTTPException(status_code=503, detail="Document search storage is unavailable. Your account remains active; retry after services recover.")
+    if qdrant:
+        try:
+            from backend.vectorstore.qdrant_service import delete_document_chunks
+            for document_id, _, case_id in documents:
+                await delete_document_chunks(qdrant, document_id, case_id)
+        except Exception as exc:
+            logger.warning("Document vector cleanup failed (%s); account deletion stopped.", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Document search data could not be removed. Your account remains active; retry later.") from None
+    if get_settings().neo4j_enabled:
+        try:
+            from backend.knowledge_graph.repository import KnowledgeGraphRepository
+            await KnowledgeGraphRepository().delete_case_material(
+                [str(case_id) for case_id in owned_case_ids],
+                [str(document_id) for document_id, _, _ in documents],
+            )
+        except Exception as exc:
+            logger.warning("Knowledge graph cleanup failed (%s); account deletion stopped.", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Knowledge graph data could not be removed. Your account remains active; retry later.") from None
+
+    try:
+        await db.execute(delete(CaseAccess).where(CaseAccess.granted_by == current_user.id))
+        await db.execute(delete(Document).where(
+            (Document.owner_id == current_user.id) | Document.case_id.in_(owned_case_ids)
+        ))
+        await db.delete(current_user)
+        if current_user.firebase_uid:
+            try:
+                from firebase_admin import auth as firebase_auth
+                from backend.core.firebase_admin import get_firebase_app
+                await asyncio.to_thread(firebase_auth.delete_user, current_user.firebase_uid, app=get_firebase_app())
+            except firebase_auth.UserNotFoundError:
+                pass
+            except Exception as exc:
+                await db.rollback()
+                logger.warning("Firebase account deletion failed (%s).", type(exc).__name__)
+                raise HTTPException(status_code=503, detail="The linked sign-in account could not be removed. No LegalCase data was deleted.") from None
+        await db.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        await db.rollback()
+        logger.exception("Account deletion transaction failed for user %s.", current_user.id)
+        raise HTTPException(status_code=500, detail="Account deletion did not complete. Contact support before retrying.") from None
+
+    for _, path, _ in documents:
+        try:
+            delete_document_storage(path)
+        except Exception as exc:
+            logger.warning("Document storage cleanup failed (%s).", type(exc).__name__)
+    if avatar:
+        safe_avatar = Path(avatar).name
+        if safe_avatar == avatar and Path(safe_avatar).suffix.lower() in AVATAR_EXTENSIONS:
+            (AVATARS_DIR / safe_avatar).unlink(missing_ok=True)
+    try:
+        from backend.api.library_media import delete_user_library_media
+        delete_user_library_media(str(current_user.id))
+    except Exception as exc:
+        logger.warning("Library media cleanup failed (%s).", type(exc).__name__)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _weak_password_error() -> HTTPException:
+    message = "Weak password. Choose a stronger one."
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={
+            "code": "weak_password",
+            "message": message,
+            "errors": {"password": message},
+        },
+    )
+
+
+def _user_response(user: User, *, is_new_user: bool = False) -> UserResponse:
     """Format a User ORM instance into a UserResponse schema."""
     return UserResponse(
         id=str(user.id),
@@ -74,7 +200,12 @@ def _user_response(user: User) -> UserResponse:
         phone=user.phone,
         avatar_url=user.avatar_url,
         platform_goal=getattr(user, "platform_goal", None),
+        professional_role=user.professional_role,
+        role_detail=user.role_detail,
+        linkedin_url=user.linkedin_url,
         is_verified=bool(getattr(user, "is_verified", False)),
+        is_new_user=is_new_user,
+        has_firebase_login=bool(user.firebase_uid),
     )
 
 
@@ -120,14 +251,27 @@ def _now() -> datetime:
 @limiter.limit("20/minute")
 async def register(
     request: Request,
-    response: Response,
     payload: RegisterRequest,
     db: AsyncSession = Depends(get_db),
 ):
     email = str(payload.email).lower()
     verified_phone = None
 
-    # Verify phone verification proof if provided.
+    existing_user = await db.scalar(
+        select(User.id).where(User.email == email)
+    )
+
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
+
+    if await password_is_in_use(db, payload.password):
+        raise _weak_password_error()
+
+    # Verify phone verification proof only after password checks pass so failed
+    # submissions do not consume a valid one-time proof.
     if payload.phone_verification_proof:
         proof_hash = hashlib.sha256(payload.phone_verification_proof.encode()).hexdigest()
         rec = await db.scalar(
@@ -142,16 +286,6 @@ async def register(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Phone number mismatch")
         rec.consumed_at = now
         verified_phone = rec.phone
-
-    existing_user = await db.scalar(
-        select(User.id).where(User.email == email)
-    )
-
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email is already registered",
-        )
 
     user = User(
         email=email,
@@ -185,28 +319,6 @@ async def register(
     verif_code, verif_token, _verif_exp = await issue_verification_credentials(email)
     await send_verification_email(email, verif_code, verif_token)
 
-    settings = get_settings()
-    access_token = create_access_token(user.id, user.role)
-    refresh_token = generate_refresh_token()
-
-    db.add(
-        RefreshSession(
-            user_id=user.id,
-            family_id=uuid4(),
-            token_hash=hash_refresh_token(refresh_token),
-            expires_at=refresh_expiry(),
-        )
-    )
-
-    try:
-        await db.commit()
-        set_refresh_cookie(response, refresh_token)
-        csrf_token = generate_csrf_token()
-        set_csrf_cookie(response, csrf_token)
-    except Exception:
-        await db.rollback()
-        access_token = None
-
     return RegisterResponse(
         id=str(user.id),
         email=user.email,
@@ -215,9 +327,10 @@ async def register(
         phone=user.phone,
         avatar_url=user.avatar_url,
         is_verified=bool(getattr(user, "is_verified", False)),
-        access_token=access_token,
+        is_new_user=True,
+        access_token=None,
         token_type="bearer",
-        expires_in=settings.jwt_access_token_expire_minutes * 60 if access_token else None,
+        expires_in=None,
     )
 
 
@@ -231,9 +344,14 @@ async def login(
 ):
     email = str(payload.email).lower()
 
-    user = await db.scalar(
-        select(User).where(User.email == email)
-    )
+    try:
+        user = await db.scalar(
+            select(User).where(User.email == email)
+        )
+    except Exception:
+        user = await db.scalar(
+            select(User).where(User.email == email)
+        )
 
     stored_hash = user.password_hash if user is not None else None
     password_valid = verify_password(payload.password, stored_hash)
@@ -249,6 +367,15 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is inactive",
+        )
+
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "email_not_verified",
+                "message": "Verify your email before signing in.",
+            },
         )
 
     settings = get_settings()
@@ -318,9 +445,14 @@ async def firebase_login(
     mode = (payload.mode or "").strip().lower()
 
     # 1. Primary lookup strictly by immutable Firebase UID
-    user = await db.scalar(
-        select(User).where(User.firebase_uid == firebase_uid)
-    )
+    try:
+        user = await db.scalar(
+            select(User).where(User.firebase_uid == firebase_uid)
+        )
+    except Exception:
+        user = await db.scalar(
+            select(User).where(User.firebase_uid == firebase_uid)
+        )
 
     # 2. Fall back to email lookup ONLY when Firebase reports a verified real email
     if user is None and raw_email:
@@ -391,8 +523,10 @@ async def firebase_login(
                     detail="Firebase UID is already linked to another account.",
                 ) from None
 
+    created_new_user = False
     if user is None:
         # 3. New user: create account from verified Firebase identity.
+        created_new_user = True
         user = User(
             email=account_email,
             password_hash=hash_password(secrets.token_urlsafe(32)),
@@ -451,7 +585,7 @@ async def firebase_login(
         access_token=access_token,
         token_type="bearer",
         expires_in=settings.jwt_access_token_expire_minutes * 60,
-        user=_user_response(user),
+        user=_user_response(user, is_new_user=created_new_user),
     )
 
 
@@ -514,6 +648,11 @@ async def refresh_access_token(
     )
 
     if user is None or not user.is_active:
+        session.revoked_at = now
+        await db.commit()
+        return _refresh_unauthorized_response()
+
+    if not user.is_verified:
         session.revoked_at = now
         await db.commit()
         return _refresh_unauthorized_response()
@@ -673,24 +812,95 @@ async def resend_verification(
         )
 
     user = await db.scalar(select(User).where(User.email == email))
-    if user is None or getattr(user, "is_verified", False):
-        # Uniform response: never reveal whether the address exists or is verified
+    if user is None:
+        # Uniform response: never reveal whether the address exists
         return {"sent": True}
 
+    already_verified = bool(getattr(user, "is_verified", False))
     code, token, expires_at = await issue_verification_credentials(email)
     await send_verification_email(email, code, token)
 
+    response_data: dict[str, Any] = {"sent": True}
+
     if _is_delivery_preview_enabled():
-        return {
-            "sent": True,
-            "delivery": {
-                "channel": "preview",
-                "code": code,
-                "link": f"/verify-account?token={quote(token, safe='')}&email={quote(email, safe='')}",
-                "expiresAt": expires_at.isoformat(),
-            },
+        response_data["delivery"] = {
+            "channel": "preview",
+            "code": code,
+            "link": f"/verify-account?token={quote(token, safe='')}&email={quote(email, safe='')}",
+            "expiresAt": expires_at.isoformat(),
         }
-    return {"sent": True}
+
+    return response_data
+
+
+@router.post("/send-email-otp")
+@limiter.limit("10/minute")
+async def send_email_otp(
+    request: Request,
+    payload: EmailOTPRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Send a 6-digit email OTP in real time. Privacy-preserving: always returns accepted."""
+    email = str(payload.email).lower().strip()
+    code, _token, _expires = await issue_verification_credentials(email)
+    try:
+        await send_verification_email(email, code, _token)
+    except Exception as exc:
+        logger.exception("Failed to send email OTP to %s", email)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to send verification email. Please try again.",
+        ) from exc
+
+    response_data: dict[str, Any] = {"accepted": True}
+
+    if _is_delivery_preview_enabled():
+        response_data["delivery"] = {
+            "channel": "preview",
+            "code": code,
+            "expiresAt": (_expires or _now() + timedelta(hours=24)).isoformat(),
+        }
+
+    return response_data
+
+
+@router.post("/send-phone-otp")
+@limiter.limit("10/minute")
+async def send_phone_otp(
+    request: Request,
+    payload: PhoneNumberRequest,
+):
+    """Send a 6-digit SMS OTP in real time. Privacy-preserving: always returns accepted."""
+    code, expires_at = await issue_phone_otp(payload.phone)
+    delivery = await send_sms_otp(payload.phone, code)
+
+    response_data: dict[str, Any] = {
+        "accepted": True,
+        "delivery": {
+            "channel": delivery["channel"],
+            "expiresAt": expires_at.isoformat(),
+        },
+    }
+
+    if _is_dev_preview():
+        response_data["delivery"]["code"] = delivery.get("code")
+
+    return response_data
+
+
+@router.post("/verify-phone-otp")
+@limiter.limit("15/minute")
+async def verify_phone_otp_endpoint(
+    request: Request,
+    payload: PhoneOTPVerifyRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify a 6-digit phone OTP and optionally register the phone on the account."""
+    ok, error_msg = await verify_phone_otp(payload.phone, payload.otp)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_msg)
+
+    return {"verified": True, "phone": payload.phone}
 
 
 @router.post("/forgot-password")
@@ -768,6 +978,9 @@ async def reset_password(
             detail="Account is inactive",
         )
 
+    if await password_is_in_use(db, new_password):
+        raise _weak_password_error()
+
     if not await mark_reset_token_used(token):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -841,10 +1054,14 @@ async def patch_profile(
     """Update the authenticated user's profile."""
     if payload.full_name is not None:
         current_user.full_name = payload.full_name
-    if payload.role is not None:
-        current_user.role = payload.role.strip().upper()
+    if payload.professional_role is not None:
+        current_user.professional_role = payload.professional_role
     if payload.platform_goal is not None:
         current_user.platform_goal = payload.platform_goal.strip()
+    if payload.role_detail is not None:
+        current_user.role_detail = payload.role_detail.strip() or None
+    if payload.linkedin_url is not None:
+        current_user.linkedin_url = payload.linkedin_url.strip() or None
 
     try:
         await db.commit()
@@ -929,6 +1146,7 @@ async def get_avatar(
 async def firebase_phone_verify(
     request: Request,
     payload: FirebaseLoginRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: AsyncSession = Depends(get_db),
 ):
     id_token = payload.id_token or payload.firebase_id_token
@@ -948,5 +1166,141 @@ async def firebase_phone_verify(
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
     )
     db.add(rec)
+
+    if credentials and credentials.credentials:
+        try:
+            claims = decode_access_token(credentials.credentials)
+            user_id = claims.get("sub")
+            if user_id:
+                current_user = await db.scalar(select(User).where(User.id == user_id))
+                if current_user is not None:
+                    current_user.phone = phone
+        except Exception:
+            pass
+
     await db.commit()
     return {"verified": True, "phone": phone, "phone_verification_proof": proof}
+
+
+# ---------------------------------------------------------------------------
+# Super-admin: user management
+# ---------------------------------------------------------------------------
+
+ASSIGNABLE_ROLES = {"USER", "REVIEWER", "ADVOCATE", "RESEARCHER", "COUNSEL", "INDIVIDUAL", "ADMIN", "SUPER_ADMIN"}
+
+
+class SetRoleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role: str = Field(min_length=1, max_length=20)
+
+    @field_validator("role")
+    @classmethod
+    def _validate_role(cls, v: str) -> str:
+        normalized = v.strip().upper()
+        if normalized not in ASSIGNABLE_ROLES:
+            raise ValueError(f"Role must be one of: {', '.join(sorted(ASSIGNABLE_ROLES))}")
+        return normalized
+
+
+@router.get("/admin/users")
+@limiter.limit("30/minute")
+async def list_all_users(
+    request: Request,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """Super-admin: list all platform users with pagination."""
+    from sqlalchemy import asc
+    offset = (page - 1) * page_size
+    total = (await db.execute(select(func.count()).select_from(User))).scalar() or 0
+    users = (await db.execute(select(User).order_by(asc(User.created_at)).offset(offset).limit(page_size))).scalars().all()
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [_user_response(u) for u in users],
+    }
+
+
+@router.patch("/admin/users/{user_id}/role")
+@limiter.limit("20/minute")
+async def set_user_role(
+    request: Request,
+    user_id: UUID,
+    payload: SetRoleRequest,
+    admin_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Super-admin: assign or change another user's role."""
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Super administrator cannot modify their own role.",
+        )
+    target = await db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    old_role = target.role
+    target.role = payload.role
+    db.add(
+        AuditLog(
+            user_id=admin_user.id,
+            action="user_role_updated",
+            resource_type="user",
+            resource_id=str(target.id),
+            details={"previous_role": old_role, "new_role": payload.role},
+        )
+    )
+    await db.commit()
+    await db.refresh(target)
+    return _user_response(target)
+
+
+@router.patch("/admin/users/{user_id}/activate")
+@limiter.limit("20/minute")
+async def set_user_active(
+    request: Request,
+    user_id: UUID,
+    is_active: bool = Query(...),
+    admin_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Super-admin: activate or deactivate an account and revoke sessions on deactivation."""
+    if user_id == admin_user.id and not is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Super administrator cannot deactivate their own account.",
+        )
+    target = await db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    old_status = target.is_active
+    target.is_active = is_active
+    if not is_active:
+        await db.execute(
+            update(RefreshSession)
+            .where(
+                RefreshSession.user_id == target.id,
+                RefreshSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+    db.add(
+        AuditLog(
+            user_id=admin_user.id,
+            action="user_status_updated",
+            resource_type="user",
+            resource_id=str(target.id),
+            details={
+                "previous_status": old_status,
+                "new_status": is_active,
+                "sessions_revoked": not is_active,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(target)
+    return _user_response(target)

@@ -1,4 +1,4 @@
-﻿"""Model registry for document intelligence."""
+"""Model registry for document intelligence."""
 
 from dataclasses import dataclass
 from typing import Any

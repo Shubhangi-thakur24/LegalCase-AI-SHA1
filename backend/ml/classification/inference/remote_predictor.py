@@ -1,4 +1,4 @@
-﻿"""HTTP adapter for a remotely hosted legal classification model."""
+"""HTTP adapter for a remotely hosted legal classification model."""
 
 import os
 from math import isfinite

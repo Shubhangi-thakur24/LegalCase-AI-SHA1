@@ -41,6 +41,14 @@ export function CaseDocumentList({ caseId, documents }: { caseId: string; docume
                 <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
                   {document.type && <span>{titleCase(document.type)}</span>}
                   {document.language && <LanguageBadge language={document.language} />}
+                  {(document.tags ?? []).slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                   {typeof document.pages === "number" && (
                     <span>{document.pages} {document.pages === 1 ? "page" : "pages"}</span>
                   )}

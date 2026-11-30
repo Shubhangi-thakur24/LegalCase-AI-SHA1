@@ -41,7 +41,7 @@ const ADMIN: NavItemDef[] = [
   { key: "nav_admin", to: "/workspace/admin", Icon: ShieldCheck },
 ];
 
-const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", reviewer: "Reviewer" };
+const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", super_admin: "Super Administrator", reviewer: "Reviewer" };
 
 function NavGroup({ groupKey, items, onNavigate }: { groupKey: TranslationKey; items: NavItemDef[]; onNavigate?: () => void }) {
   const { t } = useTranslation();
@@ -104,7 +104,7 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         <NavGroup groupKey="nav_matters" items={MATTERS} onNavigate={onNavigate} />
         <NavGroup groupKey="nav_intelligence" items={INTELLIGENCE} onNavigate={onNavigate} />
         <NavGroup groupKey="nav_practice" items={PRACTICE} onNavigate={onNavigate} />
-        {user?.role === "admin" && <NavGroup groupKey="nav_admin" items={ADMIN} onNavigate={onNavigate} />}
+        {user?.role === "super_admin" && <NavGroup groupKey="nav_admin" items={ADMIN} onNavigate={onNavigate} />}
         <NavGroup groupKey="nav_account" items={ACCOUNT} onNavigate={onNavigate} />
       </nav>
 
@@ -131,4 +131,3 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
     </aside>
   );
 }
-

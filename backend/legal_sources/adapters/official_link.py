@@ -1,4 +1,4 @@
-﻿"""The adapter for official portals that are reached by link.
+"""The adapter for official portals that are reached by link.
 
 Some of the official portals are not readable by machine. The Supreme
 Court's judgment search asks for a CAPTCHA, the Gazette requires a

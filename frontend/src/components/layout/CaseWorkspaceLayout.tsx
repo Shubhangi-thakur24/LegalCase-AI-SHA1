@@ -5,6 +5,8 @@ import { casesApi } from "@/api/cases";
 import type { CaseDetail } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
+import { useTranslation } from "@/context/LanguageContext";
+import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { formatRelative, isValidDate } from "@/utils/format";
 import { EASE } from "@/components/ui/Motion";
@@ -25,24 +27,28 @@ export function useCase(): CaseDetail {
   return value;
 }
 
-const TABS = [
-  { label: "Overview", path: "", end: true },
-  { label: "Documents", path: "documents" },
-  { label: "Analytics", path: "analytics" },
-  { label: "Export", path: "export" },
-  { label: "Archive & restore", path: "archive" },
-  { label: "Team", path: "team" },
-  { label: "Timeline", path: "timeline" },
-  { label: "Analysis", path: "analysis" },
-  { label: "Similar Cases", path: "similar-cases" },
-  { label: "Chat", path: "chat" },
-  { label: "Courtroom", path: "courtroom" },
+const PRIMARY_TABS: Array<{ label: TranslationKey; path: string; end?: boolean }> = [
+  { label: "tab_overview", path: "", end: true },
+  { label: "tab_documents", path: "documents" },
+  { label: "tab_analysis", path: "analysis" },
+  { label: "nav_drafting_studio", path: "editor" },
+  { label: "tab_chat", path: "chat" },
+  { label: "tab_courtroom", path: "courtroom" },
+];
+const SECONDARY_TABS: Array<{ label: TranslationKey; path: string }> = [
+  { label: "tab_analytics", path: "analytics" },
+  { label: "tab_similar", path: "similar-cases" },
+  { label: "tab_timeline", path: "timeline" },
+  { label: "tab_team", path: "team" },
+  { label: "tab_export", path: "export" },
+  { label: "tab_archive", path: "archive" },
 ];
 
 export default function CaseWorkspaceLayout() {
   const { caseId = "" } = useParams();
   const location = useLocation();
   const reduce = useReducedMotion();
+  const { t } = useTranslation();
   const { setCaseTitle } = useShell();
   const { setActiveMatter } = useActiveMatter();
   const resource = useResource((signal) => casesApi.get(caseId, signal), [caseId], { subject: "this case" });
@@ -99,20 +105,20 @@ export default function CaseWorkspaceLayout() {
                     {isValidDate(detail.updatedAt) && <span>Updated {formatRelative(detail.updatedAt)}</span>}
                   </div>
                 </div>
-                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                  <ButtonLink to={`/cases/${caseId}/documents`} size="sm" variant="secondary" className="w-full sm:w-auto">
+                <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+                  <ButtonLink to={`/cases/${caseId}/documents`} size="sm" variant="secondary" className="w-full whitespace-nowrap sm:w-auto">
                     Upload document
                   </ButtonLink>
-                  <ButtonLink to={`/cases/${caseId}/chat`} size="sm" className="w-full sm:w-auto">
+                  <ButtonLink to={`/cases/${caseId}/chat`} size="sm" className="w-full whitespace-nowrap sm:w-auto">
                     Ask about this case
                   </ButtonLink>
                 </div>
               </div>
 
-              <nav aria-label="Case sections" className="no-scrollbar -mb-px flex gap-6 overflow-x-auto">
-                {TABS.map((tab) => (
+              <nav aria-label="Case sections" className="-mb-px flex flex-wrap items-center gap-x-6 gap-y-2">
+                {PRIMARY_TABS.map((tab) => (
                   <NavLink
-                    key={tab.label}
+                    key={tab.path}
                     to={tab.path ? `/cases/${caseId}/${tab.path}` : `/cases/${caseId}`}
                     end={tab.end}
                     className={({ isActive }) =>
@@ -122,9 +128,21 @@ export default function CaseWorkspaceLayout() {
                       )
                     }
                   >
-                    {tab.label}
+                    {t(tab.label)}
                   </NavLink>
                 ))}
+                <details className="group relative shrink-0">
+                  <summary className="cursor-pointer list-none border-b-2 border-transparent pb-3 text-[13px] font-semibold text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass">
+                    {t("tab_more_sections")} <span aria-hidden="true">⌄</span>
+                  </summary>
+                  <div className="absolute right-0 top-full z-20 min-w-48 rounded border border-line bg-paper p-1 shadow-paper">
+                    {SECONDARY_TABS.map((tab) => (
+                      <NavLink key={tab.path} to={`/cases/${caseId}/${tab.path}`} className={({ isActive }) => cn("block rounded px-3 py-2 text-[12.5px]", isActive ? "bg-ivory font-semibold text-ink" : "text-muted hover:bg-ivory hover:text-ink")}>
+                        {t(tab.label)}
+                      </NavLink>
+                    ))}
+                  </div>
+                </details>
               </nav>
             </header>
 

@@ -13,8 +13,8 @@ import { LegalProvisionBadge, Pill, PrivacyBadge } from "@/components/legal/Badg
  * a legal outcome or probability. The raw number is displayed verbatim because the
  * backend's score scale (0–1 vs 0–100) is not part of the contract.
  */
-function RelevanceValue({ value }: { value: number | null | undefined }) {
-  if (value === undefined || value === null || Number.isNaN(value)) {
+function RelevanceValue({ value }: { value: number | string | null | undefined }) {
+  if (value === undefined || value === null || Number.isNaN(Number(value))) {
     return <span className="text-[12px] text-muted">Not provided</span>;
   }
   return <span className="font-mono text-[14px] font-semibold text-ink">{String(value)}</span>;
@@ -98,8 +98,8 @@ export default function SimilarCasesPage() {
                       )}
                       {item.provisions && item.provisions.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-1.5">
-                          {item.provisions.map((provision) => (
-                            <LegalProvisionBadge key={provision} provision={provision} />
+                        {item.provisions.map((provision, index) => (
+                            <LegalProvisionBadge key={`${item.id}-provision-${index}`} provision={typeof provision === "string" ? provision : [provision.provision || provision.section, provision.act].filter(Boolean).join(" · ") || "Provision"} />
                           ))}
                         </div>
                       )}
@@ -118,6 +118,11 @@ export default function SimilarCasesPage() {
                           </span>
                           “{item.excerpt}”
                         </blockquote>
+                      )}
+                      {item.comparison?.overall_assessment && (
+                        <p className="mt-3 max-w-2xl border-l-2 border-navy/30 pl-3 text-[13px] leading-relaxed text-ink/80">
+                          <span className="font-semibold">AI comparison · </span>{item.comparison.overall_assessment}
+                        </p>
                       )}
                     </div>
 

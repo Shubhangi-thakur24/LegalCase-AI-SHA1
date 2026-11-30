@@ -71,12 +71,36 @@ coverage/
 test-results/
 playwright-report/
 
-# Logs and temporary files
+# Logs, stack dumps, and temporary files
 *.log
 logs/
 tmp/
 temp/
 *.tmp
+*.stackdump
+
+# Ad-hoc root scratch files and developer debug scripts
+scratch*
+scratch_*
+audit_*.py
+check_*.py
+!scripts/check_secrets.py
+fix*.py
+fix*.bat
+fix_*.bat
+fix_api.ps1
+run_fix.bat
+list_*.py
+find_*.py
+detailed_route_map.py
+fast_repo_survey.py
+crosswalk_audit.py
+update_orchestrator.py
+temp_*.py
+extract_*.py
+project-structure.txt
+*.tmp.mjs
+.tmp-*
 
 # Uploaded legal documents and extracted data
 uploads/
@@ -118,3 +142,23 @@ alembic/__pycache__/
 # Additional temporary file patterns
 *.bak
 *.stackdump
+
+# Archives / zips
+*.zip
+
+# Coding agent / tooling files and folders
+.agent/
+.agents/
+.claude/
+.superpowers/
+.specify/
+AGENTS.md
+skills-lock.json
+
+# Duplicate backend copy and extracted/runtime data
+backend (2)/
+temp_open_india_law/
+temp_open_law/
+private_storage/
+claude-seo/
+backups/

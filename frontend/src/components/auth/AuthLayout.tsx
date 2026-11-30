@@ -2,12 +2,9 @@ import { useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { Languages, Scale, ShieldCheck } from "lucide-react";
-import courtroomImg from "@/assets/courtroom-interior.jpg";
 import { cn } from "@/utils/cn";
 import { EASE } from "@/components/ui/Motion";
-import { useAuth } from "@/hooks/useAuth";
 import { ARTICLES, CONSTITUTION } from "@/content/legalReferences";
-import { AuthModeBadge } from "./AuthModeBadge";
 
 export interface AuthVisualCopy {
   eyebrow: string;
@@ -88,7 +85,6 @@ export interface AuthLayoutProps {
 export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual, size = "default" }: AuthLayoutProps) {
   const reduce = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
-  const { providerMode } = useAuth();
 
   return (
     <div className="min-h-screen bg-ivory lg:grid lg:min-h-screen lg:grid-cols-[1.08fr_1fr] xl:grid-cols-[1.15fr_1fr]">
@@ -98,15 +94,9 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual,
         className="relative hidden overflow-hidden bg-navy text-ivory lg:flex lg:flex-col lg:justify-between"
         aria-hidden="true"
       >
-        <motion.img
-          src={courtroomImg}
-          alt=""
-          initial={reduce ? false : { scale: 1.1, opacity: 0 }}
-          animate={{ scale: 1, opacity: 0.22 }}
-          transition={{ duration: 2.2, ease: EASE }}
-          className="absolute inset-0 h-full w-full object-cover will-change-transform"
-        />
         <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-navy via-navy/92 to-walnut-deep/90" />
+        <div aria-hidden className="absolute -right-24 top-1/4 h-96 w-96 rounded-full border border-brass-light/10" />
+        <div aria-hidden className="absolute right-0 top-0 h-full w-px bg-ivory/[0.06]" />
         <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-brass/45" />
         <div aria-hidden className="absolute inset-y-0 right-0 w-px bg-ivory/10" />
 
@@ -155,7 +145,6 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual,
 
       {/* ---------------- Mobile visual band ---------------- */}
       <div className="relative overflow-hidden bg-navy text-ivory lg:hidden" aria-hidden="true">
-        <img src={courtroomImg} alt="" className="absolute inset-0 h-full w-full object-cover opacity-20" />
         <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-navy via-navy/90 to-walnut-deep/85" />
         <div aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-brass/45" />
         <div className="relative px-6 pb-7 pt-8">
@@ -202,15 +191,6 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual,
           <div className="mt-9">{children}</div>
 
           {footer && <div className="mt-9 border-t border-line pt-6">{footer}</div>}
-
-          <AuthModeBadge className="mt-8" />
-
-          <p className="mt-4 text-[11.5px] leading-relaxed text-muted">
-            {providerMode === "local"
-              ? "Sign-in sessions are short-lived and kept on this device only. "
-              : "Protected by short-lived access tokens and secure, httpOnly refresh cookies. "}
-            LegalCase AI is a research and understanding aid, not a substitute for professional legal advice.
-          </p>
         </div>
       </main>
     </div>

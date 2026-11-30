@@ -1,0 +1,15 @@
+{
+  "model_name": "xlm-roberta-base",
+  "training_epochs_completed": 3,
+  "original_learning_rate": 2e-05,
+  "num_labels": 29,
+  "validation_size": 1074,
+  "validation_precision_standard": 0.819,
+  "validation_recall_standard": 0.8843,
+  "validation_f1_standard": 0.8504,
+  "validation_precision_constrained": 0.8549,
+  "validation_recall_constrained": 0.8912,
+  "validation_f1_constrained": 0.8727,
+  "invalid_bio_transitions_constrained": 0,
+  "decoding": "BIO-constrained Viterbi"
+}

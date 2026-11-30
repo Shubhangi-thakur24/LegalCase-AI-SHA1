@@ -59,8 +59,8 @@ export function ResetPasswordForm() {
     } catch (error) {
       const payload = toAuthError(error, "We could not update your password. Please try again.");
 
-      if (payload.code === "weak_password") {
-        setError("password", { message: payload.fieldErrors?.password ?? payload.message }, { shouldFocus: true });
+      if (payload.code === "weak_password" || payload.fieldErrors?.password || payload.fieldErrors?.new_password) {
+        setError("password", { type: "server", message: "Weak password. Choose a stronger one." }, { shouldFocus: true });
         return;
       }
 
@@ -138,7 +138,7 @@ export function ResetPasswordForm() {
                 autoFocus
                 {...register("password")}
               />
-              <PasswordStrength value={password ?? ""} />
+              <PasswordStrength value={password ?? ""} forceWeak={errors.password?.type === "server"} />
             </motion.div>
 
             <motion.div variants={STEP} transition={{ duration: 0.6, ease: EASE }}>

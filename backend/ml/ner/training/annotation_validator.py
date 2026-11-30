@@ -1,4 +1,4 @@
-﻿"""Validate legal NER annotations before tokenization and training."""
+"""Validate legal NER annotations before tokenization and training."""
 
 from collections.abc import Iterable, Mapping
 from typing import Any

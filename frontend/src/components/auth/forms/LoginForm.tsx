@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/hooks/useAuth";
+import { authDestination } from "@/utils/authDestination";
 import { loginSchema, type LoginValues } from "@/validation/authSchemas";
 import { EASE } from "@/components/ui/Motion";
 import { AuthAlert } from "../AuthAlert";
@@ -83,7 +84,6 @@ export function LoginForm({ intended }: LoginFormProps) {
     signInWithProvider,
     dismissNotice,
     toAuthError,
-    providerMode,
     firebaseAvailable,
   } = useAuth();
 
@@ -129,8 +129,7 @@ export function LoginForm({ intended }: LoginFormProps) {
 
     try {
       const signedInUser = await signIn(values);
-      const nextDest = (!signedInUser.platformGoal || signedInUser.role === "member") ? "/onboarding" : destination;
-      navigate(nextDest, { replace: true });
+      navigate(authDestination(signedInUser, destination), { replace: true });
     } catch (error) {
       const payload = toAuthError(
         error,
@@ -152,9 +151,9 @@ export function LoginForm({ intended }: LoginFormProps) {
           break;
         case "email_not_verified":
           setFeedback({
-            title: "Account not activated",
-            detail:
-              "This account has not been activated yet. Please contact your workspace administrator.",
+            title: "Verify your email",
+            detail: "Check your inbox or request a new verification code to activate your account.",
+            action: { label: "Verify email", to: `/verify-account?email=${encodeURIComponent(values.email)}` },
           });
           break;
 
@@ -223,11 +222,9 @@ export function LoginForm({ intended }: LoginFormProps) {
     setFeedback(null);
     setSocialError(null);
     setSocialLoading(true);
-
     try {
-      const signedInUser = await signInWithProvider("google", { mode: "login" });
-      const nextDest = (!signedInUser.platformGoal || signedInUser.role === "member") ? "/onboarding" : destination;
-      navigate(nextDest, { replace: true });
+      await signInWithProvider("google", { mode: "login" });
+      navigate("/auth/continue", { replace: true, state: { from: destination } });
     } catch (error) {
       const payload = toAuthError(
         error,
@@ -303,7 +300,7 @@ export function LoginForm({ intended }: LoginFormProps) {
           </p>
         </header>
 
-        {(firebaseAvailable || providerMode === "firebase") && (
+        {firebaseAvailable && (
           <div className="mb-5">
             <button
               type="button"

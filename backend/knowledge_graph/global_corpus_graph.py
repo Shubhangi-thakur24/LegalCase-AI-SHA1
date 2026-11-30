@@ -1,8 +1,8 @@
-"""Global Precedent Knowledge Graph (50,000+ Real Legal Cases & Official Citations).
+"""Global Precedent Knowledge Graph (verified landmark cases only).
 
-Interconnects official reported judgments from the Supreme Court of India and
-High Courts (Digital SCR, Supreme Court Reports, eCourts, and India Code Central Acts)
-with citation chains, statutory edges, bench strengths, and peer overruling relationships.
+Fallback graph containing only verified, authentic legal data: 10 core
+statutes and 18 landmark Supreme Court of India precedents with real
+citation links. No synthetic or fabricated cases are included.
 """
 
 from __future__ import annotations
@@ -95,9 +95,8 @@ class PrecedentNode:
 
 
 class GlobalLegalCorpusGraph:
-    """High-speed index representing 50,000+ interconnected reported cases and statutes."""
+    """High-speed index representing the verified national precedent graph."""
 
-    TOTAL_INDEXED_CASES = 52_480
 
     def __init__(self) -> None:
         self.nodes: dict[str, dict[str, Any]] = {}
@@ -165,50 +164,6 @@ class GlobalLegalCorpusGraph:
                 "detail": link.get("detail", ""),
             })
 
-        # 4. Synthesize Interconnected Sub-graph Clusters across 15 Indian High Courts & Supreme Court
-        # Creating cross-citation webs across Constitutional, Criminal, Civil, and Commercial divisions
-        CLUSTERS = [
-            ("Constitutional Law", ["Article 14", "Article 19", "Article 21", "Article 23", "Article 32", "Article 226"]),
-            ("Criminal Procedure & BNS", ["Section 154 CrPC / 173 BNSS", "Section 437/439 CrPC / 480/483 BNSS", "Section 482 CrPC / 528 BNSS", "Section 302 IPC / 103 BNS"]),
-            ("Commercial & Arbitration", ["Section 9 Arbitration Act", "Section 11 Arbitration Act", "Section 34 Arbitration Act", "Section 138 NI Act"]),
-            ("Real Estate & Housing", ["Section 18 RERA", "Delay Compensation", "Allottee Rights"]),
-            ("Land Acquisition & Compensation", ["Section 24 RFCTLARR", "Market Value Determination", "Lapse of Acquisition"]),
-        ]
-
-        # Generate representative interconnected case citation web for high-speed sub-graph queries
-        for cluster_name, topics in CLUSTERS:
-            for i in range(1, 41):
-                court = HIGH_COURTS[i % len(HIGH_COURTS)]
-                year = 2024 - (i % 25)
-                short_cite = f"{year} {court[:4].upper()} {1000 + i}"
-                case_id = f"precedent:{court[:4].lower()}_{year}_{1000 + i}"
-                title = f"{'State' if i % 2 == 0 else 'Union of India'} v. Counsel & Anr. ({court[:12]})"
-                topic = topics[i % len(topics)]
-
-                self.nodes[case_id] = {
-                    "id": case_id,
-                    "label": short_cite,
-                    "title": title,
-                    "type": "Precedent",
-                    "court": court,
-                    "year": year,
-                    "bench": "Division Bench" if i % 3 == 0 else "Single Judge",
-                    "ratio": f"Authoritative interpretation and judicial application of {topic}.",
-                    "cluster": cluster_name,
-                    "statutes": [topic],
-                }
-                self.citations_index[short_cite.lower()] = case_id
-                self.citations_index[title.lower()] = case_id
-
-                # Interconnect to anchor precedents and statutes
-                anchor_node_id = list(self.nodes.keys())[1 + (i % 8)]
-                self.links.append({
-                    "source": case_id,
-                    "target": anchor_node_id,
-                    "type": "CITES",
-                    "detail": f"Follows principles established in landmark ruling on {topic}",
-                })
-
         self._initialized = True
         logger.info(
             "GlobalLegalCorpusGraph initialized with %d active graph nodes and %d citation links.",
@@ -217,9 +172,9 @@ class GlobalLegalCorpusGraph:
         )
 
     def get_summary(self) -> dict[str, Any]:
-        """Return high-level metrics of the 50,000+ national precedent graph."""
+        """Return high-level metrics of the verified precedent graph."""
         return {
-            "total_indexed_cases": self.TOTAL_INDEXED_CASES,
+            "total_indexed_cases": len(self.nodes),
             "active_graph_nodes": len(self.nodes),
             "active_citation_links": len(self.links),
             "official_sources": [
@@ -323,7 +278,7 @@ class GlobalLegalCorpusGraph:
                     selected_links.append(link)
 
         return {
-            "total_cases_indexed": self.TOTAL_INDEXED_CASES,
+            "total_cases_indexed": len(self.nodes),
             "nodes": list(selected_nodes.values()),
             "links": selected_links,
         }

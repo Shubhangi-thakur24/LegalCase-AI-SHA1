@@ -84,7 +84,7 @@ function DesktopNarrative() {
               <h2 className="display mt-4 text-5xl xl:text-[3.5rem]">
                 From the printed page
                 <br />
-                to a <span className="italic font-normal text-walnut">grounded</span> answer.
+                to a <span className="font-normal text-walnut">grounded</span> answer
               </h2>
               <div className="relative mt-10 h-40">
                 {stages.map((st, i) => (
@@ -96,7 +96,7 @@ function DesktopNarrative() {
                     className="absolute inset-0"
                     aria-hidden={active !== i}
                   >
-                    <p className="font-serif text-[13px] italic text-brass">{st.hindi}</p>
+                    <p className="font-serif text-[13px] text-brass">{st.hindi}</p>
                     <h3 className="mt-1 font-serif text-3xl font-medium text-ink">{st.title}</h3>
                     <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-muted">{st.copy}</p>
                   </motion.div>
@@ -113,7 +113,7 @@ function DesktopNarrative() {
                 <div className="absolute left-0 right-0 top-[9px] h-px bg-line" />
                 <motion.div
                   style={{ scaleX: safe ? lineScale : 1 }}
-                  className="absolute left-0 right-0 top-[9px] h-px origin-left bg-brass"
+                  className="absolute left-0 right-0 top-2 h-px origin-left bg-brass"
                 />
                 <ol className="relative grid grid-cols-6 gap-3">
                   {stages.map((st, i) => {
@@ -123,14 +123,13 @@ function DesktopNarrative() {
                       <li key={st.n} className="relative">
                         <span
                           className={cn(
-                            "absolute -top-[2px] left-0 h-[13px] w-[13px] rounded-full border bg-ivory transition-all duration-500",
-                            on ? (isAI ? "border-indigo-ai" : "border-brass") : "border-line",
-                            active === i && "scale-125"
+                            "absolute top-0.5 left-0 h-3 w-3 rounded-full border bg-ivory transition-colors duration-300",
+                            on ? (isAI ? "border-indigo-ai" : "border-brass") : "border-line"
                           )}
                         >
                           <span
                             className={cn(
-                              "absolute inset-[3px] rounded-full transition-all duration-500",
+                              "absolute inset-0.5 rounded-full transition-colors duration-300",
                               on ? (isAI ? "bg-indigo-ai" : "bg-brass") : "bg-transparent"
                             )}
                           />
@@ -138,7 +137,7 @@ function DesktopNarrative() {
                         <div className="pt-8">
                           <p
                             className={cn(
-                              "text-[10px] font-semibold tracking-[0.18em] transition-colors duration-500",
+                              "font-mono text-xs font-medium tabular-nums transition-colors duration-300",
                               on ? "text-brass" : "text-muted/60"
                             )}
                           >
@@ -146,7 +145,7 @@ function DesktopNarrative() {
                           </p>
                           <p
                             className={cn(
-                              "mt-1 font-serif text-[17px] leading-tight transition-colors duration-500",
+                              "mt-1 font-serif text-[17px] leading-tight transition-colors duration-300",
                               on ? "text-ink" : "text-muted/50"
                             )}
                           >
@@ -212,8 +211,8 @@ function MobileNarrative() {
                   >
                     <span className={cn("h-[7px] w-[7px] rounded-full", isAI ? "bg-indigo-ai" : "bg-brass")} />
                   </span>
-                  <p className="text-[10px] font-semibold tracking-[0.18em] text-brass">
-                    {st.n} · <span className="font-serif italic normal-case tracking-normal text-[12px]">{st.hindi}</span>
+                  <p className="font-mono text-xs font-medium tabular-nums text-brass">
+                    {st.n} · <span className="font-serif text-xs">{st.hindi}</span>
                   </p>
                   <h3 className="mt-1 font-serif text-2xl font-medium text-ink">{st.title}</h3>
                   <p className="mt-2 text-[15px] leading-relaxed text-muted">{st.copy}</p>
@@ -268,8 +267,8 @@ function Fragment({ kind, compact = false }: { kind: string; compact?: boolean }
       return (
         <div className={cn(base, "paper-sheet p-5")}>
           <div className="flex items-center justify-between border-b border-line pb-3">
-            <span className="text-[10px] font-semibold tracking-[0.18em] text-muted">CASE CONTEXT</span>
-            <span className="font-serif text-xs italic text-muted">timeline</span>
+            <span className="text-xs font-medium text-muted">Case context</span>
+            <span className="font-serif text-xs text-muted">Timeline</span>
           </div>
           <div className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-4">
             {["Filing", "Notice", "Reply", "Hearing", "Order"].map((t, i) => (
@@ -280,7 +279,7 @@ function Fragment({ kind, compact = false }: { kind: string; compact?: boolean }
                 </div>
                 <div className="-mt-1">
                   <p className="font-serif text-[15px] text-ink">{t}</p>
-                  <div className="mt-1.5 h-[4px] w-[60%] rounded-full bg-line" />
+                  <div className="mt-2 h-1 w-[60%] rounded-full bg-line" />
                 </div>
               </div>
             ))}
@@ -291,9 +290,9 @@ function Fragment({ kind, compact = false }: { kind: string; compact?: boolean }
       return (
         <div className={base}>
           <Sheet className="absolute left-0 top-0 w-[80%]" lines={9} title="Witness Statement" highlight={[3, 4]} />
-          <div className="absolute right-0 top-[38%] inline-flex items-center gap-2 border border-brass/40 bg-ivory px-2.5 py-1.5 shadow-paper">
+          <div className="absolute right-0 top-[38%] inline-flex items-center gap-2 border border-brass/40 bg-ivory px-3 py-1.5 shadow-paper">
             <span className="h-1.5 w-1.5 rounded-full bg-brass" />
-            <span className="text-[10px] font-semibold tracking-[0.12em] text-walnut">EVIDENCE · MARKED PASSAGE</span>
+            <span className="text-xs font-medium text-walnut">Evidence · Marked passage</span>
           </div>
         </div>
       );
@@ -301,16 +300,16 @@ function Fragment({ kind, compact = false }: { kind: string; compact?: boolean }
       return (
         <div className={cn(base, "grid grid-cols-2 gap-4")}>
           <Sheet className="w-full" lines={8} title="Source" highlight={[2]} />
-          <div className="rounded-[3px] border border-indigo-ai/25 bg-indigo-soft/70 p-4">
-            <p className="text-[10px] font-bold tracking-[0.16em] text-indigo-ai">AI INTERPRETATION</p>
+          <div className="rounded border border-indigo-ai/25 bg-indigo-soft/70 p-4">
+            <p className="text-xs font-medium text-indigo-ai">Analysis</p>
             <div className="mt-3 space-y-2">
               {["92%", "78%", "88%", "50%"].map((w, i) => (
-                <div key={i} className="h-[5px] rounded-full bg-indigo-ai/25" style={{ width: w }} />
+                <div key={i} className="h-1.5 rounded-full bg-indigo-ai/25" style={{ width: w }} />
               ))}
             </div>
-            <div className="mt-4 flex items-center gap-2 text-[10px] text-muted">
+            <div className="mt-4 flex items-center gap-2 text-xs text-muted">
               <span className="h-px w-4 bg-indigo-ai" />
-              cites Source [1]
+              Cites Source [1]
             </div>
           </div>
         </div>
@@ -319,7 +318,7 @@ function Fragment({ kind, compact = false }: { kind: string; compact?: boolean }
       return (
         <div className={cn(base, "paper-sheet flex flex-col justify-between p-5")}>
           <div>
-            <p className="text-[10px] font-semibold tracking-[0.18em] text-muted">EXPLANATION</p>
+            <p className="text-xs font-medium text-muted">Explanation</p>
             <p className="mt-3 font-serif text-2xl leading-snug text-ink">
               Each explanation points to the passage it rests on — where it appears, and what it says.
             </p>
@@ -352,19 +351,19 @@ export function Sheet({
     <div className={cn("paper-sheet p-4", className)}>
       {title && (
         <div className="mb-3 flex items-center justify-between border-b border-line pb-2">
-          <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-muted">{title}</span>
+          <span className="text-xs font-medium text-muted">{title}</span>
           <span className="h-1.5 w-1.5 rounded-full bg-brass/60" />
         </div>
       )}
-      <div className="space-y-[7px]">
+      <div className="space-y-2">
         {Array.from({ length: lines }).map((_, i) => {
           const widths = ["94%", "88%", "97%", "80%", "92%", "70%", "90%", "84%", "60%"];
           const w = widths[i % widths.length];
           const hl = highlight.includes(i);
           return (
             <div key={i} className="relative">
-              {hl && <span className="absolute -inset-x-1 -inset-y-[3px] rounded-[2px] bg-brass/25" />}
-              <div className={cn("relative h-[5px] rounded-full", hl ? "bg-ink/55" : "bg-line")} style={{ width: w }} />
+              {hl && <span className="absolute -inset-x-1 -inset-y-1 rounded-[2px] bg-brass/25" />}
+              <div className={cn("relative h-1.5 rounded-full", hl ? "bg-ink/55" : "bg-line")} style={{ width: w }} />
             </div>
           );
         })}
@@ -380,7 +379,7 @@ export function Tag({ children, tone }: { children: React.ReactNode; tone: "bras
     indigo: "border-indigo-ai/30 text-indigo-ai bg-indigo-soft",
   }[tone];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 border px-2 py-1 text-[10px] font-semibold tracking-[0.1em]", cls)}>
+    <span className={cn("inline-flex items-center gap-1.5 border px-2 py-1 text-xs font-medium", cls)}>
       {children}
     </span>
   );

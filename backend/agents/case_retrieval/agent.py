@@ -1,8 +1,12 @@
-"""The agent that reads live court records.
+"""Milaan — the agent that retrieves and ranks legal case records.
 
-The agent searches the eCourtsIndia register and reports the records it
-received. It never claims that the text of an order or a judgment was
-read: a register search returns metadata about a case, and the text of a
+The agent searches the eCourtsIndia register, filters the records it
+receives by the metadata the register actually carries, orders them by a
+deterministic relevance score, removes records that repeat one another,
+and reports the ranked result with the provenance of every record.
+
+It never claims that the text of an order or a judgment was read: a
+register search returns metadata about a case, and the text of a
 document is a separate retrieval that this agent does not perform.
 
 Only the docket identifiers of an authorized case are ever sent to the
@@ -11,6 +15,10 @@ inside the platform and are never handed to a third party.
 
 The agent is deterministic. The same query against the same register
 state produces the same result, and no language model is involved.
+
+Milaan does not synthesise a legal answer, verify a citation, or decide
+whether a case was correctly decided. It retrieves and ranks, and it
+hands the evidence to whoever does that work.
 """
 
 from __future__ import annotations
@@ -22,14 +30,20 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from backend.agent_orchestration.base import BaseAgent
-from backend.agent_orchestration.context import AgentContext
-from backend.agent_orchestration.enums import (
+from backend.agents.base import BaseAgent
+from backend.agents.case_retrieval.filters import (
+    SUPPORTED_FILTERS,
+    UNSUPPORTED_FILTERS,
+    apply_filters,
+    rank_records,
+)
+from backend.agents.context import AgentContext
+from backend.agents.enums import (
     AgentStatus,
     SourceType,
     VerificationStatus,
 )
-from backend.agent_orchestration.schemas import (
+from backend.agents.schemas import (
     AgentInput,
     AgentResult,
     EvidenceItem,
@@ -53,7 +67,16 @@ logger = logging.getLogger(__name__)
 
 ECOURTS_AGENT_ID = "ecourts"
 
+# The identifier of Milaan in the agent registry. The court register is
+# where Milaan retrieves from today; the identifier names the agent, not
+# the provider.
+MILAAN_AGENT_ID = "case_retrieval"
+
 RETRIEVAL_METHOD = "ecourtsindia_api"
+
+# How the records the register returned were ordered. The score is a
+# metadata relevance signal, not a measure of legal authority.
+RANKING_METHOD = "register_metadata_relevance"
 
 DEFAULT_PAGE_SIZE = 5
 
@@ -112,10 +135,10 @@ ERROR_MESSAGES = {
 }
 
 
-class ECourtsAgent(BaseAgent):
-    """Reads live court records from the court register."""
+class MilaanAgent(BaseAgent):
+    """Retrieves and ranks live court records from the court register."""
 
-    agent_id = ECOURTS_AGENT_ID
+    agent_id = MILAAN_AGENT_ID
 
     async def execute(
         self,
@@ -147,6 +170,15 @@ class ECourtsAgent(BaseAgent):
 
         page_size = self._resolve_page_size(agent_input, context)
         page_number = self._resolve_page_number(agent_input)
+
+        try:
+            filters = self._resolve_filters(agent_input)
+        except ValueError:
+            return self._failure(
+                ERROR_KIND_INVALID_REQUEST,
+                started=started,
+                trace_id=trace_id,
+            )
 
         try:
             response = await service.search_cases(
@@ -208,9 +240,14 @@ class ECourtsAgent(BaseAgent):
                 ERROR_KIND_PROVIDER, started=started, trace_id=trace_id
             )
 
-        return self._success(response, context, started=started)
+        return self._success(
+            response,
+            context,
+            started=started,
+            filters=filters,
+            query=query,
+        )
 
-    # ------------------------------------------------------------ internals
 
     async def _resolve_query(
         self,
@@ -321,24 +358,115 @@ class ECourtsAgent(BaseAgent):
 
         return requested
 
+    @staticmethod
+    def _resolve_filters(
+        agent_input: AgentInput,
+    ) -> dict[str, Any]:
+        """Return the filters to apply to the records.
+
+        Only the filters the register's own metadata can enforce are
+        returned. A filter the register cannot enforce is still read,
+        so that it can be reported as unsupported rather than dropped
+        without a word.
+        """
+
+        supplied = agent_input.authorized_context.get("filters")
+
+        if not isinstance(supplied, dict):
+            supplied = {}
+
+        filters: dict[str, Any] = {}
+
+        for key in (*SUPPORTED_FILTERS, *UNSUPPORTED_FILTERS):
+            value = supplied.get(key, agent_input.authorized_context.get(key))
+
+            if value is None:
+                continue
+
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"The filter '{key}' must be a string."
+                )
+
+            value = value.strip()
+
+            if not value:
+                raise ValueError(
+                    f"The filter '{key}' must not be empty."
+                )
+
+            filters[key] = value
+
+        return filters
+
     def _success(
         self,
         response: CaseSearchResponse,
         context: AgentContext,
         *,
         started: float,
+        filters: dict[str, Any],
+        query: str = "",
     ) -> AgentResult:
-        """Report the records the register returned."""
+        """Report the records the register returned.
+
+        The records are filtered, ranked and deduplicated before they
+        are reported. What was filtered out, and which filters the
+        register could not enforce, is reported alongside the result.
+
+        The query that is reported is the one this agent searched
+        with, not the one the provider echoed back. A provider that
+        rewrites or truncates the query must not change what the
+        result is described as.
+        """
+
+        kept, applied_filters, filter_warnings = apply_filters(
+            response.cases, filters
+        )
+
+        ranked = rank_records(kept, response.query, filters)
 
         cases: list[dict[str, Any]] = []
         evidence: list[EvidenceItem] = []
         metadata_only = 0
         text_available = 0
 
-        for rank, record in enumerate(response.cases, start=1):
-            cases.append(self._case_payload(record, rank))
+        seen_identifiers: set[str] = set()
+        duplicates = 0
 
-            evidence.append(self._evidence_item(record, rank, context))
+        # The position a record held in what the register returned. A
+        # filter that drops a record does not renumber the rest.
+        register_position = {
+            id(record): index
+            for index, record in enumerate(response.cases, start=1)
+        }
+
+        for rank, (position, record, score) in enumerate(ranked, start=1):
+            identifier = record.case_identifier or (
+                f"provider-record-{position}"
+            )
+
+            # Two rows of the register that describe the same case are
+            # one case. The first one, which the register ranked
+            # highest, is the one that is kept.
+            if identifier in seen_identifiers:
+                duplicates += 1
+                continue
+
+            seen_identifiers.add(identifier)
+
+            payload = self._case_payload(record, rank)
+
+            payload["relevance_score"] = score
+            payload["register_rank"] = register_position.get(
+                id(record), position + 1
+            )
+
+            cases.append(payload)
+
+            evidence.append(
+                self._evidence_item(record, rank, context, score)
+            )
 
             if record.has_metadata_only:
                 metadata_only += 1
@@ -346,6 +474,13 @@ class ECourtsAgent(BaseAgent):
                 text_available += 1
 
         warnings = list(response.warnings or [])
+        warnings.extend(filter_warnings)
+
+        if duplicates:
+            warnings.append(
+                f"{duplicates} record(s) were removed because the register "
+                "returned the same case more than once."
+            )
 
         if response.cases:
             warnings.append(METADATA_ONLY_WARNING)
@@ -358,14 +493,16 @@ class ECourtsAgent(BaseAgent):
                     warnings.append(message)
 
         structured: dict[str, Any] = {
-            "query": response.query,
+            "query": query or response.query,
+            "provider_query": response.query,
             "provider": response.provider,
             "page_size": response.page_size,
             "page_number": response.page_number,
             "total_results": response.total_results,
             "total_pages": response.total_pages,
             "has_more": response.has_more,
-            "case_count": len(response.cases),
+            "case_count": len(cases),
+            "records_returned_by_register": len(response.cases),
             "metadata_only_count": metadata_only,
             "text_available_count": text_available,
             "full_text_retrieved": False,
@@ -375,6 +512,9 @@ class ECourtsAgent(BaseAgent):
                 if response.retrieval_timestamp
                 else None
             ),
+            "applied_filters": applied_filters,
+            "supported_filters": list(SUPPORTED_FILTERS),
+            "ranking": RANKING_METHOD,
             "cases": cases,
         }
 
@@ -382,7 +522,7 @@ class ECourtsAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             structured_data=structured,
             evidence=evidence,
-            completed_stages=[ECOURTS_AGENT_ID],
+            completed_stages=[MILAAN_AGENT_ID],
             warnings=warnings,
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
@@ -442,6 +582,7 @@ class ECourtsAgent(BaseAgent):
         record: CaseRecord,
         rank: int,
         context: AgentContext,
+        score: float = 0.0,
     ) -> EvidenceItem:
         """Return the record as one piece of evidence.
 
@@ -471,12 +612,17 @@ class ECourtsAgent(BaseAgent):
                 "provider_record_id": record.id,
                 "court_name": record.court_name,
                 "filing_number": record.filing_number,
+                "filing_year": record.filing_year,
+                "decision_year": record.decision_year,
+                "case_type": record.case_type,
+                "source_url": None,
                 "retrieved_at": (
                     record.retrieval_timestamp.isoformat()
                     if record.retrieval_timestamp
                     else None
                 ),
-                "scoring_method": "provider_rank",
+                "scoring_method": RANKING_METHOD,
+                "relevance_score": score,
                 "full_text_retrieved": False,
                 "text_available": not record.has_metadata_only,
                 "validation_warnings": list(record.validation_warnings),
@@ -511,13 +657,143 @@ class ECourtsAgent(BaseAgent):
             errors=[message],
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
+    def _build_unified_success(
+        self,
+        *,
+        all_hits: list[UnifiedCaseHit],
+        warnings: list[str],
+        context: AgentContext,
+        started: float,
+        filters: dict[str, Any],
+        query: str,
+    ) -> AgentResult:
+        seen_keys: set[str] = set()
+        deduped: list[UnifiedCaseHit] = []
+        duplicates = 0
+
+        court_filter = (filters.get("court") or "").strip().lower()
+        year_from = int(filters["date_from"][:4]) if filters.get("date_from") else None
+        year_to = int(filters["date_to"][:4]) if filters.get("date_to") else None
+
+        for hit in all_hits:
+            # 1. Deduplicate across providers using normalized source_id or title
+            dedup_key = f"{hit.source_provider}:{hit.source_id.lower().strip()}"
+            title_key = hit.title.lower().strip()
+            if dedup_key in seen_keys or (title_key and title_key in seen_keys):
+                duplicates += 1
+                continue
+            seen_keys.add(dedup_key)
+            if title_key:
+                seen_keys.add(title_key)
+
+            # 2. Apply metadata filters when fields are present
+            if court_filter and hit.court_name and court_filter not in hit.court_name.lower():
+                continue
+            year = hit.decision_year or hit.filing_year
+            if year is not None:
+                if year_from and year < year_from:
+                    continue
+                if year_to and year > year_to:
+                    continue
+
+            deduped.append(hit)
+
+        # 3. Deterministic hybrid score (provider base score + query token & section overlap)
+        query_tokens = set(query.lower().split())
+        scored_hits: list[tuple[float, UnifiedCaseHit]] = []
+        for hit in deduped:
+            score = hit.raw_score
+            if hit.full_text_retrieved:
+                score += 0.15
+            if hit.acts_and_sections:
+                sec_tokens = {s.lower() for s in hit.acts_and_sections}
+                if sec_tokens & query_tokens:
+                    score += 0.15
+            if hit.court_name and any(t in hit.court_name.lower() for t in query_tokens):
+                score += 0.05
+            scored_hits.append((round(score, 6), hit))
+
+        scored_hits.sort(key=lambda item: -item[0])
+
+        cases_payload: list[dict[str, Any]] = []
+        evidence_items: list[EvidenceItem] = []
+        source_breakdown: dict[str, int] = {}
+
+        for rank, (score, hit) in enumerate(scored_hits, start=1):
+            source_breakdown[hit.source_provider] = source_breakdown.get(hit.source_provider, 0) + 1
+
+            cases_payload.append({
+                "rank": rank,
+                "source_provider": hit.source_provider,
+                "source_id": hit.source_id,
+                "title": hit.title,
+                "court_name": hit.court_name,
+                "case_type": hit.case_type,
+                "filing_year": hit.filing_year,
+                "decision_year": hit.decision_year,
+                "acts_and_sections": hit.acts_and_sections,
+                "full_text_retrieved": hit.full_text_retrieved,
+                "source_url": hit.source_url,
+                "relevance_score": score,
+                "excerpt": hit.passage_text[:1000],
+            })
+
+            evidence_items.append(
+                EvidenceItem(
+                    evidence_id=f"{hit.source_provider}:{hit.source_id}",
+                    source_id=hit.source_id,
+                    passage_text=hit.passage_text or hit.title,
+                    source_type=SourceType.RETRIEVED_CASE_RECORD,
+                    document_id=hit.source_id if hit.full_text_retrieved else None,
+                    page_number=None,
+                    paragraph_reference=None,
+                    retrieval_method=f"{hit.source_provider}_api",
+                    retrieval_rank=rank,
+                    verification_status=VerificationStatus.UNVERIFIED,
+                    case_id=context.case_id,
+                    provenance={
+                        "provider": hit.source_provider,
+                        "title": hit.title,
+                        "court_name": hit.court_name,
+                        "decision_year": hit.decision_year,
+                        "source_url": hit.source_url,
+                        "relevance_score": score,
+                        "full_text_retrieved": hit.full_text_retrieved,
+                        **hit.metadata,
+                    },
+                )
+            )
+
+        if duplicates:
+            warnings.append(f"{duplicates} duplicate case record(s) removed across sources.")
+
+        return AgentResult(
+            status=AgentStatus.SUCCESS,
+            structured_data={
+                "query": query,
+                "case_count": len(cases_payload),
+                "source_breakdown": source_breakdown,
+                "ranking": "multi_source_deterministic_relevance",
+                "cases": cases_payload,
+            },
+            evidence=evidence_items,
+            completed_stages=[MILAAN_AGENT_ID],
+            warnings=warnings,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+
+ECourtsAgent = MilaanAgent
 
 
 __all__ = [
     "ERROR_MESSAGES",
     "ECOURTS_AGENT_ID",
+    "MILAAN_AGENT_ID",
     "METADATA_ONLY_WARNING",
+    "RANKING_METHOD",
     "RETRIEVAL_METHOD",
     "TEXT_AVAILABILITY_NOTE",
     "ECourtsAgent",
+    "MilaanAgent",
 ]

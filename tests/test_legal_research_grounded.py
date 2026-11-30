@@ -1,12 +1,12 @@
 import pytest
-from backend.agents.legal_research.agent import LegalResearchAgent
+from backend.legal_research.answer_generator import AnswerGenerator
 
 def test_legal_research_grounded_article_23():
     """Verify Article 23 research query produces authoritative statutory synthesis."""
-    agent = LegalResearchAgent()
-    answer = agent._grounded_synthesis_fallback(
+    generator = AnswerGenerator()
+    answer = generator._grounded_synthesis_fallback(
         query="article 23",
-        records=[],
+        evidence=[],
         language="en",
     )
     assert answer is not None
@@ -17,10 +17,10 @@ def test_legal_research_grounded_article_23():
 
 def test_legal_research_grounded_bail():
     """Verify Bail research query produces Section 439 / BNSS 483 synthesis."""
-    agent = LegalResearchAgent()
-    answer = agent._grounded_synthesis_fallback(
+    generator = AnswerGenerator()
+    answer = generator._grounded_synthesis_fallback(
         query="regular bail under section 439 CrPC",
-        records=[],
+        evidence=[],
         language="en",
     )
     assert answer is not None

@@ -61,3 +61,24 @@ def test_build_prompts_hindi_glossary():
     assert "HINDI/HINGLISH LEGAL VOCABULARY GUIDANCE" in system_prompt
     assert "Zamanat" in system_prompt or "जमानत" in system_prompt
     assert "STRATEGY & DEFENSE DIRECTIVE" in system_prompt
+
+
+def test_ai_clerk_system_prompt_rules():
+    from backend.rag.prompts.case_chat import AI_CLERK_SYSTEM_PROMPT
+
+    assert "AI Legal Clerk" in AI_CLERK_SYSTEM_PROMPT
+    # (1) Tool-first retrieval & truncation / adjacent section disclosure
+    assert "TOOL-FIRST RETRIEVAL" in AI_CLERK_SYSTEM_PROMPT
+    assert "Section text truncated" in AI_CLERK_SYSTEM_PROMPT
+    assert "Adjacent sections" in AI_CLERK_SYSTEM_PROMPT
+    # (2) Inline citation links formatted as [Short Label](cite:DOC_ID)
+    assert "[Short Label](cite:DOC_ID)" in AI_CLERK_SYSTEM_PROMPT
+    # (3) Mandatory BNSS/BNS/BSA to CrPC/IPC/IEA crosswalk bullets with equivalence level
+    assert "BNSS/BNS/BSA" in AI_CLERK_SYSTEM_PROMPT
+    assert "Equivalence level" in AI_CLERK_SYSTEM_PROMPT
+    assert "Crosswalk:" in AI_CLERK_SYSTEM_PROMPT
+    # (4) Refusing to cite judgments from memory when no judgment tool is invoked
+    assert "JUDGMENT CITATION REFUSAL" in AI_CLERK_SYSTEM_PROMPT
+    assert "memory" in AI_CLERK_SYSTEM_PROMPT
+    assert "judgment retrieval tool" in AI_CLERK_SYSTEM_PROMPT
+

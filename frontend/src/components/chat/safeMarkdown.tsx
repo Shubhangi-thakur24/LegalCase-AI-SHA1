@@ -22,7 +22,7 @@ function cleanText(text: string): string {
 /** Tokenise one line into clean text, bold, italic, inline code and citation refs. */
 function splitInline(text: string, citations: Map<string, Citation>, caseId?: string): ReactNode {
   const nodes: ReactNode[] = [];
-  const tokenRe = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[S\d+\])/g;
+  const tokenRe = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]]+\]\(cite:[^)]+\)|\[S\d+\])/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   tokenRe.lastIndex = 0;
@@ -30,7 +30,18 @@ function splitInline(text: string, citations: Map<string, Citation>, caseId?: st
     if (match.index > lastIndex) nodes.push(cleanText(text.slice(lastIndex, match.index)));
     const tok = match[0];
     let node: ReactNode;
-    if (tok.startsWith("**") && tok.endsWith("**")) {
+    const statuteRef = tok.match(/^\[([^\]]+)\]\(cite:statute:([a-z0-9_-]+)_s([a-z0-9.-]+)\)$/i);
+    if (statuteRef) {
+      const [, label, actId, section] = statuteRef;
+      const grounded = [...citations.values()].some((c) => c.statuteActId === actId && String(c.statuteSection) === section);
+      node = grounded ? (
+        <Link key={String(nodes.length)} to={`/laws/${encodeURIComponent(actId)}/${encodeURIComponent(section)}`} className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100" title={`Read verified ${label}`}>
+          {label}
+        </Link>
+      ) : <span key={String(nodes.length)} className="text-muted">{label}</span>;
+    } else if (tok.includes("(cite:")) {
+      node = <span key={String(nodes.length)}>{cleanText(tok.match(/^\[([^\]]+)\]/)?.[1] ?? tok)}</span>;
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
       node = <strong key={String(nodes.length)}>{cleanText(tok.slice(2, -2))}</strong>;
     } else if (tok.startsWith("`") && tok.endsWith("`")) {
       node = <code key={String(nodes.length)}>{cleanText(tok.slice(1, -1))}</code>;

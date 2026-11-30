@@ -1,4 +1,4 @@
-﻿"""Text normalizer wrapper using existing implementation."""
+"""Text normalizer wrapper using existing implementation."""
 
 from backend.documents.normalizer import normalize_text
 

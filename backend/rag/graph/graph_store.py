@@ -9,7 +9,7 @@ proportional to active case activity.
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -298,13 +298,18 @@ class EvidenceGraph:
         ]
 
     def find_entities_by_name(
-        self, name: str, entity_type: str | None = None
+        self,
+        name: str,
+        entity_type: str | None = None,
+        case_id: str | None = None,
     ) -> list[GraphNode]:
         """Find entity nodes by normalized name (case-insensitive)."""
         normalized = " ".join(name.strip().split()).lower()
         results: list[GraphNode] = []
         for node in self._nodes.values():
             if node.node_type != "entity":
+                continue
+            if case_id is not None and node.properties.get("case_id") != case_id:
                 continue
             if node.properties.get("name", "").lower() != normalized:
                 continue
@@ -320,11 +325,11 @@ class EvidenceGraph:
     ) -> list[tuple[str, str, str]]:
         """BFS traversal returning (edge_type, target_node_id, target_name)."""
         visited: set[str] = {entity_node_id}
-        frontier: list[tuple[str, int]] = [(entity_node_id, 0)]
+        frontier: deque[tuple[str, int]] = deque([(entity_node_id, 0)])
         results: list[tuple[str, str, str]] = []
 
         while frontier:
-            current_id, depth = frontier.pop(0)
+            current_id, depth = frontier.popleft()
             if depth >= max_hops:
                 continue
             for edge_id in self._edges_by_source.get(current_id, []):

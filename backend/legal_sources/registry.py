@@ -59,6 +59,7 @@ ECOURTSINDIA_INDIA_CODE = "ecourtsindia_india_code"
 INDIAN_KANOON = "indian_kanoon"
 INDIA_CODE_LIVE = "india_code_live"
 OPEN_INDIA_LAW = "open_india_law"
+GOOGLE_LEGAL_SEARCH = "google_legal_search"
 
 # Endpoints confirmed against the published provider documentation and
 # against the live service. Anything not listed here is not called.
@@ -514,10 +515,41 @@ def _open_india_law_descriptor() -> SourceDescriptor:
     )
 
 
+def _google_legal_search_descriptor() -> SourceDescriptor:
+    """Describe live Google Search (keyword + semantic grounding) for Indian legal sources."""
+
+    return SourceDescriptor(
+        source_id=GOOGLE_LEGAL_SEARCH,
+        display_name="Google Legal Search — Semantic & Keyword Web",
+        provider_class=ProviderClass.THIRD_PARTY_PROVIDER,
+        upstream_authority="Public Indian Legal Web (Google Search Grounding)",
+        base_url="https://www.google.com",
+        permitted_url_prefixes=["https://"],
+        source_types=[SourceType.JUDGMENT, SourceType.LEGISLATION],
+        languages=["en", "hi"],
+        discovery_methods=[DiscoveryMethod.DOCUMENTED_API],
+        content_access=ContentAccess.FULL_TEXT_READABLE,
+        permits_full_text_reading=True,
+        permits_local_reproduction=True,
+        permits_indexing=True,
+        permits_redistribution=False,
+        verified_endpoints=["/search?q={query}"],
+        official_search_url_template="https://www.google.com/search?q={query}",
+        max_page_size=10,
+        max_page_number=10,
+        requests_per_minute=30,
+        request_timeout_seconds=20.0,
+        attribution="Retrieved via Google Search Grounding; verify against official court or gazette records.",
+        notes="Live keyword + semantic web search across Indian legal portals via Gemini Google Search Grounding.",
+        env_enabled_var="GOOGLE_LEGAL_SEARCH_ENABLED",
+    )
+
+
 def _provider_descriptors() -> list[SourceDescriptor]:
     """Describe the sources served by a documented provider API."""
 
     return [
+        _google_legal_search_descriptor(),
         _open_india_law_descriptor(),
         _indian_kanoon_descriptor(),
         _india_code_live_descriptor(),
@@ -536,6 +568,10 @@ def list_sources() -> tuple[SourceDescriptor, ...]:
         + _high_court_descriptors()
     )
 
+
+def get_source_descriptor(source_id: str) -> Optional[SourceDescriptor]:
+    """Alias for get_source for backward compatibility."""
+    return get_source(source_id)
 
 def get_source(source_id: str) -> Optional[SourceDescriptor]:
     """Return one registered source, or None when it is not registered."""
@@ -566,7 +602,7 @@ def enabled_by_environment(source: SourceDescriptor) -> bool:
         if raw is not None and raw.strip():
             return raw.strip().lower() in {"1", "true", "yes", "on"}
 
-    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW):
+    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW, GOOGLE_LEGAL_SEARCH):
         return True
 
     if source.source_id.startswith("ecourtsindia"):
@@ -583,7 +619,7 @@ def is_configured(source: SourceDescriptor) -> bool:
     if source.provider_class == ProviderClass.OFFICIAL_SOURCE:
         return True
 
-    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW):
+    if source.source_id in (INDIAN_KANOON, INDIA_CODE_LIVE, OPEN_INDIA_LAW, GOOGLE_LEGAL_SEARCH):
         return True
 
     if source.source_id.startswith("ecourtsindia"):
@@ -617,6 +653,7 @@ __all__ = [
     "ECOURTSINDIA_CASES",
     "ECOURTSINDIA_INDIA_CODE",
     "ECOURTSINDIA_VERIFIED_ENDPOINTS",
+    "GOOGLE_LEGAL_SEARCH",
     "INDIAN_KANOON",
     "INDIA_CODE_LIVE",
     "OPEN_INDIA_LAW",

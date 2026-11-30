@@ -1,7 +1,7 @@
-"""OpenAI-compatible asynchronous LLM provider for KanoonDrishti AI."""
+"""OpenAI-compatible asynchronous LLM provider for LegalCase AI."""
 
 import asyncio
-from typing import Any, cast
+from typing import Any, AsyncIterator, cast
 
 from backend.core.config import get_settings
 from openai import AsyncOpenAI
@@ -29,6 +29,27 @@ class OpenAICompatibleLLM:
                 resolved_url = raw_url.rstrip("/") + "/v1"
             else:
                 resolved_url = raw_url
+        elif provider in {"kk_kodekey", "kodekey", "kodekloud", "kloudkey"}:
+            resolved_model = (
+                model
+                or getattr(settings, "kodekey_model", None)
+                or getattr(settings, "kloudkey_model", None)
+                or settings.llm_model
+                or "claude-haiku-5-5"
+            )
+            resolved_key = (
+                api_key
+                or getattr(settings, "kodekey_api_key", None)
+                or getattr(settings, "kloudkey_api_key", None)
+                or getattr(settings, "kodecloud_api_key", None)
+                or settings.llm_api_key
+            )
+            resolved_url = (
+                base_url
+                or getattr(settings, "kodekey_base_url", None)
+                or getattr(settings, "kloudkey_base_url", None)
+                or "https://api.ai.kodekloud.com/v1"
+            )
         else:
             resolved_model = model or settings.llm_model
             resolved_key = api_key or settings.llm_api_key
@@ -48,6 +69,18 @@ class OpenAICompatibleLLM:
             base_url=resolved_url,
             timeout=self.timeout,
             max_retries=0,
+        )
+
+    @staticmethod
+    def _is_limit_error(exc: Exception) -> bool:
+        """Return True on rate/quota/budget limits so failover engages immediately without retry sleep."""
+        status_code = getattr(exc, "status_code", None)
+        if status_code in (402, 429, 502, 503):
+            return True
+        msg = str(exc).lower()
+        return any(
+            tok in msg
+            for tok in ("429", "402", "rate limit", "rate_limit", "quota", "budget", "exceeded", "tokens per minute", "tpm", "limit")
         )
 
     async def _call(self, messages, max_tokens, temperature, response_format=None):
@@ -71,6 +104,13 @@ class OpenAICompatibleLLM:
                 return content.strip()
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
+                status_code = getattr(exc, "status_code", None)
+                if self._is_limit_error(exc) or (
+                    isinstance(status_code, int)
+                    and 400 <= status_code < 500
+                    and status_code != 408
+                ):
+                    break
                 if attempt < self.max_retries:
                     await asyncio.sleep(0.5 * (attempt + 1))
         raise RuntimeError(f"LLM request failed: {last_exc}")
@@ -88,14 +128,89 @@ class OpenAICompatibleLLM:
             typed_messages, max_tokens, temperature, response_format
         )
 
+    async def stream_with_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int = 1500,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        """Stream token deltas from chat completion endpoint with connection retry."""
+        typed_messages = cast(list[ChatCompletionMessageParam], messages)
+        response = None
+        last_exc = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = await self.client.chat.completions.create(
+                    model=self.model,
+                    messages=typed_messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    stream=True,
+                )
+                break
+            except Exception as exc:
+                last_exc = exc
+                status_code = getattr(exc, "status_code", None)
+                if self._is_limit_error(exc) or (
+                    isinstance(status_code, int)
+                    and 400 <= status_code < 500
+                    and status_code != 408
+                ):
+                    raise
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.4 * (attempt + 1))
+                else:
+                    raise RuntimeError(f"LLM streaming request failed: {last_exc}") from last_exc
+
+        if response is not None:
+            async for chunk in response:
+                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+
     async def generate(self, prompt: str) -> str:
         return await self.generate_with_messages(
             [{"role": "user", "content": prompt}]
         )
 
+    async def complete(self, prompt: str) -> str:
+        """Compatibility wrapper for complete."""
+        return await self.generate(prompt)
+
+    async def stream_complete(self, prompt: str) -> AsyncIterator[str]:
+        """Compatibility wrapper for stream_complete."""
+        async for chunk in self.stream_with_messages(
+            [{"role": "user", "content": prompt}]
+        ):
+            yield chunk
+
     async def health_check(self) -> bool:
         try:
-            await self.client.models.list()
-            return True
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "user", "content": "Reply OK."}],
+                max_tokens=1,
+                temperature=0,
+            )
+            return bool(response.choices)
         except Exception:  # noqa: BLE001
             return False
+
+    async def aclose(self) -> None:
+        """Close the underlying AsyncOpenAI client session."""
+        try:
+            await self.client.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def close(self) -> None:
+        """Synchronous wrapper for close if needed."""
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                loop.create_task(self.aclose())
+            else:
+                loop.run_until_complete(self.aclose())
+        except Exception:  # noqa: BLE001
+            pass
+

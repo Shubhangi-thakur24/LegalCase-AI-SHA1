@@ -1,8 +1,9 @@
 
-"""Hybrid semantic and BM25 retrieval for KanoonDrishti AI."""
+"""Hybrid semantic and BM25 retrieval for LegalCase AI."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 from typing import Any
 
@@ -19,7 +20,7 @@ class HybridSearch:
     def __init__(
         self,
         *,
-        semantic_search: SemanticSearch,
+        semantic_search: SemanticSearch | None = None,
         keyword_search: KeywordSearch,
         semantic_weight: float = 0.7,
         keyword_weight: float = 0.3,
@@ -76,39 +77,102 @@ class HybridSearch:
             },
         )
 
-        # Semantic retrieval is asynchronous because Qdrant is asynchronous.
-        dense_results = await self.semantic_search.search(
-            query=query,
-            case_id=case_id,
-            document_id=document_id,
-            allowed_document_ids=allowed_document_ids,
-            page=page,
-            language=language,
-            document_type=document_type,
-            tenant_id=tenant_id,
-            workspace_id=workspace_id,
-            top_k=top_k * 2,
-            score_threshold=score_threshold,
-        )
+        # Concurrently execute semantic retrieval and lexical BM25 search
+        dense_results: list[dict[str, Any]] = []
+        dense_error: Exception | None = None
+        lexical_results: list[dict[str, Any]] = []
 
-        # BM25 operates over the explicitly indexed in-memory chunks.
-        lexical_results = self.keyword_search.search(
-            query=query,
-            case_id=case_id,
-            document_id=document_id,
-            allowed_document_ids=allowed_document_ids,
-            page=page,
-            language=language,
-            document_type=document_type,
-            tenant_id=tenant_id,
-            workspace_id=workspace_id,
-            top_k=top_k * 2,
-        )
+        has_loop = False
+        try:
+            asyncio.get_running_loop()
+            has_loop = True
+        except RuntimeError:
+            has_loop = False
+
+        if has_loop and self.semantic_search is not None:
+            async def _run_dense() -> tuple[list[dict[str, Any]], Exception | None]:
+                try:
+                    return await self.semantic_search.search(
+                        query=query,
+                        case_id=case_id,
+                        document_id=document_id,
+                        allowed_document_ids=allowed_document_ids,
+                        page=page,
+                        language=language,
+                        document_type=document_type,
+                        tenant_id=tenant_id,
+                        workspace_id=workspace_id,
+                        top_k=top_k * 2,
+                        score_threshold=score_threshold,
+                    ), None
+                except Exception as exc:
+                    rag_logger.warning("Semantic search failed or Qdrant unavailable: %s", exc)
+                    return [], exc
+
+            async def _run_lexical() -> list[dict[str, Any]]:
+                return await asyncio.to_thread(
+                    self.keyword_search.search,
+                    query=query,
+                    case_id=case_id,
+                    document_id=document_id,
+                    allowed_document_ids=allowed_document_ids,
+                    page=page,
+                    language=language,
+                    document_type=document_type,
+                    tenant_id=tenant_id,
+                    workspace_id=workspace_id,
+                    top_k=top_k * 2,
+                )
+
+            (dense_results, dense_error), lexical_results = await asyncio.gather(
+                _run_dense(),
+                _run_lexical(),
+            )
+        else:
+            if self.semantic_search is not None:
+                try:
+                    dense_results = await self.semantic_search.search(
+                        query=query,
+                        case_id=case_id,
+                        document_id=document_id,
+                        allowed_document_ids=allowed_document_ids,
+                        page=page,
+                        language=language,
+                        document_type=document_type,
+                        tenant_id=tenant_id,
+                        workspace_id=workspace_id,
+                        top_k=top_k * 2,
+                        score_threshold=score_threshold,
+                    )
+                except Exception as exc:
+                    rag_logger.warning("Semantic search failed or Qdrant unavailable: %s", exc)
+                    dense_error = exc
+                    dense_results = []
+
+            lexical_results = self.keyword_search.search(
+                query=query,
+                case_id=case_id,
+                document_id=document_id,
+                allowed_document_ids=allowed_document_ids,
+                page=page,
+                language=language,
+                document_type=document_type,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                top_k=top_k * 2,
+            )
+
+        if dense_error is not None and not lexical_results:
+            raise RuntimeError(
+                f"Hybrid search failed: dense retrieval encountered error ({dense_error}) "
+                "and lexical index returned no results."
+            )
 
         return self.reciprocal_rank_fusion(
             dense_results=dense_results,
             lexical_results=lexical_results,
             top_k=top_k,
+            query=query,
         )
 
     def reciprocal_rank_fusion(
@@ -116,8 +180,9 @@ class HybridSearch:
         dense_results: list[dict[str, Any]],
         lexical_results: list[dict[str, Any]],
         top_k: int = 5,
+        query: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Combine ranked results without mixing different chunks."""
+        """Combine and rerank results with legal-aware evidence scoring."""
 
         scores: dict[str, float] = {}
         items: dict[str, dict[str, Any]] = {}
@@ -145,6 +210,48 @@ class HybridSearch:
                     weight / (self.RRF_K + rank)
                 )
 
+        # Legal relevance boost and evidence reranking if query is provided
+        if query and isinstance(query, str) and query.strip():
+            import re
+            low_query = query.lower()
+            query_sections = set(re.findall(r"\b(?:section|sec\.|article|art\.)\s*(\d+[a-z]?)\b", low_query))
+            query_keywords = {
+                w for w in re.findall(r"\b[a-z]{4,}\b", low_query)
+                if w not in {"what", "when", "where", "which", "this", "that", "with", "from", "have", "case"}
+            }
+
+            seen_pages: dict[str, int] = {}
+            for chunk_id, item in items.items():
+                text = str(item.get("text") or "").lower()
+                doc_id = str(item.get("document_id") or "")
+                page = str(item.get("page_number") or item.get("page") or "1")
+                doc_page_key = f"{doc_id}:{page}"
+
+                boost = 0.0
+                # 1. Exact section/statute match
+                if any(sec in text for sec in query_sections):
+                    boost += 0.020
+
+                # 2. Term overlap boost
+                if query_keywords:
+                    overlap = sum(1 for kw in query_keywords if kw in text)
+                    boost += min(0.015, overlap * 0.003)
+
+                # 3. Informative density bonus (penalize tiny boilerplate fragments < 60 chars)
+                text_len = len(text.strip())
+                if 120 <= text_len <= 3500:
+                    boost += 0.005
+                elif text_len < 60:
+                    boost -= 0.010
+
+                # 4. Diversity penalty for excessive chunks from the same page
+                count_on_page = seen_pages.get(doc_page_key, 0)
+                if count_on_page > 0:
+                    boost -= min(0.008, count_on_page * 0.003)
+                seen_pages[doc_page_key] = count_on_page + 1
+
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + boost
+
         ordered_ids = sorted(
             scores,
             key=lambda chunk_id: scores[chunk_id],
@@ -160,3 +267,5 @@ class HybridSearch:
             fused.append(result)
 
         return fused
+
+

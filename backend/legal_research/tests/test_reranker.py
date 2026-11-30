@@ -1,4 +1,4 @@
-﻿from backend.legal_research.reranker import Reranker
+from backend.legal_research.reranker import Reranker
 
 
 def test_reranker_basic():

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   createDocumentHighlight,
   createDocumentNote,
   fetchDocumentHighlights,
   fetchDocumentNotes,
+  fetchECourtsActSection,
+  fetchECourtsCaseDetail,
   LegalCatalogItem,
   LibraryHighlightItem,
   LibraryNoteItem,
@@ -13,7 +16,6 @@ import {
 interface LegalDocumentReaderProps {
   item: LegalCatalogItem;
   onClose: () => void;
-  onExploreKnowledgeGraph: (item: LegalCatalogItem) => void;
 }
 
 const HIGHLIGHT_COLORS: Array<{ id: "yellow" | "green" | "pink" | "blue"; label: string; badge: string }> = [
@@ -26,8 +28,8 @@ const HIGHLIGHT_COLORS: Array<{ id: "yellow" | "green" | "pink" | "blue"; label:
 export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
   item,
   onClose,
-  onExploreKnowledgeGraph,
 }) => {
+  const navigate = useNavigate();
   const [highlights, setHighlights] = useState<LibraryHighlightItem[]>([]);
   const [notes, setNotes] = useState<LibraryNoteItem[]>([]);
   const [selectedSnippet, setSelectedSnippet] = useState<string>("");
@@ -35,10 +37,27 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
   const [noteBody, setNoteBody] = useState<string>("");
   const [uploadingImage, setUploadingImage] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string>("");
+  const [liveFullText, setLiveFullText] = useState<string | null>(item.full_text ?? null);
+  const [loadingFullText, setLoadingFullText] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let active = true;
+    setLiveFullText(item.full_text ?? null);
+    const provider = item.metadata?.source_provider;
+    if (provider === "ecourts" && item.metadata?.cnr) {
+      setLoadingFullText(true);
+      fetchECourtsCaseDetail(item.metadata.cnr)
+        .then((detail) => { if (active && detail.full_text) setLiveFullText(detail.full_text); })
+        .catch(() => undefined)
+        .finally(() => { if (active) setLoadingFullText(false); });
+    } else if (provider === "ecourts_acts" && item.metadata?.act_key && item.metadata?.section_number && !item.full_text) {
+      setLoadingFullText(true);
+      fetchECourtsActSection(item.metadata.act_key, item.metadata.section_number)
+        .then((detail) => { if (active && detail.full_text) setLiveFullText(detail.full_text); })
+        .catch(() => undefined)
+        .finally(() => { if (active) setLoadingFullText(false); });
+    }
     Promise.all([fetchDocumentHighlights(item.doc_id), fetchDocumentNotes(item.doc_id)]).then(
       ([hl, nt]) => {
         if (!active) return;
@@ -49,7 +68,7 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
     return () => {
       active = false;
     };
-  }, [item.doc_id]);
+  }, [item]);
 
   const handleTextSelection = () => {
     const selection = window.getSelection();
@@ -145,10 +164,8 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
     }
   };
 
-  const readableBody =
-    item.full_text ||
-    item.excerpt ||
-    "Metadata-only tribunal/gazette record. Use the official PDF link above to inspect the scanned order.";
+  const readableBody = liveFullText || item.full_text || "";
+  const officialRefUrl = item.source_url || item.metadata?.pdf_url || null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
@@ -160,6 +177,9 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
               <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold uppercase text-slate-700">
                 {item.category.replace("_", " ")}
               </span>
+              {item.metadata?.source_provider === "user_upload" && (
+                <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">Private upload</span>
+              )}
               {(item.neutral_citation || item.citation_or_number) && (
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-900">
                   {item.neutral_citation || item.citation_or_number}
@@ -170,12 +190,32 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {officialRefUrl && (
+              <a
+                href={officialRefUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Official government / court source citation (verification only)"
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                Source Record ↗
+              </a>
+            )}
             <button
               type="button"
-              onClick={() => onExploreKnowledgeGraph(item)}
-              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+              onClick={() => navigate("/drafting", {
+                state: {
+                  draft: [
+                    `Authority: ${item.title}`,
+                    item.neutral_citation || item.citation_or_number ? `Citation: ${item.neutral_citation || item.citation_or_number}` : "",
+                    officialRefUrl ? `Official reference: ${officialRefUrl}` : "",
+                    selectedSnippet || item.excerpt ? `Relevant passage:\n${selectedSnippet || item.excerpt}` : "",
+                  ].filter(Boolean).join("\n\n"),
+                },
+              })}
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
             >
-              Open in Knowledge Graph
+              Send to Drafting Studio
             </button>
             <button
               type="button"
@@ -218,7 +258,12 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
             )}
 
             <div className="prose max-w-none whitespace-pre-wrap font-serif text-[15px] leading-7 text-slate-900">
-              {readableBody}
+              {item.completeness_status === "PARTIAL_TEXT" && (
+                <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 font-sans text-xs text-amber-900">
+                  This file is longer than the current extraction limit. The text below may not include every page.
+                </p>
+              )}
+              {loadingFullText ? "Loading source text…" : readableBody || "The source returned no readable full text. Use the source link to view the record."}
             </div>
 
             {highlights.length > 0 && (

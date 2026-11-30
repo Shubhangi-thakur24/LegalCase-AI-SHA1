@@ -1,1 +1,1 @@
-﻿"""Document intelligence module."""
+"""Document intelligence module."""

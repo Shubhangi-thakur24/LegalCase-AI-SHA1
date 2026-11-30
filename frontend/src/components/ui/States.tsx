@@ -88,7 +88,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("border border-dashed border-line bg-paper/60 text-center", compact ? "px-5 py-8" : "px-6 py-12", className)}>
+    <div className={cn("rounded-[6px] border border-dashed border-line bg-paper/60 text-center", compact ? "px-5 py-8" : "px-6 py-12", className)}>
       <span className="mx-auto grid h-9 w-9 place-items-center border border-line bg-paper text-brass" aria-hidden>
         {icon ?? <Inbox className="h-4 w-4" />}
       </span>

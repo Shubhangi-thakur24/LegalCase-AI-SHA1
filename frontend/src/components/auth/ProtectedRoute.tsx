@@ -50,6 +50,9 @@ export function ProtectedRoute({ children, allow, permissions, requireAllPermiss
 
 
   if (status === "authenticated" && user) {
+    if (!user.emailVerified && !location.pathname.startsWith("/verify-account")) {
+      return <Navigate to={`/verify-account?email=${encodeURIComponent(user.email)}`} replace />;
+    }
     const roleAllowed = !allow?.length || hasRole(user, allow);
     const permissionAllowed = !permissions?.length
       || (requireAllPermissions ? hasEveryPermission(user, permissions) : hasAnyPermission(user, permissions));

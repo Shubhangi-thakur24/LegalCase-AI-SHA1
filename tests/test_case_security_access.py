@@ -89,6 +89,7 @@ def test_owner_can_update_security_level_and_invalidates_cache():
     )
     owner = SimpleNamespace(id=owner_id, email="owner@example.com", full_name="Owner")
     db = MagicMock()
+    db.execute = AsyncMock()
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
 
@@ -109,6 +110,7 @@ def test_owner_can_update_security_level_and_invalidates_cache():
                 assert case_obj.security_level == next_tier
             assert mock_invalidate.await_count == 3
             mock_invalidate.assert_awaited_with(case_id)
+            assert db.execute.await_count == 2
 
     asyncio.run(_run())
 
@@ -165,6 +167,59 @@ def test_list_cases_includes_public_cases():
     assert len(captured_stmts) == 1
     compiled = str(captured_stmts[0].compile(compile_kwargs={"literal_binds": True}))
     assert "security_level" in compiled
+    assert "PUBLIC" in compiled
+    assert "PRIVATE" in compiled
+
+
+def test_private_case_cannot_grant_collaborator_access():
+    from backend.api.cases import grant_case_access
+    from backend.schemas.case import GrantAccessRequest
+
+    owner_id = uuid4()
+    case_id = uuid4()
+    owner = SimpleNamespace(id=owner_id, email="owner@example.com", full_name="Owner")
+    case_obj = SimpleNamespace(id=case_id, owner_id=owner_id, security_level="PRIVATE")
+    db = MagicMock()
+    db.scalar = AsyncMock()
+
+    async def _run():
+        with patch("backend.api.cases.get_authorized_case", AsyncMock(return_value=case_obj)):
+            with pytest.raises(HTTPException) as exc:
+                await grant_case_access(
+                    request=_make_request(),
+                    case_id=case_id,
+                    payload=GrantAccessRequest(user_email_or_id="junior@example.com", access_role="VIEWER"),
+                    user=owner,
+                    db=db,
+                )
+        assert exc.value.status_code == 409
+        db.scalar.assert_not_awaited()
+
+    asyncio.run(_run())
+
+
+def test_document_listing_excludes_private_shared_cases_and_includes_public_cases():
+    from starlette.requests import Request
+    from backend.api.documents import list_documents_across_cases
+
+    user = SimpleNamespace(id=uuid4())
+    captured_stmts = []
+
+    class FakeResult:
+        def all(self):
+            return []
+
+    async def fake_scalars(stmt):
+        captured_stmts.append(stmt)
+        return FakeResult()
+
+    db = MagicMock()
+    db.scalars = AsyncMock(side_effect=fake_scalars)
+    request = Request({"type": "http", "method": "GET", "path": "/api/v1/documents", "headers": [], "client": ("127.0.0.1", 12345)})
+
+    asyncio.run(list_documents_across_cases(request=request, page_size=50, status=None, user=user, db=db))
+    compiled = str(captured_stmts[0].compile(compile_kwargs={"literal_binds": True}))
+    assert "PRIVATE" in compiled
     assert "PUBLIC" in compiled
 
 

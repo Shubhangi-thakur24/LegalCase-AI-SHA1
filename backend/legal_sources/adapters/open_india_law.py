@@ -190,8 +190,8 @@ class OpenIndiaLawSourceAdapter(LegalSourceAdapter):
     ) -> list[dict[str, Any]]:
         try:
             import duckdb
-        except ImportError:
-            return []
+        except ImportError as exc:
+            raise RuntimeError("Open India Law search requires DuckDB.") from exc
 
         con = duckdb.connect(":memory:")
         try:
@@ -225,8 +225,8 @@ class OpenIndiaLawSourceAdapter(LegalSourceAdapter):
             rel = con.execute(sql, params)
             cols = [desc[0] for desc in rel.description]
             return [dict(zip(cols, row)) for row in rel.fetchall()]
-        except Exception:
-            return []
+        except Exception as exc:
+            raise RuntimeError("Open India Law dataset search failed.") from exc
         finally:
             con.close()
 

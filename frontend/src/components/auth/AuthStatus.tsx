@@ -9,6 +9,7 @@ import { EASE } from "@/components/ui/Motion";
 const ROLE_LABEL: Record<string, string> = {
   member: "Member",
   admin: "Administrator",
+  super_admin: "Super Administrator",
   reviewer: "Reviewer",
 };
 

@@ -1,4 +1,4 @@
-﻿"""The contract every legal source adapter fulfils.
+"""The contract every legal source adapter fulfils.
 
 A source is reached through an adapter. The adapter is the only part of
 the explorer that knows how a particular source is shaped, so the rest of
@@ -44,6 +44,7 @@ KIND_ORDER = "order"
 KIND_SECTION = "section"
 KIND_ACT = "act"
 KIND_OFFICIAL = "official"
+KIND_OPEN = "open"
 
 
 class SourceDocumentRef:
@@ -81,6 +82,10 @@ class SourceDocumentRef:
         return cls(KIND_OFFICIAL, (path,))
 
     @classmethod
+    def open(cls, doc_id: str) -> "SourceDocumentRef":
+        return cls(KIND_OPEN, (doc_id,))
+
+    @classmethod
     def parse(cls, value: str) -> "SourceDocumentRef":
         """Return the reference a document identifier stands for."""
 
@@ -105,6 +110,9 @@ class SourceDocumentRef:
 
         if kind == KIND_OFFICIAL and len(parts) == 2:
             return cls(KIND_OFFICIAL, (parts[1],))
+
+        if kind == KIND_OPEN and len(parts) >= 2:
+            return cls(KIND_OPEN, tuple(parts[1:]))
 
         raise ValueError(f"Unrecognised document identifier: {value!r}")
 

@@ -43,8 +43,8 @@ def test_parse_judgment_chunk_backfills_citation_and_sanitizes_year():
         "title": "ABC v. State of NCT of Delhi",
         "court": "Delhi High Court",
         "court_type": "high_court",
-        "year": 2030,
-        "citation": None,
+        "year": 2030,  # Guard against out-of-range upstream date anomalies
+        "citation": None,  # High Court rows often omit structured citation
         "section_type": "RATIO_DECIDENDI",
         "section_priority": 95,
         "judges": ["Justice X"],

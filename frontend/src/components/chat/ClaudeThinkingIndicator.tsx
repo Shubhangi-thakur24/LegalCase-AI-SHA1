@@ -292,7 +292,7 @@ export function ClaudeThinkingIndicator({
                 <span className="font-semibold text-amber-950">
                   {isHindi ? `विधिक विश्लेषण प्रक्रिया जारी है (${displayTime}s)...` : `Thinking (${displayTime}s)...`}
                 </span>
-                {displayTime >= 4 && (
+                {Number(displayTime) >= 4 && (
                   <span className="hidden sm:inline text-[11px] italic text-amber-800 font-normal">
                     · Synthesizing precedents & statutory provisions
                   </span>

@@ -38,11 +38,13 @@ def test_chat_with_case_enforces_security_level_header_and_awaits_service():
 
     fake_service = MagicMock()
     fake_service.answer = AsyncMock(
-        return_value=(
-            "Based on the chargesheet, the allegations under Section 420 are prima facie sustainable.",
-            [],
-            [],
-            {"retrieval_ms": 12.0, "ttft_ms": 45.0, "total_latency_ms": 120.0, "tokens_per_second": 35.0},
+        return_value=SimpleNamespace(
+            answer="Based on the chargesheet, the allegations under Section 420 are prima facie sustainable.",
+            citations=[],
+            retrieval_ms=12.0,
+            total_latency_ms=120.0,
+            token_count=0,
+            tokens_per_second=35.0,
         )
     )
 
@@ -93,11 +95,13 @@ def test_private_case_chat_isolates_from_unprompted_web_research():
 
     fake_service = MagicMock()
     fake_service.answer = AsyncMock(
-        return_value=(
-            "Internal audit notes show no regulatory breach.",
-            [],
-            [],
-            {},
+        return_value=SimpleNamespace(
+            answer="Internal audit notes show no regulatory breach.",
+            citations=[],
+            retrieval_ms=0.0,
+            total_latency_ms=0.0,
+            token_count=0,
+            tokens_per_second=0.0,
         )
     )
 

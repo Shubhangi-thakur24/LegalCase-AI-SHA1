@@ -6,13 +6,19 @@ normalization, the document pipeline and the knowledge graph service
 that this repository already has.
 """
 
-from backend.legal_entity.agent import (
-    PEHCHAAN_ID,
-    PehchaanAgent,
-    PehchaanInputError,
+from backend.agents.legal_entity.agent import (
+    LEGAL_ENTITY_AGENT_ID,
+    LegalEntityAgent,
 )
-from backend.legal_entity.factory import get_pehchaan_service
-from backend.legal_entity.schemas import (
+
+PEHCHAAN_ID = LEGAL_ENTITY_AGENT_ID
+PehchaanAgent = LegalEntityAgent
+
+
+class PehchaanInputError(ValueError):
+    """Raised when Pehchaan input cannot be processed."""
+from backend.agents.legal_entity.factory import get_pehchaan_service
+from backend.agents.legal_entity.schemas import (
     ConfidenceKind,
     EntityCategory,
     EntityExtractionResult,
@@ -21,7 +27,7 @@ from backend.legal_entity.schemas import (
     LegalRelationshipRecord,
     RelationshipType,
 )
-from backend.legal_entity.service import (
+from backend.agents.legal_entity.service import (
     ChunkReference,
     GraphWriteContext,
     PehchaanService,

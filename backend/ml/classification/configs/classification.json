@@ -19,8 +19,8 @@
   },
   "model": {
     "family": "xlm-roberta",
-    "model_id": null,
-    "model_version": null
+    "model_id": "opennyai-xlm-roberta-injudgements-base",
+    "model_version": "LegalCase-heuristic-bilingual-v1"
   },
   "training": {
     "environment": "Google Colab",

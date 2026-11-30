@@ -1,12 +1,22 @@
 import { ApiError, apiRequest, endpoints } from "../apiClient";
 import type { AuthUser } from "@/types/auth";
-import type { AuthProvider, SignUpResult, ResetRequestResult, DeliveryPreview } from "./types";
+import type {
+  AuthProvider,
+  DeliveryPreview,
+  ProfileUpdatePayload,
+  ResetRequestResult,
+  SendOtpResult,
+  SignUpResult,
+  VerifyPhoneOtpResult,
+} from "./types";
 import { tokenStorage } from "../tokenStorage";
 
 export function toAuthUser(raw: Record<string, unknown>): AuthUser {
   const roleStr = String(raw.role ?? "").trim().toUpperCase();
   const role: AuthUser["role"] =
-    roleStr === "ADMIN" || roleStr === "SUPERADMIN"
+    roleStr === "SUPER_ADMIN" || roleStr === "SUPERADMIN"
+      ? "super_admin"
+      : roleStr === "ADMIN"
       ? "admin"
       : roleStr === "REVIEWER"
         ? "reviewer"
@@ -28,10 +38,15 @@ export function toAuthUser(raw: Record<string, unknown>): AuthUser {
     phone: (raw.phone as string | undefined) ?? undefined,
     organisation: (raw.organisation as string | undefined) ?? undefined,
     platformGoal: (raw.platform_goal as string | undefined) ?? (raw.platformGoal as string | undefined) ?? undefined,
+    professionalRole: (raw.professional_role as string | undefined) ?? (raw.professionalRole as string | undefined) ?? undefined,
+    roleDetail: (raw.role_detail as string | undefined) ?? (raw.roleDetail as string | undefined) ?? undefined,
+    linkedinUrl: (raw.linkedin_url as string | undefined) ?? (raw.linkedinUrl as string | undefined) ?? undefined,
     permissions: Array.isArray(raw.permissions) ? (raw.permissions as string[]) : [],
     emailVerified: Boolean(raw.is_verified ?? raw.email_verified ?? raw.emailVerified),
     createdAt: (raw.created_at ?? raw.createdAt) ? String(raw.created_at ?? raw.createdAt) : undefined,
     avatarUrl: (raw.avatar_url as string | undefined) ?? (raw.avatarUrl as string | undefined) ?? undefined,
+    isNewUser: Boolean(raw.is_new_user ?? raw.isNewUser),
+    hasFirebaseLogin: Boolean(raw.has_firebase_login ?? raw.hasFirebaseLogin),
   };
 }
 
@@ -74,27 +89,21 @@ export const httpAuthProvider: AuthProvider = {
       signal,
     });
 
-    let user = toAuthUser(data);
-    let accessToken = (data.access_token as string | undefined);
-
-    if (!accessToken) {
-      try {
-        const loginRes = await httpAuthProvider.signIn({
-          email: payload.email,
-          password: payload.password,
-        }, signal);
-        user = loginRes.user;
-        accessToken = loginRes.accessToken;
-      } catch {
-        // Fallback: registration succeeded, user can proceed to verify or sign in
-      }
-    }
-
-    return { user, email: String(data.email ?? payload.email), requiresVerification: false, accessToken };
+    return {
+      user: data.id ? toAuthUser(data) : undefined,
+      email: String(data.email ?? payload.email),
+      requiresVerification: Boolean(data.requires_verification ?? true),
+    };
   },
 
   async getSession(signal) {
+    if (!tokenStorage.get()) return httpAuthProvider.refreshSession();
     const data = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
+    return toAuthUser(data);
+  },
+
+  async updateProfile(payload: ProfileUpdatePayload) {
+    const data = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "PATCH", body: payload });
     return toAuthUser(data);
   },
 
@@ -136,6 +145,30 @@ export const httpAuthProvider: AuthProvider = {
         signal,
       }
     );
+  },
+
+  async sendEmailOtp(email, signal) {
+    return apiRequest<SendOtpResult>(endpoints.sendEmailOtp, {
+      method: "POST",
+      body: { email },
+      signal,
+    });
+  },
+
+  async sendPhoneOtp(phone, signal) {
+    return apiRequest<SendOtpResult>(endpoints.sendPhoneOtp, {
+      method: "POST",
+      body: { phone },
+      signal,
+    });
+  },
+
+  async verifyPhoneOtp(phone, otp, signal) {
+    return apiRequest<VerifyPhoneOtpResult>(endpoints.verifyPhoneOtp, {
+      method: "POST",
+      body: { phone, otp },
+      signal,
+    });
   },
 
   async requestPasswordReset(email, signal): Promise<ResetRequestResult> {

@@ -1,4 +1,4 @@
-﻿"""FastAPI application entry point for LegalCase AI."""
+"""FastAPI application entry point for LegalCase AI."""
 
 import asyncio
 import logging
@@ -19,6 +19,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.types import ExceptionHandler
 
 from backend.api.auth import router as auth_router
+from backend.api.admin import router as admin_router
 from backend.api.cases import router as cases_router
 from backend.api.case_chat import router as case_chat_router
 from backend.api.chat_stream import router as chat_stream_router
@@ -27,7 +28,7 @@ from backend.api.courtroom_voice import router as courtroom_voice_router
 from backend.api.classification import router as classification_router
 from backend.api.documents import router as documents_router, documents_root_router
 from backend.api.ecourts import router as ecourts_router
-from backend.api.health import router as health_router
+from backend.api.health import router as health_router, health_root_router
 from backend.api.qa import router as qa_router, legacy_router as qa_legacy_router
 from backend.api.legal_sources import router as legal_sources_router
 from backend.api.important_facts import (
@@ -36,10 +37,15 @@ from backend.api.important_facts import (
 from backend.api.knowledge_graph_build import router as kg_build_router
 from backend.api.knowledge_graph_web import router as kg_web_router
 from backend.api.legal_research import router as legal_research_router
+from backend.api.legal_editor import router as legal_editor_router
 from backend.api.ner import router as ner_router
 from backend.api.precedents import router as precedents_router
 from backend.api.similar_cases import router as similar_cases_router
-from backend.api.web_research import router as web_research_router
+from backend.api.web_research import (
+    legal_research_stream_router,
+    router as web_research_router,
+    standalone_research_router,
+)
 from backend.api.history import router as history_router
 from backend.api.knowledge_graph import router as kg_cases_router
 from backend.api.scholarly import router as scholarly_router
@@ -71,6 +77,10 @@ from backend.vectorstore.qdrant_client import (
 from backend.knowledge_graph.router import (
     router as knowledge_graph_router,
 )
+from backend.api.library_media import router as library_media_router
+from backend.api.health_ready import router as health_ready_router
+from backend.core.production_guard import apply_production_hardening, is_production_env
+
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -134,8 +144,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 
                 async def _background_rag_prewarm(state: Any) -> None:
                     try:
-                        from backend.services.case_chat_factory import _create_case_chat_service
-                        await asyncio.to_thread(_create_case_chat_service, state)
+                        from backend.services.case_chat_factory import prewarm_case_chat_service
+                        await prewarm_case_chat_service(state)
                         logger.info("RAG and Case Chat pipeline pre-warmed in background.")
                     except Exception as rag_err:
                         logger.debug("Background RAG pre-warm deferred: %s", rag_err)
@@ -158,20 +168,50 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("Firebase Admin SDK initialization failed.")
 
         try:
+            from urllib.parse import urlparse
+            from backend.core.config import get_settings
             from backend.database.resilience import check_postgres_socket, ensure_database_running
-            db_running = ensure_database_running()
-            if db_running or check_postgres_socket():
+
+            db_settings = get_settings()
+            db_parsed = urlparse(db_settings.database_url)
+            db_host = db_parsed.hostname or "127.0.0.1"
+            db_port = db_parsed.port or 5432
+
+            db_running = ensure_database_running(host=db_host, port=db_port)
+            if db_running or check_postgres_socket(host=db_host, port=db_port):
                 from backend.database.session import engine
                 from sqlalchemy import text
                 async with engine.connect() as conn:
                     await conn.execute(text("SELECT 1"))
                 logger.info("PostgreSQL database connection established.")
+
+                # Ensure database schema is migrated to head before running seeders or queries.
+                if getattr(settings, "run_migrations", True):
+                    try:
+                        from backend.database.migration_runner import run_database_migrations
+                        await asyncio.to_thread(run_database_migrations)
+                        logger.info("Database migrations verified and up to date.")
+                    except Exception as mig_err:
+                        logger.warning("Database migration verification deferred: %s", mig_err)
+                        if settings.environment == "production" and settings.run_migrations:
+                            raise
+
+                # Seed the super-admin account (idempotent).
+                try:
+                    from backend.core.super_admin_seeder import seed_super_admin
+                    from backend.database.session import SessionLocal
+                    async with SessionLocal() as seed_session:
+                        await seed_super_admin(seed_session)
+                except Exception as seed_err:
+                    logger.warning("Super-admin seeder deferred: %s", seed_err)
             else:
-                logger.warning("PostgreSQL is not running on port 5432.")
+                logger.warning("PostgreSQL is not reachable on %s:%s.", db_host, db_port)
         except Exception as exc:
+            if settings.environment == "production" and settings.run_migrations:
+                raise
             logger.warning(
                 "PostgreSQL database connection failed: %s. "
-                "Ensure PostgreSQL is running on port 5432.",
+                "Ensure PostgreSQL is reachable at configured host/port.",
                 exc,
             )
 
@@ -202,6 +242,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 logger.info("Redis client closed.")
             except Exception:
                 logger.exception("Error while closing Redis client.")
+
+        try:
+            from backend.core.auth_tokens import close_token_store
+            await close_token_store()
+        except Exception:
+            pass
 
         try:
             from backend.knowledge_graph.connection import close_neo4j_driver
@@ -264,6 +310,7 @@ app.add_middleware(RequestIDMiddleware)
 # Health and readiness probes
 app.include_router(health_router)
 app.include_router(health_router, prefix="/api/v1")
+app.include_router(health_root_router)
 
 # QA verification endpoints: v1 (/api/v1/qa) + legacy (/api/qa)
 app.include_router(qa_router)
@@ -275,9 +322,11 @@ app.include_router(history_router, prefix="")
 
 # Core domain routers
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(cases_router)
 app.include_router(case_chat_router)
 app.include_router(chat_stream_router)
+app.include_router(legal_editor_router)
 app.include_router(courtroom_router)
 app.include_router(courtroom_voice_router)
 app.include_router(documents_router)
@@ -293,10 +342,15 @@ app.include_router(kg_cases_router)
 app.include_router(legal_sources_router)
 app.include_router(legal_research_router)
 app.include_router(web_research_router)
+app.include_router(standalone_research_router)
+app.include_router(legal_research_stream_router)
 app.include_router(scholarly_router)
 app.include_router(kg_build_router)
 app.include_router(kg_web_router)
 app.include_router(personal_library_router)
 app.include_router(library_content_router)
 app.include_router(library_research_router)
+app.include_router(library_media_router)
 
+apply_production_hardening(app)
+app.include_router(health_ready_router)

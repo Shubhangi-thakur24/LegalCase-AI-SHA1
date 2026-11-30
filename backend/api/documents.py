@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+import mimetypes
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -14,11 +15,12 @@ from fastapi import (
     Form,
     HTTPException,
     Request,
+    Response,
     UploadFile,
     status,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.classification import (
@@ -36,7 +38,7 @@ from backend.core.rate_limit import limiter
 from backend.database.models import Case, CaseAccess, Document, DocumentChunk, User
 from backend.database.session import get_db
 from backend.documents.processing_service import process_stored_document
-from backend.documents.storage import store_upload
+from backend.documents.storage import STORAGE_DIR, check_storage_containment, read_document_bytes, store_upload
 from backend.documents.validator import validate_upload_file
 from backend.agents.legal_entity.factory import get_pehchaan_service
 from backend.ml.classification.inference.predictor import (
@@ -70,17 +72,23 @@ _STATUS_FOR_CLIENT = {
 
 def _document_payload(document: Document, *, include_text: bool = False) -> dict[str, Any]:
     metadata = document.processing_metadata or {}
+    di = metadata.get("document_intelligence") or {}
+    cls_info = di.get("classification") or {}
     payload: dict[str, Any] = {
         "id": str(document.id),
         "case_id": str(document.case_id),
         "name": document.filename,
-        "type": document.document_type,
-        "language": document.language,
-        "status": _STATUS_FOR_CLIENT.get(document.status, "failed"),
+        "type": document.doc_type,
+        "language": document.ocr_language,
+        "status": _STATUS_FOR_CLIENT.get(document.processing_status, "failed"),
         "pages": metadata.get("totalPages") or metadata.get("pageCount"),
         "size_bytes": document.file_size,
         "uploaded_at": document.created_at,
-        "processed_at": document.updated_at if document.status in {"PROCESSED", "REVIEW_REQUIRED", "FAILED"} else None,
+        "processed_at": document.updated_at if document.processing_status in {"PROCESSED", "REVIEW_REQUIRED", "FAILED"} else None,
+        "tags": cls_info.get("legal_categories") or [],
+        "ai_analysis": di.get("ai_analysis") or None,
+        "precedents": di.get("precedents") or [],
+        "statutory_crosswalks": di.get("statutory_crosswalks") or [],
         "metadata": metadata,
     }
     if include_text:
@@ -230,7 +238,9 @@ class DocumentPrecedentRequest(BaseModel):
 
 
 @router.get("/{case_id}/documents")
+@limiter.limit("30/minute")
 async def list_case_documents(
+    request: Request,
     case_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -251,7 +261,9 @@ async def list_case_documents(
 
 
 @router.get("/{case_id}/documents/{document_id}")
+@limiter.limit("30/minute")
 async def get_case_document(
+    request: Request,
     case_id: UUID,
     document_id: UUID,
     user: User = Depends(get_current_user),
@@ -296,6 +308,70 @@ async def get_case_document(
     return payload
 
 
+@router.get("/{case_id}/documents/{document_id}/view")
+@limiter.limit("30/minute")
+async def get_case_document_view_url(
+    request: Request,
+    case_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Return the authenticated inline file URL for a case document."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.case_id == case_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found in this case.")
+    return {"view_url": f"/api/v1/cases/{case_id}/documents/{document_id}/file"}
+
+
+@router.get("/{case_id}/documents/{document_id}/file")
+@limiter.limit("30/minute")
+async def stream_case_document_file(
+    request: Request,
+    case_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Stream the original uploaded or imported file for an authorized case document."""
+    await get_authorized_case(
+        case_id=case_id,
+        user=user,
+        db=db,
+        allowed_roles={"VIEWER", "EDITOR"},
+    )
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.case_id == case_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found in this case.")
+
+    raw_path = getattr(document, "storage_path", None)
+    if not raw_path:
+        raise HTTPException(status_code=404, detail="Original file path is unavailable.")
+    try:
+        file_path = check_storage_containment(raw_path, STORAGE_DIR)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Original file not found on storage.") from None
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Original file not found on storage.")
+
+    media_type, _ = mimetypes.guess_type(document.filename or file_path.name)
+    return Response(
+        content=read_document_bytes(raw_path),
+        media_type=media_type or "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{document.filename or file_path.name}"'},
+    )
+
+
 @router.get(
     "/{case_id}/documents/{document_id}/canonical",
     status_code=status.HTTP_200_OK,
@@ -312,8 +388,10 @@ async def get_case_document_canonical(
         case_id=case_id,
         user=user,
         db=db,
-        allowed_roles={"VIEWER", "EDITOR"},
+        allowed_roles={"EDITOR"},
     )
+    extension, size = await validate_upload_file(file)
+    stored = await store_upload(file, validated_info=(extension, size))
     document = await db.scalar(
         select(Document).where(Document.id == document_id, Document.case_id == case_id)
     )
@@ -524,19 +602,15 @@ async def process_document_endpoint(
         )
 
     try:
-        # Initialize or reuse the shared case-chat retrieval pipeline.
-        get_case_chat_service(request)
+        await get_case_chat_service(request)
 
-        # Obtain the same instances used by case-chat retrieval.
+       
         app_state = request.app.state
 
         embedding_service = app_state.embedding_service
         qdrant_store = app_state.qdrant_store
         keyword_search = app_state.keyword_search
 
-        # The classification and the entity agent are optional.
-        # When one of them is not available the document is still
-        # processed and the missing answer is reported.
         classification_service = _classification_service()
         entity_service = _entity_service()
 
@@ -563,7 +637,7 @@ async def process_document_endpoint(
                 case_title=case_title,
                 text=doc_text,
                 security_level=case_sec,
-                language=processed_document.language or "en",
+                language=processed_document.ocr_language or "en",
             )
         except Exception as kg_exc:
             logger.warning("Incremental graph update non-fatal notice: %s", kg_exc)
@@ -632,7 +706,7 @@ async def classify_stored_document(
             detail="Document not found in this case.",
         )
 
-    if document.status not in {"PROCESSED", "REVIEW_REQUIRED"}:
+    if document.processing_status not in {"PROCESSED", "REVIEW_REQUIRED"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Process the document before classification.",
@@ -649,7 +723,7 @@ async def classify_stored_document(
     classification_request = ClassificationRequest(
         text=text,
         filename=document.filename,
-        language=document.language,
+        language=document.ocr_language,
     )
 
     try:
@@ -681,6 +755,8 @@ async def classify_stored_document(
 
     return ClassificationAPIResponse(
         label=result.label,
+        tags=[t.strip() for t in (result.explanation or "").split(";") if t.strip()],
+        detected_language=document.ocr_language,
         confidence=result.confidence,
         model_version=result.model_version,
         needs_review=result.needs_review,
@@ -730,7 +806,12 @@ async def retrieve_document_precedents(
         )
 
     # Precedent retrieval requires a successfully processed document.
-    if document.status not in {"PROCESSED", "REVIEW_REQUIRED"}:
+    processing_status = getattr(
+        document,
+        "processing_status",
+        getattr(document, "status", None),
+    )
+    if processing_status not in {"PROCESSED", "REVIEW_REQUIRED"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Process the document before retrieving precedents.",
@@ -751,7 +832,11 @@ async def retrieve_document_precedents(
         else text.strip()[:10_000]
     )
 
-    language = payload.language or document.language
+    language = payload.language or getattr(
+        document,
+        "ocr_language",
+        getattr(document, "language", None),
+    )
 
     precedent_request = PrecedentRequest(
         query=query,
@@ -818,17 +903,28 @@ _STATUS_FROM_CLIENT = {
 
 
 @documents_root_router.get("")
+@limiter.limit("30/minute")
 async def list_documents_across_cases(
+    request: Request,
     page_size: int = 50,
     status: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     """List documents across all cases accessible by the authenticated user."""
-    accessible_cases = select(Case.id).where(Case.owner_id == user.id).union(
-        select(CaseAccess.case_id).where(
-            CaseAccess.user_id == user.id,
-            CaseAccess.revoked_at.is_(None),
+    accessible_cases = select(Case.id).where(
+        or_(
+            Case.owner_id == user.id,
+            Case.security_level == "PUBLIC",
+            and_(
+                Case.id.in_(
+                    select(CaseAccess.case_id).where(
+                        CaseAccess.user_id == user.id,
+                        CaseAccess.revoked_at.is_(None),
+                    )
+                ),
+                Case.security_level != "PRIVATE",
+            ),
         )
     )
     stmt = (
@@ -844,7 +940,7 @@ async def list_documents_across_cases(
             for s in tokens
         ]
         if db_statuses:
-            stmt = stmt.where(Document.status.in_(db_statuses))
+            stmt = stmt.where(Document.processing_status.in_(db_statuses))
 
     documents = await db.scalars(stmt)
     return [_document_payload(document) for document in documents.all()]

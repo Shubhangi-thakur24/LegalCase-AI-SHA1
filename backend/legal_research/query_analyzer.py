@@ -1,4 +1,4 @@
-﻿"""Query analyzer for legal research."""
+"""Query analyzer for legal research."""
 
 from backend.documents.language_detector import detect_language
 

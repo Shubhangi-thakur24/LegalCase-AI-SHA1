@@ -7,9 +7,9 @@ import { PageHeader, SectionTitle } from "@/components/layout/PageHeader";
 import { ButtonLink } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/States";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
-import { AuthModeBadge } from "@/components/auth/AuthModeBadge";
 
-const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", reviewer: "Reviewer" };
+const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", super_admin: "Super Administrator", reviewer: "Reviewer" };
+const PROFESSIONAL_ROLE_LABEL: Record<string, string> = { ADVOCATE: "Advocate / Litigator", RESEARCHER: "Legal Researcher / Student", COUNSEL: "In-house Legal Counsel", INDIVIDUAL: "Individual / Litigant" };
 
 export default function ProfilePage() {
   const { user, providerMode } = useAuth();
@@ -20,6 +20,10 @@ export default function ProfilePage() {
     ["E-mail address", user.email],
     ["Organisation, chamber or institution", user.organisation || "Not provided"],
     ["Role", ROLE_LABEL[user.role] ?? user.role],
+    ["Professional role", PROFESSIONAL_ROLE_LABEL[user.professionalRole ?? ""] || "Not provided"],
+    ["Primary use", user.platformGoal || "Not provided"],
+    ["Role details", user.roleDetail || "Not provided"],
+    ["LinkedIn", user.linkedinUrl || "Not provided"],
     ["Member since", user.createdAt ? formatDate(user.createdAt) : "—"],
   ];
 
@@ -30,9 +34,17 @@ export default function ProfilePage() {
         title="Your account."
         description="The identity attached to your cases, documents and hearings."
         actions={
-          <ButtonLink to="/settings#security" size="sm" variant="secondary">
-            Security settings
-          </ButtonLink>
+          <div className="flex gap-2">
+            {user.role === "super_admin" && (
+              <ButtonLink to="/workspace/admin" size="sm" variant="primary" className="bg-navy text-ivory">
+                Admin Control Center
+              </ButtonLink>
+            )}
+            <ButtonLink to="/settings#security" size="sm" variant="secondary">Security settings</ButtonLink>
+            {(!user.professionalRole || !user.platformGoal || !user.roleDetail) && (
+              <ButtonLink to="/onboarding" size="sm">Complete your profile</ButtonLink>
+            )}
+          </div>
         }
       />
 
@@ -66,16 +78,36 @@ export default function ProfilePage() {
         </div>
 
         <aside className="lg:col-span-4">
-          <SectionTitle title="Where your account lives" />
-          <AuthModeBadge className="mt-4" />
-          <p className="mt-4 text-[13px] leading-relaxed text-muted">
+          <SectionTitle title="Account & security" />
+          <p className="mt-4 text-[13.5px] leading-relaxed text-muted">
             {providerMode === "local"
-              ? "This account exists only in this browser. Removing site data removes the account."
-              : "This account is held by the LegalCase service and can be used from any device."}{" "}
+              ? "This account is stored on this device only. Removing site data removes the account."
+              : "Your profile, matters, and research history are synced securely across sessions."}
+          </p>
+          <div className="mt-5">
             <Link to="/settings#data" className="link-brass">
               Session &amp; data settings
             </Link>
-          </p>
+          </div>
+
+          {user.role === "super_admin" && (
+            <div className="mt-6 border-2 border-navy/20 bg-paper p-5 shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center rounded bg-navy px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ivory">
+                  Level 3 Authority
+                </span>
+                <span className="font-serif text-sm font-semibold text-ink">Super Administrator</span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                You have exclusive platform privileges to view real-time data analytics, test working APIs, inspect core infrastructure services, and manage customers.
+              </p>
+              <div className="mt-4">
+                <ButtonLink to="/workspace/admin" size="sm" variant="primary" className="w-full justify-center">
+                  Launch Admin Control Center →
+                </ButtonLink>
+              </div>
+            </div>
+          )}
         </aside>
       </div>
     </ContentContainer>

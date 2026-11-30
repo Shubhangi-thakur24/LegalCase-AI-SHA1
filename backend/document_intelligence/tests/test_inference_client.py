@@ -1,1 +1,1 @@
-﻿from backend.document_intelligence.inference_client import InferenceClient
+from backend.document_intelligence.inference_client import InferenceClient

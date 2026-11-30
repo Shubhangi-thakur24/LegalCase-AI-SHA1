@@ -7,12 +7,30 @@ using optimized UNWIND Cypher transactions with streaming batch chunking.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+import re
+from typing import Any, Callable, Optional
 
-from backend.knowledge_graph.connection import get_neo4j_driver
+from backend.knowledge_graph.connection import _resolve_neo4j_config, get_neo4j_driver
 from backend.knowledge_graph.datasets.legal_corpus_loader import RawLegalRecord
 from backend.knowledge_graph.nlp.bilingual_entity_extractor import BilingualLegalEntityExtractor
-from backend.knowledge_graph.nlp.citation_extractor import KNOWN_STATUTES
+from backend.knowledge_graph.nlp.citation_extractor import ACT_CODE_MAP
+from backend.web_research.security import clean_official_reference_url
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def _detect_bilingual_lang(text: str, explicit: Optional[str] = None) -> str:
+    if explicit and explicit.lower() in {"en", "hi", "mixed"}:
+        return explicit.lower()
+    sample = (text or "")[:2000]
+    has_hi = bool(_DEVANAGARI_RE.search(sample))
+    has_en = bool(_LATIN_RE.search(sample))
+    if has_hi and has_en:
+        return "mixed"
+    if has_hi:
+        return "hi"
+    return "en"
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +40,8 @@ BATCH_SIZE = 500
 class BatchKnowledgeGraphIngestor:
     """Streams and ingests legal documents into Neo4j in high-throughput batches."""
 
-    def __init__(self, database: str = "neo4j") -> None:
-        self.database = database
+    def __init__(self, database: Optional[str] = None) -> None:
+        self.database = database or _resolve_neo4j_config()["database"]
         self.driver = get_neo4j_driver()
         self.extractor = BilingualLegalEntityExtractor()
         # In-memory graph cache fallback when Neo4j is offline
@@ -45,7 +63,7 @@ class BatchKnowledgeGraphIngestor:
             if rec.source_type == "STATUTE" and rec.act_code and rec.section_number:
                 if rec.act_code not in seen_statutes:
                     seen_statutes.add(rec.act_code)
-                    meta = KNOWN_STATUTES.get(rec.act_code, {})
+                    meta = ACT_CODE_MAP.get(rec.act_code, {})
                     statutes_batch.append({
                         "act_id": rec.act_code,
                         "title_en": meta.get("en", rec.title_en),
@@ -210,4 +228,111 @@ class BatchKnowledgeGraphIngestor:
         return {
             "nodes": list(self._cached_nodes.values()),
             "links": list(self._cached_links),
+        }
+
+    async def ingest_open_law_records(
+        self,
+        records: list[Any],
+        *,
+        session_factory: Optional[Callable[[], Any]] = None,
+        fallback_to_supabase: bool = True,
+    ) -> dict[str, Any]:
+        """Ingest Hindi & English official legal records into Neo4j; fall back to Supabase on connection failure."""
+        if not records:
+            return {"backend": "none", "fallback_triggered": False, "upserted": 0, "duplicates_skipped": 0}
+
+        neo4j_batch: list[dict[str, Any]] = []
+        for rec in records:
+            text = (getattr(rec, "text", None) or getattr(rec, "content_text", None) or "").strip()
+            lang = _detect_bilingual_lang(
+                f"{getattr(rec, 'title_en', '')}\n{text}",
+                explicit=(getattr(rec, "metadata", {}) or {}).get("language"),
+            )
+            official_url = clean_official_reference_url(
+                getattr(rec, "source_url", None) or getattr(rec, "pdf_url", None)
+            )
+            neo4j_batch.append({
+                "doc_id": getattr(rec, "doc_id", None) or getattr(rec, "citation", None) or getattr(rec, "title_en", ""),
+                "title": (getattr(rec, "title_en", "") or "")[:500],
+                "source_type": getattr(rec, "source_type", "JUDGMENT"),
+                "court": getattr(rec, "court", None) or getattr(rec, "court_or_authority", None) or "Official Indian Legal Source",
+                "jurisdiction": getattr(rec, "jurisdiction", None) or "India",
+                "year": getattr(rec, "year", None),
+                "citation": getattr(rec, "citation", None),
+                "act_id": getattr(rec, "act_id", None),
+                "section_number": getattr(rec, "section_number", None),
+                "language": lang,
+                "source_url": official_url,
+                "text": text[:20_000],
+            })
+
+        neo4j_error: Optional[str] = None
+        if self.driver is not None:
+            try:
+                async with self.driver.session(database=self.database) as session:
+                    await session.run(
+                        """
+                        UNWIND $batch AS item
+                        MERGE (d:LegalCaseDocument {doc_id: item.doc_id})
+                        SET d.title = item.title,
+                            d.source_type = item.source_type,
+                            d.court = item.court,
+                            d.jurisdiction = item.jurisdiction,
+                            d.year = item.year,
+                            d.citation = item.citation,
+                            d.act_id = item.act_id,
+                            d.section_number = item.section_number,
+                            d.language = item.language,
+                            d.source_url = item.source_url,
+                            d.text = item.text,
+                            d.updated_at = datetime()
+                        FOREACH (_ IN CASE WHEN item.court IS NOT NULL AND item.court <> '' THEN [1] ELSE [] END |
+                            MERGE (c:Court {name: item.court})
+                            MERGE (d)-[:ADJUDICATED_BY]->(c)
+                        )
+                        FOREACH (_ IN CASE WHEN item.act_id IS NOT NULL AND item.act_id <> '' THEN [1] ELSE [] END |
+                            MERGE (s:Statute {act_id: item.act_id})
+                            MERGE (d)-[:INTERPRETS_STATUTE]->(s)
+                        )
+                        """,
+                        {"batch": neo4j_batch},
+                    )
+                return {
+                    "backend": "neo4j",
+                    "fallback_triggered": False,
+                    "upserted": len(neo4j_batch),
+                    "duplicates_skipped": 0,
+                }
+            except Exception as exc:
+                neo4j_error = str(exc)
+                logger.warning("Neo4j batch ingestion failed (%s); falling back to Supabase PostgreSQL.", exc)
+        else:
+            neo4j_error = "Neo4j driver unavailable or disabled."
+
+        if not fallback_to_supabase:
+            raise RuntimeError(f"Neo4j ingestion failed and Supabase fallback disabled: {neo4j_error}")
+
+        from backend.legal_research.open_law_service import ingest_open_law_records_batch
+
+        if session_factory is None:
+            import backend.database.session as _db_session
+            session_factory = (
+                getattr(_db_session, "async_session_factory", None)
+                or getattr(_db_session, "AsyncSessionLocal", None)
+            )
+            if session_factory is None:
+                from sqlalchemy.ext.asyncio import async_sessionmaker
+                engine = getattr(_db_session, "engine", None) or getattr(_db_session, "async_engine", None)
+                if engine is None:
+                    raise RuntimeError(f"Neo4j failed ({neo4j_error}) and no Supabase SQLAlchemy engine found.")
+                session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        async with session_factory() as db_session:
+            stats = await ingest_open_law_records_batch(db_session, records)
+        return {
+            "backend": "supabase_postgres",
+            "fallback_triggered": True,
+            "neo4j_reason": neo4j_error,
+            "upserted": stats.get("upserted", 0),
+            "duplicates_skipped": stats.get("duplicates_skipped", 0),
         }

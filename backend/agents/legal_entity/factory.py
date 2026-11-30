@@ -17,7 +17,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from backend.legal_entity.service import PehchaanService
+from backend.agents.legal_entity.service import PehchaanService
 from backend.ml.ner.configs.dependencies import get_ner_config
 from backend.ml.ner.inference.predictor import (
     LocalNERPredictor,

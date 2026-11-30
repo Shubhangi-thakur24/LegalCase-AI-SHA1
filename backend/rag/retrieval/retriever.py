@@ -1,5 +1,5 @@
 
-"""Case-scoped asynchronous retrieval for KanoonDrishti AI."""
+"""Case-scoped asynchronous retrieval for LegalCase AI."""
 
 from __future__ import annotations
 
@@ -103,3 +103,5 @@ class Retriever:
                 break
 
         return safe_results
+
+

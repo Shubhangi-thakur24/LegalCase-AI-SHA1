@@ -1,4 +1,4 @@
-﻿"""Language detector wrapper using existing implementation."""
+"""Language detector wrapper using existing implementation."""
 
 from backend.documents.language_detector import detect_language
 

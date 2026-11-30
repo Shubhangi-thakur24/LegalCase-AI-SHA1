@@ -33,7 +33,7 @@ if ACCESS_TOKEN:
     headers["Authorization"] = f"Bearer {ACCESS_TOKEN}"
 
 print("=" * 60)
-print("KANOONDRISHTI AI - AI CASE DRAFT API TEST")
+print("LEGALCASE AI - AI CASE DRAFT API TEST")
 print("=" * 60)
 print(f"Endpoint: {ENDPOINT}")
 print("Sending request...")

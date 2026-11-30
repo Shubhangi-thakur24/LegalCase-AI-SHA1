@@ -42,8 +42,6 @@ export function CaseManualCreationForm({
 }) {
   const navigate = useNavigate();
   const createdCase = useRef<{ id: string; title: string } | null>(null);
-  const intakeRequestId = useRef<string | null>(null);
-  const batchId = useRef<string | null>(null);
   const [caseCreated, setCaseCreated] = useState(false);
   const [files, setFiles] = useState<CaseIntakeFile[]>([]);
   const [fileResults, setFileResults] = useState<FileResult[]>([]);
@@ -80,9 +78,7 @@ export function CaseManualCreationForm({
     setFailure(null);
     setIntakeError("");
     try {
-      const parties = values.partiesText
-        ? values.partiesText
-        : [values.petitioner, values.respondent].filter(Boolean).join(" v. ");
+      const partiesText = values.partiesText || [values.petitioner, values.respondent].filter(Boolean).join(" v. ");
 
       const result = await casesApi.create({
         title: values.title.trim(),
@@ -90,10 +86,10 @@ export function CaseManualCreationForm({
         caseNumber: values.caseNumber?.trim() || undefined,
         court: values.court?.trim() || undefined,
         caseType: values.caseType?.trim() || undefined,
-        parties: parties || undefined,
-        partiesText: parties || undefined,
+        parties: [values.petitioner && { role: "Petitioner", name: values.petitioner }, values.respondent && { role: "Respondent", name: values.respondent }].filter((party): party is { role: string; name: string } => Boolean(party)),
+        partiesText: partiesText || undefined,
         facts: values.facts?.trim() || undefined,
-        legalIssues: values.legalIssues ? [values.legalIssues.trim()] : undefined,
+        legalIssues: values.legalIssues?.trim() || undefined,
         filingDate: values.filingDate || undefined,
         incidentDate: values.incidentDate || undefined,
         securityLevel,
@@ -105,16 +101,25 @@ export function CaseManualCreationForm({
       if (files.length > 0) {
         setUploading(true);
         try {
-          const uploads = await Promise.allSettled(
-            files.map(({ file, kind }) =>
-              documentsApi.upload(result.id, file, { kind })
-            )
-          );
-          const results: FileResult[] = uploads.map((item, idx) => ({
-            name: files[idx].file.name,
-            status: item.status === "fulfilled" ? "Uploaded and queued" : "Failed to upload",
-            detail: item.status === "rejected" ? String(item.reason?.message || "Upload error") : undefined,
-          }));
+          const uploads = await documentsApi.uploadBatch(result.id, files, crypto.randomUUID());
+          const results: FileResult[] = [];
+          for (const item of uploads.items) {
+            if (!item.document) {
+              results[item.order] = { name: item.filename, status: "Failed to upload", detail: item.error };
+              continue;
+            }
+            try {
+              const document = item.document.status === "queued"
+                ? await documentsApi.process(result.id, item.document.id)
+                : item.document;
+              results[item.order] = {
+                name: item.filename,
+                status: document.status === "needs_review" ? "Indexed; review needed" : "Indexed",
+              };
+            } catch {
+              results[item.order] = { name: item.filename, status: "Uploaded; Indexing Failed" };
+            }
+          }
           setFileResults(results);
         } catch (uploadErr) {
           setIntakeError("One or more documents could not be attached immediately. You can upload them in the case workspace.");

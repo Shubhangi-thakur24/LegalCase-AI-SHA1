@@ -1,4 +1,4 @@
-﻿"""The API shapes of the legal content explorer.
+"""The API shapes of the legal content explorer.
 
 The explorer is a reader, not a second document store. Everything it
 returns is a description of material that lives somewhere else, and
@@ -50,7 +50,7 @@ class LegalSourceResponse(BaseModel):
     attribution: str
     notes: str
     enabled: bool
-    health: SourceHealth
+    health: Optional[SourceHealth] = None
 
 
 class LegalSourceListResponse(BaseModel):
@@ -79,6 +79,8 @@ class LegalSourceSearchResponse(BaseModel):
     requested_filters: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     retrieved_at: Optional[str] = None
+    answer: Optional[str] = None
+    sections: Optional[dict[str, str]] = None
 
 
 class LegalSourceDocumentResponse(BaseModel):

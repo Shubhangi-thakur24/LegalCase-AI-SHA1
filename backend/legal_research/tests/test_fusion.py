@@ -1,4 +1,4 @@
-﻿from backend.legal_research.fusion import FusionEngine
+from backend.legal_research.fusion import FusionEngine
 
 
 def test_fusion_empty():

@@ -10,10 +10,10 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/States";
 import { AuthAlert } from "@/components/auth/AuthAlert";
-import { AuthModeBadge } from "@/components/auth/AuthModeBadge";
 import { DeliveryPreviewPanel } from "@/components/auth/DeliveryPreview";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
 import { PrivacyBadge } from "@/components/legal/Badges";
+import { apiRequest } from "@/services/apiClient";
 
 const SECTIONS = [
   { id: "account", label: "Account" },
@@ -45,6 +45,11 @@ export default function SettingsPage() {
   const [reset, setReset] = useState<{ delivery?: DeliveryPreview } | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePhrase, setDeletePhrase] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
     if (!location.hash) return;
@@ -74,6 +79,20 @@ export default function SettingsPage() {
     navigate("/", { replace: true });
   };
 
+  const handleDeleteAccount = async () => {
+    setDeleteError("");
+    setDeletingAccount(true);
+    try {
+      await apiRequest<void>("/auth/me", { method: "DELETE", body: { confirmation: deletePhrase, password: deletePassword || undefined } });
+      await signOut();
+      navigate("/", { replace: true });
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Account deletion could not be completed.");
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   return (
     <ContentContainer>
       <PageHeader eyebrow="Settings" title="Account, security and preferences." description="Only settings the platform can act on are shown here." />
@@ -97,8 +116,10 @@ export default function SettingsPage() {
               {[
                 ["Name", user.fullName],
                 ["E-mail", user.email],
+                ["Email status", user.emailVerified ? "Verified" : "Pending verification"],
+                ["Phone", user.phone || "Not verified"],
                 ["Organisation", user.organisation || "Not provided"],
-                ["Role", user.role],
+                ["Role", user.rawRole || user.role],
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted">{label}</dt>
@@ -114,6 +135,12 @@ export default function SettingsPage() {
               <Button variant="secondary" size="sm" onClick={() => void sendReset()} loading={busy && !reset} leadingIcon={<KeyRound className="h-3.5 w-3.5" aria-hidden />}>
                 Change password
               </Button>
+              <Button variant="secondary" size="sm" onClick={() => navigate(`/verify-account?email=${encodeURIComponent(user.email)}`)}>
+                Verify email code
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => navigate("/verify-otp")}>
+                {user.phone ? "Update phone OTP" : "Verify phone OTP"}
+              </Button>
               <span className="text-[12.5px] text-muted">Sends a reset link to {user.email}. Setting a new password ends every other session.</span>
             </div>
             <AuthAlert tone="error" show={Boolean(resetError)} title="Password change not started">
@@ -124,12 +151,11 @@ export default function SettingsPage() {
             </AuthAlert>
             {reset?.delivery && <DeliveryPreviewPanel delivery={reset.delivery} kind="reset" />}
             <p className="text-[13px] leading-relaxed text-muted">
-              Access tokens are signed, valid for fifteen minutes and held in memory only. {providerMode === "local" ? "Your sign-in session renews them on this device." : "A secure, httpOnly refresh cookie renews them."}
+              Access tokens are signed, short-lived and held in memory only.
             </p>
           </Section>
 
           <Section id="privacy" title="Privacy" description="How case material and public sources are kept apart.">
-            <AuthModeBadge />
             <div className="flex flex-wrap items-center gap-3 text-[13px] leading-relaxed text-muted">
               <PrivacyBadge level="private" />
               <span>Documents, questions and analyses belong to their case and are never used as public legal sources or shown to other accounts unless the case is shared.</span>
@@ -189,6 +215,24 @@ export default function SettingsPage() {
                     Remove local accounts
                   </Button>
                 )}
+              </div>
+            )}
+
+            {providerMode === "http" && (
+              <div className="border border-red-200 bg-red-50/40 p-4">
+                <p className="text-[13px] font-semibold text-red-900">Delete account and data</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-red-900/80">Permanently deletes your account, owned cases, uploaded documents, saved library notes and highlights, and active sessions. Shared case uploads and access you granted may also be removed. This cannot be undone.</p>
+                {confirmDelete ? (
+                  <div className="mt-4 max-w-md space-y-3">
+                    {deleteError && <p role="alert" className="text-sm text-red-800">{deleteError}</p>}
+                    <label className="block text-xs font-medium text-ink">Type <span className="font-mono">DELETE MY ACCOUNT</span> to confirm<input value={deletePhrase} onChange={(event) => setDeletePhrase(event.target.value)} autoComplete="off" className="mt-1 w-full border border-line bg-white px-3 py-2 text-sm" /></label>
+                    {!user.hasFirebaseLogin && <label className="block text-xs font-medium text-ink">Confirm your password<input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} autoComplete="current-password" className="mt-1 w-full border border-line bg-white px-3 py-2 text-sm" /></label>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="destructive" size="sm" onClick={() => void handleDeleteAccount()} disabled={deletePhrase !== "DELETE MY ACCOUNT" || (!user.hasFirebaseLogin && !deletePassword) || deletingAccount} loading={deletingAccount} leadingIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>Delete my account</Button>
+                      <Button variant="secondary" size="sm" onClick={() => { setConfirmDelete(false); setDeleteError(""); }}>Cancel</Button>
+                    </div>
+                  </div>
+                ) : <Button variant="secondary" size="sm" className="mt-3 !text-danger" onClick={() => setConfirmDelete(true)} leadingIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>Delete account</Button>}
               </div>
             )}
           </Section>

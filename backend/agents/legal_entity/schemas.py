@@ -231,3 +231,36 @@ __all__ = [
     "OFFSET_NORMALIZED_PAGE",
     "RelationshipType",
 ]
+
+
+class LegalEntitySpan(BaseModel):
+    entity_id: str
+    text: str
+    normalized_name: str
+    label: str  
+    role_or_subtype: Optional[str] = None
+    language: str = "en"
+    document_id: str
+    page_no: int = 1
+    char_start: Optional[int] = None
+    char_end: Optional[int] = None
+    confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+
+
+class GraphRelationEdge(BaseModel):
+    source_entity_id: str
+    relation_type: str  
+    target_entity_id: str
+    document_id: str
+    page_no: int = 1
+    evidence_excerpt: str = ""
+    confidence: float = Field(default=0.80, ge=0.0, le=1.0)
+
+
+class LegalNERGraphOutput(BaseModel):
+    case_id: Optional[str] = None
+    document_id: str
+    entities: List[LegalEntitySpan] = Field(default_factory=list)
+    relationships: List[GraphRelationEdge] = Field(default_factory=list)
+    graph_persisted: bool = False
+    cypher_summary: Dict[str, Any] = Field(default_factory=dict)

@@ -1,7 +1,7 @@
-﻿"""Pydantic schemas for normalized eCourtsIndia Partner API responses."""
+"""Pydantic schemas for normalized eCourtsIndia Partner API responses."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -173,7 +173,7 @@ class CaseSearchResponse(BaseModel):
     has_more: bool = False
     cases: list[CaseRecord] = Field(default_factory=list)
     provider: str = "ecourtsindia"
-    retrieval_timestamp: datetime = Field(default_factory=datetime.utcnow)
+    retrieval_timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     request_id: str | None = None
     raw_response: dict[str, Any] | None = None
     warnings: list[str] = Field(default_factory=list)
@@ -187,7 +187,7 @@ class CapabilitiesResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
     provider: str = "ecourtsindia"
-    retrieval_timestamp: datetime = Field(default_factory=datetime.utcnow)
+    retrieval_timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     raw_response: dict[str, Any] | None = None
     endpoints: list[str] = Field(default_factory=list)
     supported_search_types: list[str] = Field(default_factory=list)

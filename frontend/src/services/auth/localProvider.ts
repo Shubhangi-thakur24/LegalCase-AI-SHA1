@@ -1,7 +1,7 @@
 import { ApiError, SESSION_EXPIRED_EVENT } from "../apiClient";
 import { tokenStorage } from "../tokenStorage";
 import type { AuthUser } from "@/types/auth";
-import type { AuthProvider, DeliveryPreview } from "./types";
+import type { AuthProvider, DeliveryPreview, ProfileUpdatePayload } from "./types";
 import {
   PBKDF2_ITERATIONS,
   fromBase64Url,
@@ -53,6 +53,10 @@ interface StoredUser {
   email: string;
   fullName: string;
   organisation?: string;
+  platformGoal?: string;
+  professionalRole?: string;
+  roleDetail?: string;
+  linkedinUrl?: string;
   role: AuthUser["role"];
   permissions?: string[];
   emailVerified: boolean;
@@ -234,6 +238,10 @@ function toPublicUser(user: StoredUser): AuthUser {
     permissions: [],
     emailVerified: user.emailVerified,
     organisation: user.organisation,
+    platformGoal: user.platformGoal,
+    professionalRole: user.professionalRole,
+    roleDetail: user.roleDetail,
+    linkedinUrl: user.linkedinUrl,
     createdAt: user.createdAt,
   };
 }
@@ -242,6 +250,8 @@ function pruneSessionsAndResets(store: Store) {
   for (const [id, session] of Object.entries(store.sessions)) if (isPast(session.expiresAt)) delete store.sessions[id];
   for (const [id, reset] of Object.entries(store.resets)) if (reset.used || isPast(reset.expiresAt)) delete store.resets[id];
 }
+
+const PHONE_OTPS = new Map<string, { code: string; expiresAt: number }>();
 
 const invalidCredentials = () =>
   new ApiError("Those details did not match an active account.", { status: 401, code: "invalid_credentials" });
@@ -360,7 +370,7 @@ export const localAuthProvider: AuthProvider = {
     return {
       email,
       requiresVerification: false,
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), isNewUser: true },
       accessToken,
       expiresAt: session.expiresAt,
     };
@@ -445,6 +455,20 @@ export const localAuthProvider: AuthProvider = {
 
   async refreshSession() {
     return localAuthProvider.getSession();
+  },
+
+  async updateProfile(payload: ProfileUpdatePayload) {
+    const store = readStore();
+    const pointer = readPointer();
+    const session = pointer && store.sessions[pointer.id];
+    const user = session && store.users.find((item) => item.id === session.userId);
+    if (!user) throw noSession();
+    if (payload.professional_role !== undefined) user.professionalRole = payload.professional_role;
+    if (payload.platform_goal !== undefined) user.platformGoal = payload.platform_goal;
+    if (payload.role_detail !== undefined) user.roleDetail = payload.role_detail || undefined;
+    if (payload.linkedin_url !== undefined) user.linkedinUrl = payload.linkedin_url || undefined;
+    writeStore(store);
+    return toPublicUser(user);
   },
 
   async signOut() {
@@ -541,6 +565,40 @@ export const localAuthProvider: AuthProvider = {
     return { sent: true, delivery };
   },
 
+  async sendEmailOtp(email) {
+    await yieldToPaint();
+    const store = readStore();
+    const code = randomSixDigitCode();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS).toISOString();
+    store.verifications[normaliseEmail(email)] = {
+      userId: "",
+      codeHash: await hashString(`${normaliseEmail(email)}:${code}`),
+      expiresAt,
+      attempts: 0,
+    };
+    writeStore(store);
+    return { accepted: true, delivery: { channel: "preview", code, expiresAt } };
+  },
+
+  async sendPhoneOtp(phone) {
+    await yieldToPaint();
+    const code = randomSixDigitCode();
+    PHONE_OTPS.set(phone, { code, expiresAt: Date.now() + VERIFICATION_TTL_MS });
+    return { accepted: true, delivery: { channel: "preview", code, expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS).toISOString() } };
+  },
+
+  async verifyPhoneOtp(phone, otp) {
+    await yieldToPaint();
+    const entry = PHONE_OTPS.get(phone);
+    if (!entry || Date.now() > entry.expiresAt) {
+      PHONE_OTPS.delete(phone);
+      return { verified: false, phone };
+    }
+    if (entry.code !== otp) return { verified: false, phone };
+    PHONE_OTPS.delete(phone);
+    return { verified: true, phone };
+  },
+
   async requestPasswordReset(email) {
     await yieldToPaint();
     const store = readStore();
@@ -591,10 +649,11 @@ export const localAuthProvider: AuthProvider = {
       fromBase64Url(user.passwordHash)
     );
     if (unchanged) {
+      const reuseMessage = "Choose a password you have not used before.";
       throw new ApiError("Your new password must be different from your current one.", {
         status: 400,
         code: "weak_password",
-        fieldErrors: { password: "Choose a password you have not used before." },
+        fieldErrors: { password: reuseMessage },
       });
     }
 

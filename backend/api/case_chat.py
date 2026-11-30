@@ -1,6 +1,6 @@
 """API for the orchestrated case analysis.
 
-The endpoint runs the multi agent workflow over the documents of an
+The endpoint runs the multi-agent workflow over the documents of an
 authorized case. A run is stored, so the page can be opened again later
 and see the result of the run that is already finished.
 
@@ -9,9 +9,13 @@ supplied evidence supports it. What could not be verified is reported
 rather than hidden.
 """
 
+from __future__ import annotations
+
 import asyncio
+import inspect
 import json
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -32,11 +36,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.agents.context import AgentContext
 from backend.agents.orchestrator import CaseAnalysisOrchestrator
 from backend.agents.schemas import AgentInput
+from backend.api.precedents import get_precedent_service
 from backend.core.case_permission import get_authorized_case
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
 from backend.database.models import Analysis, Document, User
 from backend.database.session import SessionLocal, get_db
+from backend.ml.precedents.src.schemas import PrecedentRequest
 from backend.schemas.case_analysis import (
     CaseAnalysisReportResponse,
     CaseAnalysisRequest,
@@ -50,8 +56,6 @@ from backend.services.case_analysis_service import (
 from backend.services.legal_research_factory import (
     get_legal_research_service,
 )
-from backend.api.precedents import get_precedent_service
-from backend.ml.precedents.src.schemas import PrecedentRequest
 
 logger = logging.getLogger(__name__)
 
@@ -74,15 +78,82 @@ _STATUS_TO_REPORT = {
 
 
 def _get_llm() -> Any:
-    """Return the configured language model.
-
-    The model is created lazily so an unavailable provider surfaces as a
-    service error on the request instead of at import time.
-    """
-
+    """Return the configured language model (Gemini primary with failover)."""
     from backend.rag.llm.llm_factory import LLMFactory
 
     return LLMFactory.create()
+
+
+async def _close_llm(llm: Any) -> None:
+    """Close provider resources when the LLM implementation exposes a closer."""
+    if llm is None:
+        return
+
+    close_method = getattr(llm, "close", None) or getattr(
+        getattr(llm, "client", None), "close", None
+    )
+    if callable(close_method):
+        try:
+            result = close_method()
+            if inspect.isawaitable(result):
+                await result
+        except Exception as exc:  # noqa: BLE001 - cleanup must not mask results
+            logger.debug("LLM client close note (%s).", type(exc).__name__)
+
+
+def _document_status(document: Any) -> Optional[str]:
+    """Read document processing status across canonical and legacy column aliases."""
+    return getattr(
+        document,
+        "processing_status",
+        getattr(document, "status", None),
+    )
+
+
+def _parse_uuids(values: List[str]) -> List[UUID]:
+    """Convert valid UUID strings to UUID instances, skipping malformed entries."""
+    parsed: List[UUID] = []
+    for raw in values:
+        try:
+            parsed.append(raw if isinstance(raw, UUID) else UUID(str(raw)))
+        except (ValueError, TypeError):
+            logger.warning("Skipping invalid document UUID in case analysis.")
+    return parsed
+
+
+def _init_multi_source_services() -> dict[str, Any]:
+    """Lazily initialize eCourts, Indian Kanoon, and Knowledge Graph services without failing the run."""
+    services: dict[str, Any] = {
+        "ecourts_service": None,
+        "indian_kanoon_service": None,
+        "graph_retriever": None,
+    }
+
+    try:
+        from backend.services.ecourts_factory import get_ecourts_client
+
+        services["ecourts_service"] = get_ecourts_client()
+    except Exception as exc:
+        logger.debug("eCourts client unavailable: %s", exc)
+
+    try:
+        from backend.web_research.bootstrap import build_registry
+
+        registry = build_registry()
+        services["indian_kanoon_service"] = registry.get("indian_kanoon")
+    except Exception as exc:
+        logger.debug("Indian Kanoon connector unavailable: %s", exc)
+
+    try:
+        from backend.knowledge_graph.global_corpus_graph import (
+            get_global_legal_corpus_graph,
+        )
+
+        services["graph_retriever"] = get_global_legal_corpus_graph()
+    except Exception as exc:
+        logger.debug("Global Knowledge Graph unavailable: %s", exc)
+
+    return services
 
 
 async def _run_analysis(
@@ -101,19 +172,11 @@ async def _run_analysis(
     precedent_service: Any = None,
     similar_cases_query: Optional[str] = None,
 ) -> None:
-    """Run the workflow and store the report on the analysis row.
-
-    The run happens after the response was sent, so the page can show
-    that the analysis is in progress instead of waiting on it.
-    """
+    """Run the multi-agent workflow and store the report on the analysis row."""
 
     async with SessionLocal() as session:
-        try:
-            from backend.services.ecourts_factory import get_ecourts_client
-            ecourts_service = get_ecourts_client()
-        except Exception:
-            ecourts_service = None
-
+        multi_services = _init_multi_source_services()
+        active_llm: Any = None
         status_value = STATUS_FAILED
         payload = build_failed_report(
             case_id,
@@ -121,25 +184,54 @@ async def _run_analysis(
         )
 
         try:
+            active_llm = llm or _get_llm()
+            case_uuid = UUID(str(case_id))
+
             context = AgentContext(
                 user_id=user_id,
                 case_id=case_id,
-                authorized_document_ids=set(filenames),
+                authorized_document_ids=frozenset(filenames),
                 db=session,
-                llm=llm,
+                llm=active_llm,
                 legal_research_service=research_service,
-                ecourts_service=ecourts_service,
-                options={"top_k": top_k, "include_graph": True},
+                ecourts_service=multi_services["ecourts_service"],
+                indian_kanoon_service=multi_services["indian_kanoon_service"],
+                graph_retriever=multi_services["graph_retriever"],
+                options={
+                    "top_k": top_k,
+                    "include_graph": True,
+                    "sources": [
+                        "ecourts",
+                        "knowledge_graph",
+                        "open_indian_law",
+                        "indian_kanoon",
+                    ],
+                },
             )
+
+            authorized_doc_ids = [
+                doc_id
+                for doc_id in document_ids
+                if context.is_document_authorized(doc_id)
+            ]
 
             agent_input = AgentInput(
                 request_id=str(analysis_id),
                 workflow_id=str(analysis_id),
                 case_id=case_id,
-                document_ids=document_ids,
+                document_ids=authorized_doc_ids,
                 query=query,
                 language=language,
-                authorized_context={**case_context, "user_id": user_id},
+                authorized_context={
+                    **case_context,
+                    "user_id": user_id,
+                    "sources": [
+                        "ecourts",
+                        "knowledge_graph",
+                        "open_indian_law",
+                        "indian_kanoon",
+                    ],
+                },
             )
 
             result = await CaseAnalysisOrchestrator().run(agent_input, context)
@@ -158,14 +250,26 @@ async def _run_analysis(
             else:
                 try:
                     from backend.services.case_analyzer import LLMCaseAnalyzer
-                    docs_text = {}
-                    if document_ids:
-                        doc_uuids = [UUID(d) if len(d) == 36 else d for d in document_ids]
-                        doc_rows = (await session.scalars(select(Document).where(Document.id.in_(doc_uuids)))).all()
+
+                    docs_text: Dict[str, str] = {}
+                    doc_uuids = _parse_uuids(authorized_doc_ids)
+                    if doc_uuids:
+                        doc_rows = (
+                            await session.scalars(
+                                select(Document).where(
+                                    Document.id.in_(doc_uuids),
+                                    Document.case_id == case_uuid,
+                                )
+                            )
+                        ).all()
                         for dr in doc_rows:
-                            docs_text[str(dr.id)] = dr.normalized_text or dr.raw_text or ""
-                    
-                    llm_analyzer = LLMCaseAnalyzer(llm=llm)
+                            if not context.is_document_authorized(str(dr.id)):
+                                continue
+                            docs_text[str(dr.id)] = (
+                                dr.normalized_text or dr.raw_text or ""
+                            )
+
+                    llm_analyzer = LLMCaseAnalyzer(llm=active_llm)
                     llm_analysis = await llm_analyzer.analyze(
                         case_title=case_context.get("case_title") or "Legal Matter",
                         court=case_context.get("court"),
@@ -177,7 +281,10 @@ async def _run_analysis(
                         result.structured_data = {}
                     result.structured_data["llm_analysis"] = llm_analysis
                 except Exception as llm_err:
-                    logger.warning("LLM structured case analysis integration note: %s", llm_err)
+                    logger.warning(
+                        "LLM structured case analysis integration note: %s",
+                        llm_err,
+                    )
 
                 payload = build_report(
                     case_id=case_id,
@@ -192,9 +299,11 @@ async def _run_analysis(
                     precedent_service=precedent_service,
                     query=similar_cases_query,
                     language=language,
+                    user_id=user_id,
+                    llm=active_llm,
                 )
 
-        except Exception as exc:  # noqa: BLE001 - stored as a failure
+        except Exception:  # noqa: BLE001 - stored as a failure
             logger.exception("The case analysis run failed.")
             await session.rollback()
 
@@ -203,6 +312,8 @@ async def _run_analysis(
                 "The analysis could not be completed.",
             )
             status_value = STATUS_FAILED
+        finally:
+            await _close_llm(active_llm)
 
         try:
             row = await session.scalar(
@@ -214,7 +325,9 @@ async def _run_analysis(
                 row.result = payload
                 await session.commit()
         except Exception:
-            logger.exception("Failed to update analysis status for %s", analysis_id)
+            logger.exception(
+                "Failed to update analysis status for %s", analysis_id
+            )
             await session.rollback()
 
 
@@ -224,13 +337,10 @@ async def _attach_similar_cases(
     precedent_service: Any,
     query: Optional[str],
     language: str,
+    user_id: str,
+    llm: Any = None,
 ) -> Dict[str, Any]:
-    """Add the retrieved similar cases to a finished report.
-
-    The retrieval sits outside the analysis itself. When it does not
-    work, the analysis still stands and the report says that the similar
-    cases could not be retrieved.
-    """
+    """Add retrieved similar cases to a finished report."""
 
     if precedent_service is None or not query:
         return payload
@@ -261,6 +371,55 @@ async def _attach_similar_cases(
         return payload
 
     payload["similar_cases"] = build_similar_cases(response.results)
+    if payload["similar_cases"]:
+        from backend.agents.registry import get_agent
+
+        owned_llm: Any = None
+        try:
+            comparison_llm = llm
+            if comparison_llm is None:
+                owned_llm = _get_llm()
+                comparison_llm = owned_llm
+
+            context = AgentContext(
+                user_id=user_id,
+                case_id=payload.get("case_id"),
+                llm=comparison_llm,
+            )
+            for item in payload["similar_cases"][:3]:
+                if not item.get("excerpt"):
+                    continue
+                agent_input = AgentInput(
+                    request_id=uuid.uuid4().hex,
+                    workflow_id="similar_case_comparison",
+                    case_id=payload.get("case_id"),
+                    query=query,
+                    language=language,
+                    authorized_context={
+                        "target": query,
+                        "candidates": [
+                            {
+                                "case_id": item["id"],
+                                "title": item["title"],
+                                "excerpt": item.get("excerpt"),
+                                "citation": item.get("citation"),
+                                "score": item.get("relevance"),
+                                "method": "precedent_retrieval",
+                            }
+                        ],
+                    },
+                )
+                comparison = await get_agent("similar_case").execute(
+                    agent_input, agent_input.request_id, context
+                )
+                if comparison.status.value == "success":
+                    item["comparison"] = comparison.structured_data
+        except Exception as exc:  # retrieval results remain useful without comparison
+            logger.warning(
+                "Similar-case comparison unavailable (%s).", type(exc).__name__
+            )
+        finally:
+            await _close_llm(owned_llm)
 
     return payload
 
@@ -271,12 +430,7 @@ def _similar_cases_query(
     documents: List[Any],
     focus: Optional[str],
 ) -> Optional[str]:
-    """Build the query used to retrieve the similar cases of a case.
-
-    The focus of the analysis is used when one was given. Otherwise the
-    query is built strictly from non-sensitive case metadata to preserve
-    document confidentiality.
-    """
+    """Build the query used to retrieve similar cases."""
 
     if isinstance(focus, str) and focus.strip():
         return focus.strip()[:10_000]
@@ -301,15 +455,13 @@ def _report_from_row(row: Analysis) -> Dict[str, Any]:
     """Return the report payload stored on an analysis row."""
 
     result = row.result if isinstance(row.result, dict) else {}
-    status_value = _STATUS_TO_REPORT.get(
-        str(row.status).upper(), "pending"
-    )
+    status_value = _STATUS_TO_REPORT.get(str(row.status).upper(), "pending")
 
     payload = build_pending_report(str(row.case_id))
 
     payload["status"] = status_value
 
-    if status_value == "ready" or status_value == "failed":
+    if status_value in {"ready", "failed"}:
         payload.update(
             {
                 key: value
@@ -361,13 +513,13 @@ async def get_case_analysis(
         )
 
     try:
-        return CaseAnalysisReportResponse.model_validate(
-            _report_from_row(row)
-        )
+        return CaseAnalysisReportResponse.model_validate(_report_from_row(row))
     except Exception as exc:
         logger.warning("Stored analysis payload failed validation: %s", exc)
         return CaseAnalysisReportResponse.model_validate(
-            build_failed_report(str(case_id), "Analysis data could not be parsed.")
+            build_failed_report(
+                str(case_id), "Analysis data could not be parsed."
+            )
         )
 
 
@@ -385,12 +537,7 @@ async def start_case_analysis(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CaseAnalysisReportResponse:
-    """Start an analysis run for an authorized case.
-
-    The run continues in the background. The response reports that the
-    analysis is in progress; the report is picked up by the page while
-    it polls.
-    """
+    """Start an analysis run for an authorized case."""
 
     case = await get_authorized_case(
         case_id=case_id,
@@ -423,7 +570,7 @@ async def start_case_analysis(
     documents = [
         document
         for document in document_result.all()
-        if document.status in {"PROCESSED", "REVIEW_REQUIRED"}
+        if _document_status(document) in {"PROCESSED", "REVIEW_REQUIRED"}
         and isinstance(document.normalized_text, str)
         and document.normalized_text.strip()
     ]
@@ -466,10 +613,12 @@ async def start_case_analysis(
         ) from exc
 
     try:
-        research_service = get_legal_research_service(request)
+        research_service = await get_legal_research_service(request)
     except HTTPException:
+        await _close_llm(llm)
         raise
     except Exception as exc:  # noqa: BLE001 - reported to the caller
+        await _close_llm(llm)
         logger.exception("The legal research service could not be created.")
 
         raise HTTPException(
@@ -503,6 +652,7 @@ async def start_case_analysis(
         await db.refresh(row)
     except SQLAlchemyError as exc:
         await db.rollback()
+        await _close_llm(llm)
         logger.exception("Failed to persist pending analysis row.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -530,27 +680,21 @@ async def start_case_analysis(
         similar_cases_query=similar_cases_query,
     )
 
-    return CaseAnalysisReportResponse.model_validate(
-        _report_from_row(row)
-    )
+    return CaseAnalysisReportResponse.model_validate(_report_from_row(row))
 
 
 @router.get(
     "/{case_id}/agent-events",
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("20/minute")
 async def stream_case_agent_events(
     request: Request,
     case_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
-    """Stream real-time agent activity events for an authorized case via SSE.
-
-    Emits typed events with schema:
-    event: agent_activity
-    data: {"trace_id": "...", "case_id": "...", "agent_name": "...", "status": "...", ...}
-    """
+    """Stream real-time agent activity events for an authorized case via SSE."""
     await get_authorized_case(
         case_id=case_id,
         user=user,
@@ -560,6 +704,7 @@ async def stream_case_agent_events(
 
     async def event_generator():
         from backend.agents.events import event_bus
+
         try:
             async for evt in event_bus.subscribe(str(case_id)):
                 if await request.is_disconnected():
@@ -581,3 +726,6 @@ async def stream_case_agent_events(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+__all__ = ["router"]

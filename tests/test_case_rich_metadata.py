@@ -59,20 +59,20 @@ def test_serialize_case_populates_document_metadata():
     doc1 = Document(
         id=uuid4(),
         case_id=c.id,
-        uploaded_by=c.owner_id,
+        owner_id=c.owner_id,
         filename="Judgment.pdf",
         mime_type="application/pdf",
         file_size=100,
-        storage_path="/tmp/j.pdf",
+        file_path="/tmp/j.pdf",
     )
     doc2 = Document(
         id=uuid4(),
         case_id=c.id,
-        uploaded_by=c.owner_id,
+        owner_id=c.owner_id,
         filename="Annexure.pdf",
         mime_type="application/pdf",
         file_size=100,
-        storage_path="/tmp/a.pdf",
+        file_path="/tmp/a.pdf",
     )
     c.documents = [doc1, doc2]
     resp = serialize_case(c)

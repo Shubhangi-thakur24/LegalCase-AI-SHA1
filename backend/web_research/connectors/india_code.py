@@ -6,6 +6,7 @@ retrieval. No API key is required. Results are never fabricated.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Optional
 
@@ -20,7 +21,21 @@ from backend.web_research.security import (
     safe_fetch,
 )
 
-_INDIACODE_SEARCH = "https://indiacode.nic.in/handle/123456789/1362?query={query}"
+_INDIACODE_SEARCH = "https://www.indiacode.nic.in/handle/123456789/1362"
+
+_MONTHS = (
+    "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    "Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|"
+    "Dec(?:ember)?)"
+)
+
+_DATE_RE = re.compile(
+    rf"\b\d{{4}}[-/]\d{{1,2}}[-/]\d{{1,2}}\b"
+    rf"|\b\d{{1,2}}[-/]\d{{1,2}}[-/]\d{{2,4}}\b"
+    rf"|\b{_MONTHS}\.? \d{{1,2}},? \d{{4}}\b"
+    rf"|\b\d{{1,2}} {_MONTHS} \d{{4}}\b",
+    re.IGNORECASE,
+)
 
 
 class IndiaCodeConnector(SearchConnector):
@@ -53,11 +68,13 @@ class IndiaCodeConnector(SearchConnector):
 
         try:
             async with httpx.AsyncClient(
-                timeout=self.timeout_seconds, transport=self._transport
+                timeout=self.timeout_seconds,
+                transport=self._transport,
+                follow_redirects=True,
             ) as client:
-                url = _INDIACODE_SEARCH.format(query=query)
                 response = await client.get(
-                    url,
+                    _INDIACODE_SEARCH,
+                    params={"query": query},
                     headers=STANDARD_BROWSER_HEADERS,
                 )
 
@@ -85,6 +102,14 @@ class IndiaCodeConnector(SearchConnector):
             return [], warnings
 
         return results, warnings
+
+    def _date_from_cells(self, cells) -> Optional[str]:
+        """Return the first date-like string found in a sequence of table cells."""
+        for cell in cells:
+            match = _DATE_RE.search(cell.get_text(" ", strip=True))
+            if match:
+                return match.group(0)
+        return None
 
     def parse_search_html(
         self, html: str, *, top_k: int = 10
@@ -116,6 +141,8 @@ class IndiaCodeConnector(SearchConnector):
                     if desc_texts:
                         desc = " — ".join(desc_texts)[:300]
 
+                publication_date = self._date_from_cells(cells)
+
                 results.append(
                     SearchResult(
                         title=text,
@@ -125,6 +152,7 @@ class IndiaCodeConnector(SearchConnector):
                         retrieval_timestamp=time.strftime(
                             "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
                         ),
+                        publication_date=publication_date,
                         raw={"authority": "Ministry of Law and Justice"},
                     )
                 )
@@ -150,6 +178,7 @@ class IndiaCodeConnector(SearchConnector):
                         retrieval_timestamp=time.strftime(
                             "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
                         ),
+                        publication_date=None,
                         raw={"authority": "Ministry of Law and Justice"},
                     )
                 )
@@ -158,33 +187,50 @@ class IndiaCodeConnector(SearchConnector):
 
         return results
 
-    def parse_document_html(self, html: str) -> tuple[Optional[str], str]:
-        """Parse India Code statutory text and title."""
+    def parse_document_html(
+        self, html: str
+    ) -> tuple[Optional[str], str, Optional[str]]:
+        """Parse India Code statutory text, title, and publication date."""
         try:
             soup = BeautifulSoup(html, "html.parser")
         except Exception:
-            return None, html[: default_max_bytes()]
+            return None, html[: default_max_bytes()], None
 
         for tag in soup(["script", "style", "nav", "header", "footer"]):
             tag.decompose()
 
+        publication_date = None
+        for el in soup.find_all("meta"):
+            name = (el.get("name") or el.get("property") or "").strip().lower()
+            if "date" in name or "published" in name:
+                content = el.get("content") or el.get("value")
+                if content:
+                    publication_date = content.strip()
+                    break
+        if not publication_date:
+            publication_date = self._date_from_cells(soup.find_all(["td", "th"]))
+
         text = soup.get_text("\n", strip=True)
         title_el = soup.find("title")
         title = title_el.get_text(strip=True) if title_el else None
-        return title, text[: default_max_bytes()]
+        return title, text[: default_max_bytes()], publication_date
 
     async def fetch(self, url: str) -> FetchResult:
         """Fetch an India Code page and return its text content."""
 
         try:
-            response = await safe_fetch(
-                url,
-                client=httpx.AsyncClient(
-                    timeout=self.timeout_seconds, transport=self._transport
-                ),
-                timeout_seconds=self.timeout_seconds,
-                max_bytes=default_max_bytes(),
-            )
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self._transport,
+                follow_redirects=True,
+            ) as client:
+                response = await safe_fetch(
+                    url,
+                    client=client,
+                    allowed_hosts={"indiacode.nic.in", "www.indiacode.nic.in"},
+                    timeout_seconds=self.timeout_seconds,
+                    max_bytes=default_max_bytes(),
+                )
         except Exception as exc:  # noqa: BLE001
             return FetchResult(
                 url=url,
@@ -195,7 +241,7 @@ class IndiaCodeConnector(SearchConnector):
                 ),
             )
 
-        title, text = self.parse_document_html(response.text)
+        title, text, publication_date = self.parse_document_html(response.text)
 
         return FetchResult(
             url=url,
@@ -206,6 +252,7 @@ class IndiaCodeConnector(SearchConnector):
             retrieval_timestamp=time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             ),
+            publication_date=publication_date,
         )
 
     async def metadata(self, url: str) -> dict[str, Any]:
@@ -225,6 +272,7 @@ class IndiaCodeConnector(SearchConnector):
             "content_type": fetch_result.content_type,
             "status_code": fetch_result.status_code,
             "retrieved_at": fetch_result.retrieval_timestamp,
+            "publication_date": fetch_result.publication_date,
             "source": "indiacode",
         }
 

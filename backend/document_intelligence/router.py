@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from backend.core.dependencies import get_current_user
 from backend.database.models import User
+from backend.documents.validator import validate_upload_file
 
 from .schemas import DocExtractionRequest, DocExtractionResult
 from .service import DocumentIntelligenceService
@@ -31,15 +32,17 @@ async def process_document(
     user: User = Depends(get_current_user),
 ):
     """Read a document and report what was found."""
-    suffix = Path(file.filename or "document").suffix
+    extension, size = await validate_upload_file(file)
     tmp_path = ""
 
     try:
-        # The uploaded file is read from a temporary location. The
-        # temporary file is removed when the document has been read.
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            content = await file.read()
-            tmp.write(content)
+        # The uploaded file is written to a temporary location safely in bounded chunks.
+        with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                tmp.write(chunk)
             tmp_path = tmp.name
 
         request = DocExtractionRequest(
@@ -52,6 +55,9 @@ async def process_document(
         result = await asyncio.to_thread(service.extract, request)
 
         return result
+
+    except HTTPException:
+        raise
 
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

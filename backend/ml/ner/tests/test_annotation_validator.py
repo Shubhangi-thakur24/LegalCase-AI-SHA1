@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from backend.ml.ner.training.annotation_validator import (
     validate_annotation_record,

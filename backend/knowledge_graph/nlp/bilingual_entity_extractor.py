@@ -1,4 +1,4 @@
-"""Bilingual Legal Entity Extraction and Normalization.
+﻿"""Bilingual Legal Entity Extraction and Normalization.
 
 Extracts structured legal entities (Statutes, Sections, Precedents, Courts, Judges, Parties)
 with deterministic normalization and bilingual support for Knowledge Graph ingestion.
@@ -50,6 +50,20 @@ class BilingualLegalEntityExtractor:
         ("Calcutta High Court", "कलकत्ता उच्च न्यायालय", [r"calcutta high court", r"कलकत्ता उच्च न्यायालय"]),
     ]
 
+    # Judge extraction patterns
+    _EN_JUDGE_PATTERNS = [
+        re.compile(r"\b(?:Hon(?:'ble|\.ble)?\s+)?(?:Mr\.|Ms\.|Mrs\.)?\s*(?:Chief\s+)?Justice\s+([A-Z][a-zA-Z\.\s]{2,40}?)(?=[,\.\n\r]|\s+and|\s+held|\s+observed|\s+sitting|\b)", re.IGNORECASE),
+        re.compile(r"\b([A-Z][a-zA-Z\.\s]{2,30}?),\s*(?:C\.J\.|J\.)\b"),
+        re.compile(r"\b(?:Coram|Before)\s*:\s*(?:Hon(?:'ble|\.ble)?\s+)?(?:Chief\s+)?Justice\s+([A-Z][a-zA-Z\.\s]{2,40}?)(?=[,\.\n\r]|\b)", re.IGNORECASE),
+    ]
+    _HI_JUDGE_PATTERNS = [
+        re.compile(r"(?:माननीय\s+)?(?:मुख्य\s+)?न्यायमूर्ति\s+([A-Za-z\u0900-\u097F\.\s]{2,40}?)(?=[,\.\n\r]|\s+और|\s+ने|\s+द्वारा|\b)"),
+    ]
+
+    # Versus / Party patterns
+    _EN_VERSUS_PATTERN = re.compile(r"\b([A-Z][a-zA-Z0-9\s,\.\-&]{2,45}?)\s+(?:versus|v\.|vs\.)\s+([A-Z][a-zA-Z0-9\s,\.\-&]{2,45}?)(?=[,\.\n\r]|\s+and|\b)", re.IGNORECASE)
+    _HI_VERSUS_PATTERN = re.compile(r"([A-Za-z\u0900-\u097F0-9\s,\.\-&]{2,45}?)\s+(?:बनाम|विरुद्ध)\s+([A-Za-z\u0900-\u097F0-9\s,\.\-&]{2,45}?)(?=[,\.\n\r]|\s+और|\b)")
+
     def extract_entities(self, text: str, default_language: str = "en") -> list[ExtractedEntity]:
         """Extract all legal entities from a document chunk."""
         if not text or not text.strip():
@@ -99,7 +113,7 @@ class BilingualLegalEntityExtractor:
                         entity_type="Statute",
                         name=inv.act_name_hi if is_hindi else inv.act_name_en,
                         normalized_name=inv.act_name_en,
-                        language=inv.language,
+                        language=lang,
                         properties={
                             "act_code": inv.act_code,
                             "title_en": inv.act_name_en,
@@ -119,7 +133,7 @@ class BilingualLegalEntityExtractor:
                         entity_type="Section",
                         name=inv.section_number,
                         normalized_name=f"{inv.act_code} {inv.section_number}",
-                        language=inv.language,
+                        language=lang,
                         properties={
                             "act_code": inv.act_code,
                             "section_number": inv.section_number,
@@ -134,7 +148,8 @@ class BilingualLegalEntityExtractor:
         text_lower = text.lower()
         for court_en, court_hi, patterns in self.COURT_PATTERNS:
             for pat in patterns:
-                if re.search(r"\b" + pat + r"\b", text_lower if not is_hindi else text, re.IGNORECASE):
+                regex = pat if re.search(r"[\u0900-\u097F]", pat) else r"\b" + pat + r"\b"
+                if re.search(regex, text_lower if not is_hindi else text, re.IGNORECASE):
                     cid = _make_id("court", court_en)
                     if cid not in seen_ids:
                         seen_ids.add(cid)
@@ -153,4 +168,131 @@ class BilingualLegalEntityExtractor:
                         )
                     break
 
+        # 4. Judges (Bilingual)
+        if is_hindi:
+            hi_prefix = re.compile(r"(?:माननीय\s+)?(?:मुख्य\s+)?न्यायमूर्ति\s+")
+            hi_stops = {"की", "के", "का", "ने", "द्वारा", "और", "तथा", "एवं", "खंडपीठ", "अदालत", "पीठ"}
+            for m in hi_prefix.finditer(text):
+                tail = text[m.end():]
+                tokens = []
+                for word in tail.split():
+                    clean = word.strip(".,;:()[]\"'।")
+                    if not clean or clean in hi_stops:
+                        break
+                    tokens.append(clean)
+                    if len(tokens) >= 4:
+                        break
+                if tokens:
+                    raw_name = " ".join(tokens)
+                    jid = _make_id("judge", raw_name)
+                    if jid not in seen_ids:
+                        seen_ids.add(jid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=jid,
+                                entity_type="Judge",
+                                name=raw_name,
+                                normalized_name=raw_name,
+                                language="hi",
+                                properties={"role": "judge"},
+                            )
+                        )
+        else:
+            en_prefix = re.compile(r"\b(?:Hon(?:'ble|\.ble)?\s+)?(?:Mr\.|Ms\.|Mrs\.)?\s*(?:Chief\s+)?Justice\s+", re.IGNORECASE)
+            stop_words = {"and", "held", "observed", "sitting", "coram", "bench", "delivered", "on", "in", "with", "the", "v.", "vs", "versus"}
+            for m in en_prefix.finditer(text):
+                tail = text[m.end():]
+                tokens = []
+                for word in tail.split():
+                    clean = word.strip(".,;:()[]\"'।")
+                    if not clean or clean.lower() in stop_words or not clean[0].isupper():
+                        break
+                    tokens.append(clean)
+                    if len(tokens) >= 4:
+                        break
+                if tokens:
+                    raw_name = " ".join(tokens)
+                    jid = _make_id("judge", raw_name)
+                    if jid not in seen_ids:
+                        seen_ids.add(jid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=jid,
+                                entity_type="Judge",
+                                name=raw_name,
+                                normalized_name=raw_name,
+                                language="en",
+                                properties={"role": "judge"},
+                            )
+                        )
+
+        # 5. Parties (Petitioner vs Respondent)
+        if is_hindi:
+            m_vs = re.search(r"([A-Za-z\u0900-\u097F0-9\s,\.\-&]{2,50}?)\s+(?:बनाम|विरुद्ध)\s+([A-Za-z\u0900-\u097F0-9\s,\.\-&]{2,50}?)(?=[,\.\n\r]|\s+(?:में|और)\b|$)", text)
+            if m_vs:
+                p_raw = m_vs.group(1).strip().strip(".,-–—()[]\"'")
+                r_raw = m_vs.group(2).strip().strip(".,-–—()[]\"'")
+                if len(p_raw) >= 3:
+                    pid = _make_id("party", p_raw)
+                    if pid not in seen_ids:
+                        seen_ids.add(pid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=pid,
+                                entity_type="Party",
+                                name=p_raw,
+                                normalized_name=p_raw,
+                                language="hi",
+                                properties={"role": "petitioner"},
+                            )
+                        )
+                if len(r_raw) >= 3:
+                    rid = _make_id("party", r_raw)
+                    if rid not in seen_ids:
+                        seen_ids.add(rid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=rid,
+                                entity_type="Party",
+                                name=r_raw,
+                                normalized_name=r_raw,
+                                language="hi",
+                                properties={"role": "respondent"},
+                            )
+                        )
+        else:
+            m_vs = re.search(r"\b([A-Z][a-zA-Z0-9\s,\.\-&]{2,50}?)\s+(?:versus|v\.|vs\.)\s+([A-Z][a-zA-Z0-9\s,\.\-&]{2,50}?)(?=[,\.\n\r]|\s+(?:in|and\s+Anr)\b|$)", text, re.IGNORECASE)
+            if m_vs:
+                p_raw = m_vs.group(1).strip().strip(".,-–—()[]\"'")
+                r_raw = m_vs.group(2).strip().strip(".,-–—()[]\"'")
+                if len(p_raw) >= 3:
+                    pid = _make_id("party", p_raw)
+                    if pid not in seen_ids:
+                        seen_ids.add(pid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=pid,
+                                entity_type="Party",
+                                name=p_raw,
+                                normalized_name=p_raw,
+                                language="en",
+                                properties={"role": "petitioner"},
+                            )
+                        )
+                if len(r_raw) >= 3:
+                    rid = _make_id("party", r_raw)
+                    if rid not in seen_ids:
+                        seen_ids.add(rid)
+                        entities.append(
+                            ExtractedEntity(
+                                entity_id=rid,
+                                entity_type="Party",
+                                name=r_raw,
+                                normalized_name=r_raw,
+                                language="en",
+                                properties={"role": "respondent"},
+                            )
+                        )
+
         return entities
+

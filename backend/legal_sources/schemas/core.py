@@ -1,4 +1,4 @@
-﻿"""Shared schemas for the official legal content explorer.
+"""Shared schemas for the official legal content explorer.
 
 The explorer is built on three ideas that this module makes explicit:
 
@@ -173,6 +173,13 @@ class SearchFilters(BaseModel):
     date_from: Optional[str] = Field(default=None, max_length=20)
     date_to: Optional[str] = Field(default=None, max_length=20)
     title: Optional[str] = Field(default=None, max_length=300)
+    case_name: Optional[str] = Field(default=None, max_length=300)
+    citation: Optional[str] = Field(default=None, max_length=150)
+    judge: Optional[str] = Field(default=None, max_length=200)
+    legal_provision: Optional[str] = Field(default=None, max_length=200)
+    parties: Optional[str] = Field(default=None, max_length=300)
+    subject: Optional[str] = Field(default=None, max_length=150)
+    sort_by: Optional[str] = Field(default="relevance", max_length=50)
 
     @field_validator("language")
     @classmethod
@@ -208,6 +215,11 @@ class SourceDocumentSummary(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     retrieved_at: Optional[datetime] = None
     upstream_authority: Optional[str] = None
+    judge: Optional[str] = None
+    parties: Optional[str] = None
+    subject: Optional[str] = None
+    provisions: list[str] = Field(default_factory=list)
+    score: Optional[float] = None
 
 
 class SourceDocumentDetail(SourceDocumentSummary):
@@ -331,6 +343,14 @@ class SourceSearchRequest(BaseModel):
     year_to: Optional[int] = Field(default=None, ge=1836, le=2100)
     date_from: Optional[str] = Field(default=None, max_length=20)
     date_to: Optional[str] = Field(default=None, max_length=20)
+    case_name: Optional[str] = Field(default=None, max_length=300)
+    citation: Optional[str] = Field(default=None, max_length=150)
+    judge: Optional[str] = Field(default=None, max_length=200)
+    legal_provision: Optional[str] = Field(default=None, max_length=200)
+    parties: Optional[str] = Field(default=None, max_length=300)
+    subject: Optional[str] = Field(default=None, max_length=150)
+    sort_by: Optional[str] = Field(default="relevance", max_length=50)
+    generate_answer: bool = Field(default=False)
 
     @field_validator("query")
     @classmethod
@@ -360,6 +380,13 @@ class ImportDocumentRequest(BaseModel):
     source_id: str = Field(min_length=1, max_length=64)
     source_document_id: str = Field(min_length=1, max_length=500)
     title: Optional[str] = Field(default=None, max_length=300)
+    case_name: Optional[str] = Field(default=None, max_length=300)
+    citation: Optional[str] = Field(default=None, max_length=150)
+    judge: Optional[str] = Field(default=None, max_length=200)
+    legal_provision: Optional[str] = Field(default=None, max_length=200)
+    parties: Optional[str] = Field(default=None, max_length=300)
+    subject: Optional[str] = Field(default=None, max_length=150)
+    sort_by: Optional[str] = Field(default="relevance", max_length=50)
     document_type: Optional[str] = Field(default=None, max_length=50)
     note: Optional[str] = Field(default=None, max_length=500)
 

@@ -68,9 +68,11 @@ SAMPLE_RECORD: dict[str, Any] = {
 }
 
 SAMPLE_PAYLOAD: dict[str, Any] = {
-    "results": [SAMPLE_RECORD],
-    "total": 1,
-    "totalPages": 1,
+    "data": {
+        "results": [SAMPLE_RECORD],
+        "totalHits": 1,
+        "totalPages": 1,
+    }
 }
 
 
@@ -387,8 +389,10 @@ def test_a_consistent_record_has_no_warnings() -> None:
 
 async def test_a_duplicate_court_reference_is_removed() -> None:
     payload = {
-        "results": [SAMPLE_RECORD, {**SAMPLE_RECORD, "id": "record-2"}],
-        "total": 2,
+        "data": {
+            "results": [SAMPLE_RECORD, {**SAMPLE_RECORD, "id": "record-2"}],
+            "totalHits": 2,
+        }
     }
 
     client = make_client(json_handler(payload))
@@ -401,11 +405,13 @@ async def test_a_duplicate_court_reference_is_removed() -> None:
 
 async def test_records_with_different_identities_are_kept() -> None:
     payload = {
-        "results": [
-            SAMPLE_RECORD,
-            {**SAMPLE_RECORD, "id": "record-2", "cnr": "XYZ7654321"},
-        ],
-        "total": 2,
+        "data": {
+            "results": [
+                SAMPLE_RECORD,
+                {**SAMPLE_RECORD, "id": "record-2", "cnr": "XYZ7654321"},
+            ],
+            "totalHits": 2,
+        }
     }
 
     client = make_client(json_handler(payload))
@@ -433,7 +439,7 @@ def test_a_record_without_a_reliable_identity_has_no_dedup_key() -> None:
 
 
 async def test_a_negative_counter_is_reported_and_not_kept() -> None:
-    payload = {"results": [{**SAMPLE_RECORD, "orderCount": -3}]}
+    payload = {"data": {"results": [{**SAMPLE_RECORD, "orderCount": -3}]}}
 
     client = make_client(json_handler(payload))
 
@@ -447,7 +453,7 @@ async def test_a_negative_counter_is_reported_and_not_kept() -> None:
 
 
 async def test_a_missing_field_becomes_none_and_not_an_error() -> None:
-    payload = {"results": [{"id": "record-9"}]}
+    payload = {"data": {"results": [{"id": "record-9"}]}}
 
     client = make_client(json_handler(payload))
 

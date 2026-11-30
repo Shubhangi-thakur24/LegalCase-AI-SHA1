@@ -127,10 +127,16 @@ class IndianKanoonConnector(SearchConnector):
                 snippet = headline_div.get_text(" ", strip=True) if headline_div else None
                 docsource_div = item_div.find("div", class_="docsource")
                 court = docsource_div.get_text(" ", strip=True) if docsource_div else None
+                date_div = item_div.find("div", class_="date")
+                publication_date = (
+                    date_div.get_text(" ", strip=True) if date_div else None
+                )
 
                 raw: dict[str, Any] = {"doc_id": doc_id}
                 if court:
                     raw["court"] = court
+                if publication_date:
+                    raw["publication_date"] = publication_date
 
                 results.append(
                     SearchResult(
@@ -141,6 +147,7 @@ class IndianKanoonConnector(SearchConnector):
                         retrieval_timestamp=time.strftime(
                             "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
                         ),
+                        publication_date=publication_date,
                         raw=raw,
                     )
                 )
@@ -178,20 +185,42 @@ class IndianKanoonConnector(SearchConnector):
 
         return results
 
-    def parse_document_html(self, html: str) -> tuple[Optional[str], str]:
-        """Parse Indian Kanoon judgment HTML into clean title and body text."""
+    def parse_document_html(
+        self, html: str
+    ) -> tuple[Optional[str], str, Optional[str]]:
+        """Parse Indian Kanoon judgment HTML into title, body text, and date."""
         try:
             soup = BeautifulSoup(html, "html.parser")
         except Exception:
-            return None, html[: default_max_bytes()]
+            return None, html[: default_max_bytes()], None
 
-        for tag in soup(["script", "style", "nav", "header", "footer"]):
+        publication_date = None
+        date_el = soup.find("div", class_="date")
+        if date_el is None:
+            date_el = soup.find("span", class_="date")
+        if date_el is not None:
+            publication_date = date_el.get_text(" ", strip=True) or None
+        if not publication_date:
+            meta_el = soup.find("meta", attrs={"name": "citation_publication_date"})
+            if meta_el is not None:
+                publication_date = meta_el.get("content") or None
+
+        for tag in soup(["script", "style", "nav", "header", "footer", "aside", "form"]):
             tag.decompose()
+        for sel in (".ad_doc", ".doc_research", ".ik_banner", ".right_sidebar", ".hidden_text", ".doc_cite_count", ".searchbox"):
+            for node in soup.select(sel):
+                node.decompose()
 
-        text = soup.get_text("\n", strip=True)
+        body_el = (
+            soup.find("div", class_="judgments")
+            or soup.find("div", class_="doc_content")
+            or soup.find("article")
+            or soup
+        )
+        text = body_el.get_text("\n", strip=True)
         title_el = soup.find("title")
         title = title_el.get_text(strip=True) if title_el else None
-        return title, text[: default_max_bytes()]
+        return title, text[: default_max_bytes()], publication_date
 
     # ------------------------------------------------------------ fetch
 
@@ -199,14 +228,16 @@ class IndianKanoonConnector(SearchConnector):
         """Fetch an Indian Kanoon judgment page and return its text content."""
 
         try:
-            response = await safe_fetch(
-                url,
-                client=httpx.AsyncClient(
-                    timeout=self.timeout_seconds, transport=self._transport
-                ),
-                timeout_seconds=self.timeout_seconds,
-                max_bytes=default_max_bytes(),
-            )
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, transport=self._transport
+            ) as client:
+                response = await safe_fetch(
+                    url,
+                    client=client,
+                    allowed_hosts={"indiankanoon.org", "www.indiankanoon.org"},
+                    timeout_seconds=self.timeout_seconds,
+                    max_bytes=default_max_bytes(),
+                )
         except Exception as exc:  # noqa: BLE001
             return FetchResult(
                 url=url,
@@ -217,7 +248,7 @@ class IndianKanoonConnector(SearchConnector):
                 ),
             )
 
-        title, text = self.parse_document_html(response.text)
+        title, text, publication_date = self.parse_document_html(response.text)
 
         return FetchResult(
             url=url,
@@ -228,6 +259,7 @@ class IndianKanoonConnector(SearchConnector):
             retrieval_timestamp=time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             ),
+            publication_date=publication_date,
         )
 
     # ------------------------------------------------------------ metadata
@@ -253,6 +285,7 @@ class IndianKanoonConnector(SearchConnector):
             "title": fetch_result.title,
             "content_type": fetch_result.content_type,
             "status_code": fetch_result.status_code,
+            "publication_date": fetch_result.publication_date,
             "retrieved_at": fetch_result.retrieval_timestamp,
             "source": "indian_kanoon",
         }

@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from backend.ml.ner.training.prepare import prepare_label_mapping
 

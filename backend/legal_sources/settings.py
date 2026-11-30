@@ -1,4 +1,4 @@
-﻿"""The administrative switch for each registered source.
+"""The administrative switch for each registered source.
 
 The environment decides the default. The settings table lets an
 administrator turn a source on or off without a redeploy, and the
@@ -29,9 +29,7 @@ from backend.legal_sources.registry import (
 async def source_overrides(db: AsyncSession) -> dict[str, bool]:
     """Return the stored switch for every source that has one."""
 
-    rows = (
-        await db.scalars(select(LegalSourceSetting)).all()
-    )
+    rows = (await db.scalars(select(LegalSourceSetting))).all()
 
     return {row.source_id: bool(row.enabled) for row in rows}
 

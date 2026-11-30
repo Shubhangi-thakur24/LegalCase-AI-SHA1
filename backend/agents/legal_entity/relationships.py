@@ -20,7 +20,7 @@ import hashlib
 import re
 from typing import Iterable, Optional
 
-from backend.legal_entity.schemas import (
+from backend.agents.legal_entity.schemas import (
     ConfidenceKind,
     EntityCategory,
     LegalEntityRecord,

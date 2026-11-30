@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { DocumentDetail } from '@/api/types';
 import { documentsApi } from '@/api/documents';
+import { tokenStorage } from '@/services/tokenStorage';
 import { Button } from '@/components/ui/Button';
 
 interface OriginalJudgmentViewerProps {
@@ -36,6 +37,7 @@ export function OriginalJudgmentViewer({
   const [currentSearchIndex, setCurrentSearchIndex] = useState(-1);
   const [showSearch, setShowSearch] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [plainTextBody, setPlainTextBody] = useState<string | null>(null);
 
   const pdfViewerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -44,11 +46,12 @@ export function OriginalJudgmentViewer({
 
   const isPdf = document?.type?.toLowerCase().includes('pdf') || document?.name?.toLowerCase().endsWith('.pdf');
   const isHtml = document?.type?.toLowerCase().includes('html') || document?.name?.toLowerCase().endsWith('.html') || document?.name?.toLowerCase().endsWith('.htm');
+  const isText = document?.type?.toLowerCase().includes('text') || document?.name?.toLowerCase().endsWith('.txt');
 
   const fetchDocumentUrl = useCallback(async () => {
     if (!document) return;
     try {
-      const url = await documentsApi.generateDownloadUrl(caseId, document.id);
+      const url = await documentsApi.getViewUrl(caseId, document.id);
       return url;
     } catch {
       return null;
@@ -191,28 +194,88 @@ export function OriginalJudgmentViewer({
       return;
     }
 
+    let revokedUrl: string | null = null;
+    let cancelled = false;
+
     const initViewer = async () => {
+      setError(null);
+      setPlainTextBody(null);
+      setIsLoading(true);
+      const fallbackText =
+        document.extractedText ||
+        (document.pagesText && document.pagesText.length > 0
+          ? document.pagesText.map((p) => p.text).filter(Boolean).join('\n\n')
+          : null);
+
       const url = await fetchDocumentUrl();
       if (!url) {
-        setError('Unable to generate document URL');
-        setIsLoading(false);
+        if (fallbackText) {
+          if (!cancelled) {
+            setPlainTextBody(fallbackText);
+            setIsLoading(false);
+          }
+          return;
+        }
+        if (!cancelled) {
+          setError('Unable to generate document URL');
+          setIsLoading(false);
+        }
         return;
       }
 
-      setDownloadUrl(url);
+      try {
+        const token = tokenStorage.get();
+        const res = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: 'include',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      if (isPdf) {
-        await loadPdf(url);
-      } else if (isHtml) {
-        setIsLoading(false);
-      } else {
-        setError('Unsupported document type');
-        setIsLoading(false);
+        if (isText) {
+          const txt = await res.text();
+          if (!cancelled) {
+            setPlainTextBody(txt || fallbackText || '');
+            setDownloadUrl(url);
+            setIsLoading(false);
+          }
+          return;
+        }
+
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        revokedUrl = blobUrl;
+        if (cancelled) return;
+        setDownloadUrl(blobUrl);
+
+        if (isPdf) {
+          await loadPdf(blobUrl);
+        } else if (isHtml) {
+          setIsLoading(false);
+        } else if (fallbackText) {
+          setPlainTextBody(fallbackText);
+          setIsLoading(false);
+        } else {
+          const txt = await blob.text();
+          setPlainTextBody(txt || null);
+          setIsLoading(false);
+        }
+      } catch {
+        if (fallbackText && !cancelled) {
+          setPlainTextBody(fallbackText);
+          setIsLoading(false);
+        } else if (!cancelled) {
+          setError('Original file could not be loaded.');
+          setIsLoading(false);
+        }
       }
     };
 
-    initViewer();
-  }, [document, caseId, fetchDocumentUrl, isPdf, isHtml, loadPdf]);
+    void initViewer();
+    return () => {
+      cancelled = true;
+      if (revokedUrl) URL.revokeObjectURL(revokedUrl);
+    };
+  }, [document, caseId, fetchDocumentUrl, isPdf, isHtml, isText, loadPdf]);
 
   useEffect(() => {
     if (isPdf && pdfDocRef.current) {
@@ -401,13 +464,19 @@ export function OriginalJudgmentViewer({
           />
         )}
 
-        {!isPdf && !isHtml && (
+        {!isPdf && !isHtml && (plainTextBody !== null ? (
+          <div className='h-full overflow-y-auto bg-paper p-6 sm:p-10'>
+            <article className='mx-auto max-w-3xl whitespace-pre-wrap font-serif text-[15.5px] leading-[1.8] text-ink'>
+              {plainTextBody}
+            </article>
+          </div>
+        ) : (
           <div className='flex items-center justify-center h-full text-center text-muted p-8'>
             <FileText className='h-12 w-12 mx-auto mb-4 text-muted/40' aria-hidden />
             <p className='text-ink'>Preview not available for this document type</p>
             <p className='text-sm mt-1'>Use the Download button to view the original file</p>
           </div>
-        )}
+        ))}
 
         {isLoading && (
           <div className='absolute inset-0 flex items-center justify-center bg-white/80 z-10'>

@@ -5,6 +5,8 @@ import RegisterPage from "@/pages/RegisterPage";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import VerifyAccountPage from "@/pages/VerifyAccountPage";
+import VerifyOTPPage from "@/pages/VerifyOTPPage";
+import ContinueSignInPage from "@/pages/ContinueSignInPage";
 import { AuthErrorPage, AuthSuccessPage, SessionExpiredPage, UnauthorizedPage } from "@/pages/AuthStatusPages";
 import { WorkspacePreviewPage } from "@/pages/WorkspacePreviewPage";
 import NotFoundPage from "@/pages/NotFoundPage";
@@ -32,8 +34,12 @@ import CaseAnalysisPage from "@/pages/app/CaseAnalysisPage";
 import SimilarCasesPage from "@/pages/app/SimilarCasesPage";
 import ResearchPage from "@/pages/app/ResearchPage";
 import LegalContentExplorerPage from "@/pages/app/LegalContentExplorerPage";
+import LegalLibraryPage from "@/pages/app/LegalLibraryPage";
 import LegalDocumentReaderPage from "@/pages/app/LegalDocumentReaderPage";
+import LegalStatuteSectionPage from "@/pages/app/LegalStatuteSectionPage";
 import LegalResearchWorkspacePage from "@/pages/app/LegalResearchWorkspacePage";
+import LegalEditorPage from "@/pages/app/LegalEditorPage";
+import KnowledgeGraphPage from "@/pages/app/KnowledgeGraphPage";
 import SupremeCourtJudgementsPage from "@/pages/app/SupremeCourtJudgementsPage";
 import CourtroomIndexPage from "@/pages/app/CourtroomIndexPage";
 import NewCourtroomSimulationPage from "@/pages/app/NewCourtroomSimulationPage";
@@ -71,23 +77,10 @@ export default function AppRoutes() {
           </RequireGuest>
         }
       />
-      <Route
-        path="/forgot-password"
-        element={
-          <RequireGuest>
-            <ForgotPasswordPage />
-          </RequireGuest>
-        }
-      />
-      <Route
-        path="/reset-password"
-        element={
-          <RequireGuest>
-            <ResetPasswordPage />
-          </RequireGuest>
-        }
-      />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/verify-account" element={<VerifyAccountPage />} />
+      <Route path="/verify-otp" element={<VerifyOTPPage />} />
 
       {/* Status screens */}
       <Route path="/session-expired" element={<SessionExpiredPage />} />
@@ -95,6 +88,14 @@ export default function AppRoutes() {
       <Route path="/auth/error" element={<AuthErrorPage />} />
       <Route path="/auth/success" element={<AuthSuccessPage />} />
       <Route path="/auth/loading" element={<AuthLoading />} />
+      <Route
+        path="/auth/continue"
+        element={
+          <ProtectedRoute>
+            <ContinueSignInPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Onboarding questionnaire */}
       <Route
@@ -125,21 +126,27 @@ export default function AppRoutes() {
           <Route path="export" element={<CaseExportPage />} />
           <Route path="team" element={<CaseTeamPage />} />
           <Route path="timeline" element={<CaseTimelinePage />} />
+          <Route path="editor" element={<LegalEditorPage />} />
           <Route path="documents/:documentId" element={<DocumentViewerPage />} />
           <Route path="chat" element={<CaseChatPage />} />
           <Route path="analysis" element={<CaseAnalysisPage />} />
           <Route path="similar-cases" element={<SimilarCasesPage />} />
           <Route path="similar" element={<Navigate to="similar-cases" replace />} />
+          <Route path="kg" element={<KnowledgeGraphPage />} />
           <Route path="courtroom" element={<CourtroomPage />} />
           <Route path="courtroom/:sessionId" element={<CourtroomScorecardPage />} />
           <Route path="courtroom/:sessionId/report" element={<CourtroomReportPage />} />
           <Route path="courtroom/:sessionId/quality" element={<CourtroomQualityPage />} />
         </Route>
         <Route path="/documents" element={<DocumentsIndexPage />} />
-        <Route path="/research" element={<ResearchPage />} />
+        <Route path="/research" element={<LegalResearchWorkspacePage />} />
         <Route path="/research-workspace" element={<LegalResearchWorkspacePage />} />
+        <Route path="/research-archive" element={<ResearchPage />} />
+        <Route path="/library" element={<LegalLibraryPage />} />
+        <Route path="/drafting" element={<LegalEditorPage />} />
         <Route path="/legal-content" element={<LegalContentExplorerPage />} />
         <Route path="/legal-content/read/:sourceId/:documentId" element={<LegalDocumentReaderPage />} />
+        <Route path="/laws/:actId/:section" element={<LegalStatuteSectionPage />} />
         <Route path="/supreme-court-judgements" element={<SupremeCourtJudgementsPage />} />
         <Route path="/courtroom" element={<CourtroomIndexPage />} />
         <Route path="/courtroom/new" element={<NewCourtroomSimulationPage />} />
@@ -149,7 +156,7 @@ export default function AppRoutes() {
         <Route
           path="/workspace/admin"
           element={
-            <ProtectedRoute allow={["admin"]}>
+            <ProtectedRoute allow={["super_admin"]}>
               <AdminPage />
             </ProtectedRoute>
           }

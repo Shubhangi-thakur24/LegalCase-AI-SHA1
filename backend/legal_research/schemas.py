@@ -1,6 +1,6 @@
-﻿"""Schemas for legal research module."""
+"""Schemas for legal research module."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
@@ -43,6 +43,8 @@ class Citation(BaseModel):
     filename: str | None = None
     passage: str
     verified: bool = False
+    support_status: str | None = None
+    reason: str | None = None
 
 
 class ResearchQuery(BaseModel):
@@ -65,5 +67,6 @@ class ResearchResult(BaseModel):
     retrieval_mode: RetrievalMode = RetrievalMode.VECTOR_ONLY
     sources_available: dict[str, bool] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    disclaimer: str | None = None
     processing_time_ms: int | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

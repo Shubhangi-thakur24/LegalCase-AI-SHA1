@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import logging
+import re
 from typing import Any, Optional
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models.library_catalog import LibraryCatalogDocument
@@ -18,8 +19,30 @@ from backend.legal_research.ingestion_service import (
     VerificationStatus,
     content_ingestion_pipeline,
 )
+from backend.web_research.security import clean_official_reference_url
 
 logger = logging.getLogger(__name__)
+VERIFIED_STATUSES = (
+    VerificationStatus.VERIFIED_OFFICIAL,
+    VerificationStatus.VERIFIED_AUTHORIZED,
+)
+
+def resolve_official_source_url(
+    category: str,
+    court: Optional[str],
+    source_url: Optional[str],
+    pdf_url: Optional[str],
+) -> Optional[str]:
+    """Return only a document-specific official source URL."""
+    for candidate in (source_url, pdf_url):
+        if not candidate:
+            continue
+        cleaned = clean_official_reference_url(candidate)
+        if cleaned:
+            return cleaned
+        if content_ingestion_pipeline.assess_source_verification(candidate) in VERIFIED_STATUSES:
+            return candidate.strip()
+    return None
 
 
 def _map_record_to_catalog_payload(record: RawLegalRecord) -> dict[str, Any]:
@@ -49,12 +72,10 @@ def _map_record_to_catalog_payload(record: RawLegalRecord) -> dict[str, Any]:
     else:
         completeness = CompletenessStatus.PARTIAL_TEXT
 
-    source_url = record.source_url or record.pdf_url
-    verification = (
-        VerificationStatus.VERIFIED_OFFICIAL
-        if source_url
-        else VerificationStatus.VERIFIED_AUTHORIZED
+    source_url = resolve_official_source_url(
+        category, record.court, record.source_url, record.pdf_url
     )
+    verification = content_ingestion_pipeline.assess_source_verification(source_url)
     content_hash = content_ingestion_pipeline.compute_content_hash(
         text or record.title_en
     )
@@ -98,6 +119,11 @@ def _map_record_to_catalog_payload(record: RawLegalRecord) -> dict[str, Any]:
             "bench": record.metadata.get("bench"),
             "case_number": record.metadata.get("case_number"),
             "decision_date": record.metadata.get("decision_date"),
+            "case_id": record.metadata.get("case_id"),
+            "chunk_id": record.metadata.get("chunk_id"),
+            "court_type": record.metadata.get("court_type"),
+            "section_type": record.metadata.get("section_type"),
+            "section_priority": record.metadata.get("section_priority"),
         },
         "full_text": text or None,
     }
@@ -194,37 +220,107 @@ async def search_open_law_catalog(
     offset: int = 0,
 ) -> list[LibraryCatalogDocument]:
     """Search Open India Law items stored in library_catalog_documents."""
+    rows, _ = await search_verified_catalog(
+        session,
+        query,
+        category=category,
+        court=court,
+        year=year,
+        limit=limit,
+        offset=offset,
+        source_prefix="open_india_law:",
+    )
+    return rows
+
+
+async def search_verified_catalog(
+    session: AsyncSession,
+    query: Optional[str] = None,
+    *,
+    categories: Optional[list[str]] = None,
+    category: Optional[str] = None,
+    sub_category: Optional[str] = None,
+    court: Optional[str] = None,
+    year: Optional[int] = None,
+    act_id: Optional[str] = None,
+    verification_status: Optional[str] = None,
+    source_prefix: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[LibraryCatalogDocument], int]:
+    """Search sourced catalog records; never expose unverified or sourceless entries."""
     stmt = select(LibraryCatalogDocument).where(
-        LibraryCatalogDocument.source_identifier.like("open_india_law:%")
+        LibraryCatalogDocument.verification_status.in_(VERIFIED_STATUSES),
+        LibraryCatalogDocument.source_url.is_not(None),
+        # These legacy identifiers do not name a verifiable source provider.
+        LibraryCatalogDocument.source_identifier.not_like("ebook:%"),
+        LibraryCatalogDocument.source_identifier.not_like("src_%"),
     )
 
-    cleaned_query = (query or "").strip()
-    if cleaned_query:
-        pattern = f"%{cleaned_query}%"
+    if source_prefix:
         stmt = stmt.where(
-            or_(
-                LibraryCatalogDocument.title.ilike(pattern),
-                LibraryCatalogDocument.citation_or_number.ilike(pattern),
-                LibraryCatalogDocument.full_text.ilike(pattern),
-            )
+            LibraryCatalogDocument.source_identifier.like(f"{source_prefix}%")
         )
+
+    cleaned_query = (query or "").strip()
+    terms: list[str] = []
+    if cleaned_query:
+        terms = re.findall(r"[\w]+", cleaned_query, flags=re.UNICODE)
+        if not terms:
+            stmt = stmt.where(false())
+        searchable_fields = (
+            LibraryCatalogDocument.title,
+            LibraryCatalogDocument.citation_or_number,
+            LibraryCatalogDocument.full_text,
+        )
+        if terms:
+            stmt = stmt.where(and_(
+                *(
+                    or_(*(field.ilike(f"%{term}%", escape="\\") for field in searchable_fields))
+                    for term in terms[:12]
+                )
+            ))
 
     if category:
         stmt = stmt.where(LibraryCatalogDocument.category == category.strip().lower())
+    if sub_category:
+        stmt = stmt.where(
+            LibraryCatalogDocument.sub_category.ilike(sub_category.strip())
+        )
+    if categories:
+        stmt = stmt.where(
+            LibraryCatalogDocument.category.in_(
+                [item.strip().lower() for item in categories]
+            )
+        )
     if court:
         stmt = stmt.where(
             LibraryCatalogDocument.court_or_authority.ilike(f"%{court.strip()}%")
         )
     if year is not None:
         stmt = stmt.where(LibraryCatalogDocument.publication_date == str(year))
+    if act_id:
+        stmt = stmt.where(LibraryCatalogDocument.metadata_json["act_id"].as_string() == act_id)
+    if verification_status:
+        stmt = stmt.where(
+            LibraryCatalogDocument.verification_status
+            == verification_status.strip().upper()
+        )
 
+    count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
+    total = int((await session.execute(count_stmt)).scalar_one() or 0)
+    ordering = [LibraryCatalogDocument.updated_at.desc()]
+    if terms:
+        title_match = and_(*(LibraryCatalogDocument.title.ilike(f"%{term}%") for term in terms[:12]))
+        citation_match = and_(*(LibraryCatalogDocument.citation_or_number.ilike(f"%{term}%") for term in terms[:12]))
+        ordering.insert(0, case((title_match, 0), (citation_match, 1), else_=2))
     stmt = (
-        stmt.order_by(LibraryCatalogDocument.updated_at.desc())
-        .limit(max(1, min(limit, 100)))
+        stmt.order_by(*ordering)
+        .limit(max(1, min(limit, 500)))
         .offset(max(0, offset))
     )
     result = await session.execute(stmt)
-    return list(result.scalars().all())
+    return list(result.scalars().all()), total
 
 
 async def count_open_law_catalog(
@@ -233,9 +329,20 @@ async def count_open_law_catalog(
     category: Optional[str] = None,
 ) -> int:
     stmt = select(func.count(LibraryCatalogDocument.id)).where(
-        LibraryCatalogDocument.source_identifier.like("open_india_law:%")
+        LibraryCatalogDocument.source_identifier.like("open_india_law:%"),
+        LibraryCatalogDocument.verification_status.in_(VERIFIED_STATUSES),
+        LibraryCatalogDocument.source_url.is_not(None),
     )
     if category:
         stmt = stmt.where(LibraryCatalogDocument.category == category.strip().lower())
     result = await session.execute(stmt)
     return int(result.scalar_one() or 0)
+
+
+
+
+
+
+
+
+

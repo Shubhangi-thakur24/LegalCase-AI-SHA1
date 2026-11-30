@@ -4,9 +4,9 @@ import { casesApi } from "@/api/cases";
 import { useResource } from "@/hooks/useResource";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { PageHeader, SectionTitle } from "@/components/layout/PageHeader";
-import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, ResourceBoundary } from "@/components/ui/States";
 import { CaseStatus } from "@/components/legal/Badges";
+import { CreateCaseCard } from "@/components/cases/CreateCaseCard";
 
 const STEPS = [
   ["Opening argument", "Set out your position from the record, citing the passages you rely on."],
@@ -27,6 +27,8 @@ export default function CourtroomIndexPage() {
         meta={<span className="text-[12px] text-muted">Educational simulation · does not predict real outcomes or provide legal advice</span>}
       />
 
+      <div className="mt-6 max-w-2xl"><CreateCaseCard /></div>
+
       <div className="mt-8 grid gap-10 lg:grid-cols-12 lg:gap-12">
         <section className="lg:col-span-7">
           <SectionTitle title="Choose a case to enter the courtroom" />
@@ -39,12 +41,7 @@ export default function CourtroomIndexPage() {
                 <EmptyState
                   className="mt-4"
                   title="No active cases to argue"
-                  description="Create a case and upload its documents; the simulation draws arguments and evidence from them."
-                  action={
-                    <ButtonLink to="/cases/new" size="sm">
-                      Create a case
-                    </ButtonLink>
-                  }
+                  description="Use the Create a case card above, then upload documents so the simulation can ground arguments in the record."
                 />
               }
             >

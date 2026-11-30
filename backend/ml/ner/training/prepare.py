@@ -1,4 +1,4 @@
-﻿"""Validate legal NER labels before training-data preparation."""
+"""Validate legal NER labels before training-data preparation."""
 
 from collections.abc import Iterable, Mapping
 

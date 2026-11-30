@@ -1,4 +1,4 @@
-﻿"""The provenance record that travels with imported material.
+"""The provenance record that travels with imported material.
 
 Every document the explorer brings into a case carries a record of
 where it came from, what it was at the moment it was read, and what
@@ -29,11 +29,15 @@ from backend.legal_sources.schemas import (
 IMPORT_CHANNEL = "legal_content_explorer"
 
 
+import hashlib
+
+
 def build_provenance(
     *,
     source: SourceDescriptor,
     document: SourceDocumentSummary | SourceDocumentDetail,
     retrieved_at: Optional[datetime] = None,
+    content_sha256: Optional[str] = None,
     extra: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Return the provenance record for one document."""
@@ -66,6 +70,9 @@ def build_provenance(
         ).isoformat(),
     }
 
+    if content_sha256:
+        record["content_sha256"] = content_sha256
+
     if extra:
         for key, value in extra.items():
             if value is not None:
@@ -81,7 +88,7 @@ def chunk_metadata(provenance: dict[str, Any]) -> dict[str, Any]:
     of the document in the vector store.
     """
 
-    return {
+    meta = {
         "source_id": provenance.get("source_id"),
         "source_document_id": provenance.get("source_document_id"),
         "provider_class": provenance.get("provider_class"),
@@ -96,6 +103,17 @@ def chunk_metadata(provenance: dict[str, Any]) -> dict[str, Any]:
         "import_channel": provenance.get("import_channel"),
         "retrieved_at": provenance.get("retrieved_at"),
     }
+    if provenance.get("content_sha256"):
+        meta["content_sha256"] = provenance["content_sha256"]
+    return meta
+
+
+def verify_document_integrity(content: bytes, expected_sha256: str) -> bool:
+    """Verify that document content matches its claimed cryptographic SHA-256 digest."""
+    if not expected_sha256 or not content:
+        return False
+    digest = hashlib.sha256(content).hexdigest()
+    return digest.lower() == expected_sha256.lower().strip()
 
 
 def status_is_verified(status: LegalStatus) -> bool:
@@ -109,4 +127,5 @@ __all__ = [
     "build_provenance",
     "chunk_metadata",
     "status_is_verified",
+    "verify_document_integrity",
 ]

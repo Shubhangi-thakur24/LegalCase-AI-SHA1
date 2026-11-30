@@ -99,7 +99,10 @@ export interface ResearchResult {
   sourceId?: string | null;
   sourceDocumentId?: string | null;
   url?: string | null;
+  official_reference_url?: string | null;
   excerpt?: string | null;
+  full_text?: string | null;
+  old_law_mapping?: string | null;
   language?: "en" | "hi" | "mixed" | null;
   relevance?: number | null;
   provisions?: string[];
@@ -120,6 +123,10 @@ export interface Citation {
   excerpt?: string | null;
   provision?: string | null;
   legalProvision?: string | null;
+  statuteActId?: string | null;
+  statuteSection?: string | null;
+  sectionTitle?: string | null;
+  corpus?: string | null;
   caseTitle?: string | null;
   caseName?: string | null;
   court?: string | null;
@@ -165,6 +172,25 @@ export interface LegalCaseResearchSource {
   kind?: string;
 }
 
+export interface VerifiedCitationItem {
+  title: string;
+  citation: string;
+  sourceType: string;
+  url?: string | null;
+  documentId?: string | null;
+  excerpt: string;
+  verificationStatus: string;
+}
+
+export interface StatutoryCrosswalkItem {
+  sourceStatute: string;
+  sourceSection: string;
+  targetStatute: string;
+  targetSection: string;
+  offenseTitle: string;
+  equivalence: string;
+}
+
 export interface LegalCaseResearchResult {
   caseId: string;
   courtroomSessionId?: string | null;
@@ -173,6 +199,7 @@ export interface LegalCaseResearchResult {
   language: string;
   status: string;
   outcome: string;
+  userMessage?: string | null;
   answer?: string | null;
   shortAnswer?: string | null;
   legalPrinciples?: string | null;
@@ -180,6 +207,8 @@ export interface LegalCaseResearchResult {
   conflictsAndGaps?: string | null;
   limitations?: string | null;
   sources: LegalCaseResearchSource[];
+  verifiedCitations?: VerifiedCitationItem[];
+  statutoryCrosswalk?: StatutoryCrosswalkItem[];
   evidenceCount: number;
   retrieval?: Record<string, unknown>;
   warnings: string[];
@@ -206,6 +235,7 @@ export interface ChatMessage {
   createdAt: string;
   status?: "pending" | "failed" | null;
   citations?: Citation[];
+  suggestedQueries?: string[];
   agent?: string | null;
   confidence?: number | null;
   thoughtDurationSeconds?: number | null;
@@ -336,6 +366,7 @@ export interface CaseSummary {
 }
 
 export interface CaseDetail extends CaseSummary {
+  security_level?: CaseSecurityLevel;
   description?: string | null;
   caseNumber?: string | null;
   court?: string | null;
@@ -358,6 +389,24 @@ export interface CaseDetail extends CaseSummary {
 /* --------------------------------------------------------- document types */
 export type ProcessingStatusValue = "queued" | "processing" | "processed" | "failed" | "needs_review";
 
+export interface DocumentPrecedentItem {
+  case_id: string;
+  title: string;
+  citation?: string | null;
+  relevance_score?: number;
+  old_law_mapping?: string | null;
+  source_url?: string | null;
+  supporting_text?: string | null;
+}
+
+export interface DocumentAIAnalysis {
+  summary?: string;
+  legal_issues?: string[];
+  risk_flags?: string[];
+  recommended_actions?: string[];
+  model_id?: string;
+}
+
 export interface CaseDocument {
   id: string;
   caseId: string;
@@ -370,6 +419,11 @@ export interface CaseDocument {
   caseTitle?: string | null;
   uploadedAt?: string | null;
   processedAt?: string | null;
+  tags?: string[];
+  aiAnalysis?: DocumentAIAnalysis | null;
+  ai_analysis?: DocumentAIAnalysis | null;
+  precedents?: DocumentPrecedentItem[];
+  statutory_crosswalks?: Array<{ provision: string; old_law_mapping?: string }>;
 }
 
 export interface DocumentDetail extends CaseDocument {
@@ -415,6 +469,7 @@ export interface SimilarCase {
   excerpt?: string | null;
   relevance?: number | string | null;
   source?: string | null;
+  comparison?: { overall_assessment?: string | null; evidence_coverage?: string | null; limitations?: string[] } | null;
 }
 
 /* --------------------------------------------------------- courtroom types */
@@ -499,9 +554,9 @@ export interface CourtroomQA {
   evaluationStatus?: string;
   disclaimer?: string;
   provenance?: any;
-  checks?: CourtroomQACheck[];
-  evidenceReferences?: any[];
-  auditEvents?: any[];
+  checks: CourtroomQACheck[];
+  evidenceReferences: any[];
+  auditEvents: any[];
   question?: string;
   answer?: string;
   confidence?: number | null;
@@ -574,6 +629,7 @@ export interface AnalysisReport {
   evidenceCount: number;
   warnings: string[];
   documentTitle?: string | null;
+  entities?: Array<{ type: string; value: string }> | null;
   documentReference?: string | null;
   documentClassification?: {
     label: string;

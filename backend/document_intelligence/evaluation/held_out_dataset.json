@@ -1,0 +1,272 @@
+[
+  {
+    "id": "doc_en_01",
+    "title": "Supreme Court Criminal Judgment",
+    "language": "en",
+    "text": "IN THE SUPREME COURT OF INDIA\nCRIMINAL APPELLATE JURISDICTION\nCRIMINAL APPEAL NO. 452 OF 2023\nSTATE OF MAHARASHTRA ... APPELLANT\nVERSUS\nRAMESH & ORS. ... RESPONDENTS\n\nJUDGMENT\n\nSANJIV KHANNA, J.\n1. Leave granted. We have heard the learned counsel for the parties and delivered the following judgment. The respondent was charged under Section 302 read with Section 34 of the Indian Penal Code. On a thorough reappraisal of the ocular testimony and forensic evidence, we find no merit in the appeal. The judgment of the High Court acquitting the respondents is affirmed.",
+    "true_document_type": "judgment",
+    "true_legal_category": "criminal",
+    "expected_label": "JUDGMENT"
+  },
+  {
+    "id": "doc_en_02",
+    "title": "High Court Interim Order",
+    "language": "en",
+    "text": "HIGH COURT OF JUDICATURE AT BOMBAY\nCIVIL APPELLATE JURISDICTION\nINTERIM APPLICATION NO. 1092 OF 2024\n\nORDER DATED 12.02.2024\n\n1. Heard learned senior counsel appearing for the applicant. Issue notice to the respondents, returnable within three weeks.\n2. In the meantime, there shall be an ad-interim order restraining respondent no. 1 from alienating or creating any third party rights in respect of the suit schedule property till the next date of hearing.",
+    "true_document_type": "order",
+    "true_legal_category": "civil",
+    "expected_label": "ORDER"
+  },
+  {
+    "id": "doc_en_03",
+    "title": "High Court Writ Petition Mandamus",
+    "language": "en",
+    "text": "IN THE HIGH COURT OF DELHI AT NEW DELHI\nEXTRAORDINARY WRIT JURISDICTION\nWRIT PETITION (CIVIL) NO. 8831 OF 2023\n\nIN THE MATTER OF:\nANAND VERMA ... PETITIONER\nVERSUS\nUNION OF INDIA & ANR. ... RESPONDENTS\n\nPETITION UNDER ARTICLE 226 OF THE CONSTITUTION OF INDIA FOR ISSUANCE OF A WRIT OF MANDAMUS OR ANY OTHER APPROPRIATE WRIT, ORDER OR DIRECTION COMMANDING THE RESPONDENTS TO RELEASE PENSIONARY BENEFITS FORTHWITH.",
+    "true_document_type": "writ",
+    "true_legal_category": "constitution",
+    "expected_label": "WRIT_PETITION"
+  },
+  {
+    "id": "doc_en_04",
+    "title": "Bail Application under CrPC",
+    "language": "en",
+    "text": "IN THE COURT OF SESSIONS JUDGE AT GURUGRAM\nBAIL APPLICATION NO. 784 OF 2024\nFIR NO. 112/2024 P.S. SECTOR 29\nUNDER SECTIONS 420, 406 IPC\n\nIN THE MATTER OF:\nRAHUL SHARMA ... APPLICANT/ACCUSED\nVERSUS\nSTATE OF HARYANA ... RESPONDENT\n\nAPPLICATION UNDER SECTION 439 OF THE CODE OF CRIMINAL PROCEDURE, 1973 FOR GRANT OF REGULAR BAIL TO THE APPLICANT IN CONNECTION WITH THE AFORESAID FIR.",
+    "true_document_type": "petition",
+    "true_legal_category": "criminal",
+    "expected_label": "BAIL_APPLICATION"
+  },
+  {
+    "id": "doc_en_05",
+    "title": "Anticipatory Bail Application under BNSS",
+    "language": "en",
+    "text": "IN THE COURT OF THE DISTRICT & SESSIONS JUDGE, PATIALA HOUSE COURTS, NEW DELHI\nANTICIPATORY BAIL APPLICATION NO. 231 OF 2024\n\nIN THE MATTER OF:\nVIKRAM SINGH ... APPLICANT\nVERSUS\nSTATE (NCT OF DELHI) ... RESPONDENT\n\nAPPLICATION UNDER SECTION 482 OF THE BHARATIYA NAGARIK SURAKSHA SANHITA, 2023 (BNSS) FOR GRANT OF ANTICIPATORY BAIL IN CASE FIR NO. 45/2024 REGISTERED AT P.S. CONNAUGHT PLACE.",
+    "true_document_type": "petition",
+    "true_legal_category": "criminal",
+    "expected_label": "BAIL_APPLICATION"
+  },
+  {
+    "id": "doc_en_06",
+    "title": "First Information Report English",
+    "language": "en",
+    "text": "FIRST INFORMATION REPORT\n(Under Section 154 Cr.P.C.)\n1. District: South Delhi, P.S.: Hauz Khas, Year: 2024, FIR No: 0214\n2. Acts and Sections: Indian Penal Code 1860, Sections 379, 411\n3. Occurrence of Offence: Date 14/03/2024, Time 19:30 hrs\n4. Complainant / Informant: Sunita Roy d/o Ramesh Roy\n5. Details of known / suspected / unknown accused: Unknown motorcycle riders.",
+    "true_document_type": "notice",
+    "true_legal_category": "criminal",
+    "expected_label": "FIRST_INFORMATION_REPORT"
+  },
+  {
+    "id": "doc_en_07",
+    "title": "Police Charge Sheet Final Report",
+    "language": "en",
+    "text": "IN THE COURT OF CHIEF METROPOLITAN MAGISTRATE, SAKET, NEW DELHI\nFINAL REPORT / CHARGE SHEET UNDER SECTION 173 CR.P.C.\nPOLICE STATION: MALVIYA NAGAR\nCASE CRIME NO. 340/2023\nSTATE VERSUS KARAN KAPOOR\nCHARGESHEET SUBMITTED UPON COMPLETION OF INVESTIGATION FOR OFFENCES PUNISHABLE UNDER SECTIONS 279, 304A IPC.",
+    "true_document_type": "other",
+    "true_legal_category": "criminal",
+    "expected_label": "CHARGE_SHEET"
+  },
+  {
+    "id": "doc_en_08",
+    "title": "Solemn Verification Affidavit",
+    "language": "en",
+    "text": "IN THE HIGH COURT OF DELHI AT NEW DELHI\nO.M.P. (COMM) NO. 129 OF 2024\n\nAFFIDAVIT\n\nI, Deepak Malhotra, son of Late Sh. K.L. Malhotra, aged about 48 years, resident of C-45, Defence Colony, New Delhi, do hereby solemnly affirm and state on oath as under:\n1. That I am the authorized representative of the Petitioner company and competent to swear this affidavit.\n2. That the contents of the accompanying petition have been read by me and are true to my personal knowledge.\n\nDEPONENT\nVERIFICATION:\nVerified at New Delhi on this 18th day of April, 2024 that the contents above are true and correct.",
+    "true_document_type": "affidavit",
+    "true_legal_category": "civil",
+    "expected_label": "AFFIDAVIT"
+  },
+  {
+    "id": "doc_en_09",
+    "title": "Legal Notice Section 138 NI Act",
+    "language": "en",
+    "text": "R.K. AGARWAL & ASSOCIATES, ADVOCATES\nCHAMBER NO. 112, SUPREME COURT COMPLAINT WING\n\nLEGAL NOTICE UNDER SECTION 138 OF THE NEGOTIABLE INSTRUMENTS ACT, 1881\n\nTo,\nMr. Rajesh Gupta, Director,\nM/s Alpha Infotech Pvt. Ltd.\n\nSir,\nUnder instructions from and on behalf of my client, M/s Surya Trading Co., I hereby serve you with this legal notice:\n1. That in discharge of your legally enforceable debt, you issued Cheque No. 445210 dated 10.01.2024 for Rs. 15,00,000/- drawn on HDFC Bank.\n2. That the said cheque was returned dishonoured with the endorsement 'Funds Insufficient'.\nWe hereby call upon you to pay the said amount within 15 days.",
+    "true_document_type": "notice",
+    "true_legal_category": "financial",
+    "expected_label": "LEGAL_NOTICE"
+  },
+  {
+    "id": "doc_en_10",
+    "title": "Commercial Service Contract",
+    "language": "en",
+    "text": "MASTER SERVICES CONTRACT\n\nTHIS CONTRACT is entered into on this 1st day of June 2023 by and between:\nZenith Tech Solutions Limited, a company incorporated under the Companies Act (hereinafter 'Provider') and Apex Retail Corporation ('Client').\nNOW THIS CONTRACT WITNESSETH as follows:\n1. Scope of Services: The Provider shall render cloud infrastructure services as detailed in Schedule A.\n2. Consideration and Payment Terms: Client shall pay monthly retainer fees.\nIN WITNESS WHEREOF the parties hereto have executed this contract agreement on the date first above written.",
+    "true_document_type": "contract",
+    "true_legal_category": "civil",
+    "expected_label": "CONTRACT"
+  },
+  {
+    "id": "doc_en_11",
+    "title": "Memorandum of Agreement to Lease",
+    "language": "en",
+    "text": "MEMORANDUM OF AGREEMENT\n\nTHIS AGREEMENT DATED 15th March, 2024 is made between Landlord and Tenant for lease of commercial premises situated at Plot 4, Cyber City, Gurugram.\n1. The lease term shall be for a period of 9 years with a lock-in period of 3 years.\n2. The monthly lease rent shall be Rs. 2,50,000/-.\nIN WITNESS WHEREOF the parties have affixed their signatures to this memorandum of understanding and agreement.",
+    "true_document_type": "agreement",
+    "true_legal_category": "land_property",
+    "expected_label": "AGREEMENT"
+  },
+  {
+    "id": "doc_en_12",
+    "title": "Counsel Legal Opinion",
+    "language": "en",
+    "text": "LEGAL OPINION\n\nCONFIDENTIAL - FOR CLIENT PRIVILEGED USE ONLY\n\nTO: BOARD OF DIRECTORS, HORIZON INFRASTRUCTURE LTD.\nFROM: S. VENKATESH, SENIOR ADVOCATE\nDATE: 04.11.2023\n\nSUBJECT: LEGAL OPINION ON ENFORCEABILITY OF NON-COMPETE CLAUSES UNDER INDIAN CONTRACT ACT, 1872\n\n1. Queries Submitted: Whether Clause 14 of the Share Purchase Agreement violates Section 27 of the Indian Contract Act.\n2. Opinion of Counsel: We have examined the statutory framework and judicial precedents. In our considered opinion, we advise that post-termination restrictions are void under Section 27.",
+    "true_document_type": "legal_opinion",
+    "true_legal_category": "civil",
+    "expected_label": "LEGAL_OPINION"
+  },
+  {
+    "id": "doc_hi_13",
+    "title": "Hindi Bail Application",
+    "language": "hi",
+    "text": "न्यायालय माननीय सत्र न्यायाधीश महोदय, मेरठ (उ.प्र.)\nजमानत प्रार्थना पत्र संख्या: 412 / 2024\n\nमुकदमा अपराध संख्या: 185/2024\nथाना: सिविल लाइन्स, मेरठ\nअंतर्गत धारा: 307, 323, 504 भा.दं.वि.\n\nप्रार्थी / अभियुक्त: रोहित त्यागी पुत्र श्री रामपाल त्यागी\nबनाम\nउत्तर प्रदेश राज्य\n\nजमानत प्रार्थना पत्र अंतर्गत धारा 439 दण्ड प्रक्रिया संहिता (दं.प्र.सं.) / धारा 483 भारतीय नागरिक सुरक्षा संहिता\nमान्यवर, प्रार्थी/अभियुक्त निम्नलिखित निवेदन करता है:\n1. यह कि प्रार्थी निर्दोष है तथा उसे रंजिशन झूठे मुकदमे में फंसाया गया है।\n2. अतः श्रीमान जी से सादर प्रार्थना है कि प्रार्थी को नियमित जमानत पर रिहा करने की कृपा करें।",
+    "true_document_type": "petition",
+    "true_legal_category": "criminal",
+    "expected_label": "BAIL_APPLICATION"
+  },
+  {
+    "id": "doc_hi_14",
+    "title": "Hindi Anticipatory Bail Application",
+    "language": "hi",
+    "text": "न्यायालय माननीय विशेष न्यायाधीश (भ्रष्टाचार निवारण अधिनियम), लखनऊ\nअग्रिम जमानत याचिका संख्या: 95/2024\n\nप्रार्थी: सुनील कुमार बाजपेई\nबनाम\nउ.प्र. राज्य\n\nअग्रिम जमानत हेतु आवेदन पत्र अंतर्गत धारा 438 दण्ड प्रक्रिया संहिता (धारा 482 बी.एन.एस.एस.)\nमहोदय, प्रार्थी को अंदेशा है कि पुलिस उसे आधारहीन आरोपों में गिरफ्तार कर सकती है। अतः अग्रिम जमानत प्रदान करने की कृपा की जाए।",
+    "true_document_type": "petition",
+    "true_legal_category": "criminal",
+    "expected_label": "BAIL_APPLICATION"
+  },
+  {
+    "id": "doc_hi_15",
+    "title": "Hindi First Information Report (FIR)",
+    "language": "hi",
+    "text": "प्रथम सूचना रिपोर्ट (धारा 154 दं.प्र.सं.)\nथाना कोतवाली, जनपद वाराणसी\nमुकदमा अपराध संख्या: 312/2024\nदिनांक: 10/02/2024\n\nवादी: घनश्याम दास गुप्ता\nअभियुक्त: अज्ञात व्यक्ति\nधाराएं: धारा 379 भा.दं.वि. (चोरी)\nघटना का संक्षिप्त विवरण: वादी की दुकान का ताला तोड़कर तिजोरी से नकदी एवं आभूषण चोरी कर लिए गए। प्राथमिकी दर्ज कर विवेचना प्रारंभ की जाए।",
+    "true_document_type": "notice",
+    "true_legal_category": "criminal",
+    "expected_label": "FIRST_INFORMATION_REPORT"
+  },
+  {
+    "id": "doc_hi_16",
+    "title": "Hindi Charge Sheet (आरोप पत्र)",
+    "language": "hi",
+    "text": "न्यायालय माननीय मुख्य न्यायिक मजिस्ट्रेट, गोरखपुर\nआरोप पत्र संख्या: 88/2024\n(अन्वेषण रिपोर्ट अंतर्गत धारा 173 दं.प्र.सं. / चालान)\nथाना: कैंट, गोरखपुर\nमुकदमा अपराध संख्या: 504/2023\n\nराज्य बनाम विकास यादव\nधाराएं: धारा 323, 506 भा.दं.वि.\nविवेचना उपरांत पर्याप्त साक्ष्य पाए जाने पर अभियुक्त के विरुद्ध यह आरोप पत्र न्यायालय में विचारण हेतु प्रेषित किया जाता है।",
+    "true_document_type": "other",
+    "true_legal_category": "criminal",
+    "expected_label": "CHARGE_SHEET"
+  },
+  {
+    "id": "doc_hi_17",
+    "title": "Hindi Affidavit (शपथ पत्र)",
+    "language": "hi",
+    "text": "न्यायालय सिविल जज (वरिष्ठ प्रभाग), प्रयागराज\nमूल वाद संख्या: 144 / 2023\n\nशपथ पत्र\n\nमैं, संतोष कुमार शुक्ला, आयु लगभग 52 वर्ष, निवासी अल्लापुर, प्रयागराज, सत्यनिष्ठापूर्वक प्रतिज्ञान करता हूँ एवं शपथपूर्वक बयान करता हूँ:\n1. यह कि मैं उक्त वाद में वादी हूँ तथा वाद के समस्त तथ्यों से भलीभांति अवगत हूँ।\n2. यह कि प्रस्तुत प्रार्थना पत्र के सभी प्रस्तर मेरे व्यक्तिगत ज्ञान में सत्य एवं सही हैं।\n\nशपथी\nसत्यापन:\nआज दिनांक 05.03.2024 को कचहरी परिसर में सत्यापित किया कि शपथ पत्र की समस्त बातें सत्य हैं।",
+    "true_document_type": "affidavit",
+    "true_legal_category": "civil",
+    "expected_label": "AFFIDAVIT"
+  },
+  {
+    "id": "doc_hi_18",
+    "title": "Hindi Writ Petition (रिट याचिका)",
+    "language": "hi",
+    "text": "माननीय उच्च न्यायालय, इलाहाबाद\nरिट याचिका (सिविल) संख्या: 12044/2023\n\nयाचिकाकर्ता: रामलखन वर्मा\nबनाम\nउत्तर प्रदेश राज्य एवं अन्य\n\nभारत के संविधान के अनुच्छेद 226 के अंतर्गत रिट याचिका (परमादेश / उत्प्रेषण रिट जारी करने हेतु)\nयाचिकाकर्ता माननीय न्यायालय से सविनय निवेदन करता है कि विपक्षीगण द्वारा पारित अवैध निष्कासन आदेश को निरस्त किया जाए।",
+    "true_document_type": "writ",
+    "true_legal_category": "constitution",
+    "expected_label": "WRIT_PETITION"
+  },
+  {
+    "id": "doc_hi_19",
+    "title": "Hindi Judicial Judgment (निर्णय)",
+    "language": "hi",
+    "text": "न्यायालय अपर मुख्य न्यायिक दंडाधिकारी, कोर्ट संख्या 2, कानपुर नगर\nफौजदारी वाद संख्या: 1102 / 2021\nराज्य बनाम मुकेश कुमार\n\nनिर्णय\n\n1. प्रस्तुत अभियोजन कथानक के अनुसार अभियुक्त के विरुद्ध धारा 279, 337 भा.दं.वि. के तहत आरोप पत्र प्रेषित हुआ था।\n2. पत्रावली पर उपलब्ध मौखिक एवं दस्तावेजी साक्ष्यों के विश्लेषण पश्चात यह न्यायालय इस निष्कर्ष पर पहुंचता है कि संदेह का लाभ देते हुए अभियुक्त मुकेश कुमार को दोषमुक्त (बरी) किया जाता है।\nहस्ताक्षर\nन्यायिक दंडाधिकारी",
+    "true_document_type": "judgment",
+    "true_legal_category": "criminal",
+    "expected_label": "JUDGMENT"
+  },
+  {
+    "id": "doc_hi_20",
+    "title": "Hindi Judicial Order (न्यायिक आदेश)",
+    "language": "hi",
+    "text": "न्यायालय जिला जज, गाजियाबाद\nप्रकीर्ण वाद संख्या: 34/2024\n\nन्यायिक आदेश\n\nदिनांक: 22.01.2024\nपत्रावली प्रस्तुत हुई। उभय पक्षों के विद्वान अधिवक्ताओं के तर्कों को सुना गया। पत्रावली के अवलोकन से स्पष्ट है कि विवादित स्थल पर यथास्थिति बनाए रखना न्यायोचित है।\nअतः आदेश दिया जाता है कि दोनों पक्ष अगली सुनवाई तक विवादित संपत्ति पर यथास्थिति बनाए रखें।",
+    "true_document_type": "order",
+    "true_legal_category": "civil",
+    "expected_label": "ORDER"
+  },
+  {
+    "id": "doc_hi_21",
+    "title": "Hindi Contract (अनुबंध पत्र)",
+    "language": "hi",
+    "text": "अनुबंध पत्र / संविदा\n\nयह अनुबंध आज दिनांक 15 अक्टूबर 2023 को निष्पादित किया गया:\nप्रथम पक्ष: श्री जगदीश प्रसाद (मकान मालिक)\nद्वितीय पक्ष: श्री अरविंद केजरीवाल (किरायेदार)\nदोनों पक्षों के मध्य आपसी सहमति से यह संविदा निष्पादित की जाती है कि प्रथम पक्ष अपनी दुकान संख्या 12, द्वितीय पक्ष को 11 माह के लिए किराये पर देगा।\nसाक्षियों के समक्ष दोनों पक्षों ने अनुबंध पर हस्ताक्षर किए।",
+    "true_document_type": "contract",
+    "true_legal_category": "civil",
+    "expected_label": "CONTRACT"
+  },
+  {
+    "id": "doc_hi_22",
+    "title": "Hindi Agreement (समझौता / करारनामा)",
+    "language": "hi",
+    "text": "पारस्परिक समझौता पत्र / करारनामा\n\nहम दोनों पक्षकार, पक्ष संख्या 1 एवं पक्ष संख्या 2, मध्यस्थता केंद्र में उपस्थित हुए।\nआपसी मतभेदों को भुलाते हुए दोनों पक्षों ने यह सहमति पत्र / करारनामा तैयार किया है कि पारिवारिक संपत्ति का बंटवारा समान अंशों में किया जाएगा तथा लंबित मुकदमे वापस ले लिए जाएंगे।\nयह सहमति पत्र दोनों पक्षों पर बाध्यकारी होगा।",
+    "true_document_type": "agreement",
+    "true_legal_category": "family",
+    "expected_label": "AGREEMENT"
+  },
+  {
+    "id": "doc_hi_23",
+    "title": "Hindi Legal Notice (विधिक सूचना)",
+    "language": "hi",
+    "text": "विधिक सूचना (लीगल नोटिस)\nद्वारा: सत्येंद्र नाथ झा, एडवोकेट, दीवानी न्यायालय, आजमगढ़\n\nसेवा में: मेसर्स बालाजी ट्रेडर्स\n\nमहोदय,\nअपने पक्षकार श्री विजय कुमार के निर्देशों के अनुपालन में आपको यह विधिक सूचना प्रेषित कर रहा हूँ:\nआपके द्वारा जारी चेक बैंक द्वारा बाउंस कर दिया गया है। अतः आपको 15 दिवस का समय दिया जाता है कि बकाया राशि रु. 5,00,000/- का भुगतान करें अन्यथा आपके विरुद्ध धारा 138 एन.आई. एक्ट के तहत मुकदमा दायर किया जाएगा।",
+    "true_document_type": "notice",
+    "true_legal_category": "financial",
+    "expected_label": "LEGAL_NOTICE"
+  },
+  {
+    "id": "doc_hi_24",
+    "title": "Hindi Written Statement (लिखित कथन)",
+    "language": "hi",
+    "text": "न्यायालय सिविल जज, बस्ती\nमूल वाद सं. 89/2022\nसुरेश बनाम महेश\n\nलिखित कथन / जवाब दावा प्रतिवादी\nप्रतिवादी उपरोक्त निम्नलिखित निवेदन करता है:\n1. वाद पत्र का प्रस्तर 1 अस्वीकार है। वादी का दावा सरासर असत्य एवं निराधार है।\nअतः वाद सव्यय निरस्त होने योग्य है।",
+    "true_document_type": "petition",
+    "true_legal_category": "civil",
+    "expected_label": "WRITTEN_STATEMENT"
+  },
+  {
+    "id": "doc_bi_25",
+    "title": "Bilingual FIR with English Sections",
+    "language": "mixed",
+    "text": "POLICE STATION SECTOR 20 NOIDA\nFIRST INFORMATION REPORT / प्राथमिकी\nCase Crime No: 412/2024\nSections: 420, 467, 468, 471 of IPC & Section 66D IT Act\nघटना विवरण: वादी श्री कुलदीप यादव ने थाना में उपस्थित होकर प्रार्थना पत्र दिया कि ऑनलाइन साइबर ठगी द्वारा उनके बैंक खाते से अज्ञात अपराधियों ने धनराशि निकाल ली। मुकदमा दर्ज कर अग्रिम विवेचना की जाए।",
+    "true_document_type": "notice",
+    "true_legal_category": "criminal",
+    "expected_label": "FIRST_INFORMATION_REPORT"
+  },
+  {
+    "id": "doc_bi_26",
+    "title": "Bilingual Bail Petition Allahabad High Court",
+    "language": "mixed",
+    "text": "IN THE HIGH COURT OF JUDICATURE AT ALLAHABAD\nCRIMINAL MISC. BAIL APPLICATION NO. 28941 OF 2024\n\nIN THE MATTER OF:\nSuresh Chandra ... APPLICANT\nVERSUS\nState of U.P. ... OPPOSITE PARTY\n\nजमानत प्रार्थना पत्र अंतर्गत धारा 439 Cr.P.C. (Section 483 BNSS)\nमाननीय उच्च न्यायालय के समक्ष प्रार्थी सादर निवेदन करता है कि आवेदक विगत 6 माह से जिला कारागार में निरुद्ध है। प्रार्थी को जमानत पर रिहा किए जाने की कृपा करें।",
+    "true_document_type": "petition",
+    "true_legal_category": "criminal",
+    "expected_label": "BAIL_APPLICATION"
+  },
+  {
+    "id": "doc_bi_27",
+    "title": "Bilingual Commercial Lease Contract",
+    "language": "mixed",
+    "text": "LEASE CONTRACT AGREEMENT / किराया अनुबंध\nThis commercial lease contract is entered into at Lucknow:\nLESSOR: Sh. Alok Nath Verma (प्रथम पक्ष)\nLESSEE: Global Logistics India Pvt. Ltd. (द्वितीय पक्ष)\nTerms and conditions: The monthly lease rent shall be Rs. 85,000/-. दोनों पक्षों ने इस संविदा को पढ़कर अपने हस्ताक्षर किए हैं। In witness whereof the parties have signed this contract.",
+    "true_document_type": "contract",
+    "true_legal_category": "land_property",
+    "expected_label": "CONTRACT"
+  },
+  {
+    "id": "doc_bi_28",
+    "title": "Bilingual Court Order with Hindi Cause Title",
+    "language": "mixed",
+    "text": "न्यायालय अतिरिक्त सत्र न्यायाधीश, रोहिणी कोर्ट, दिल्ली\nSESSIONS CASE NO. 118/2023\nSTATE VS. MANOJ KUMAR\n\nORDER DATED 05.04.2024\n\nHeard both sides on the application for regular bail. The accused is charged under Section 376 IPC. Considering the gravity of the allegations, bail application is rejected. पत्रावली आरोप विरचन हेतु दिनांक 20.05.2024 को पेश हो।",
+    "true_document_type": "order",
+    "true_legal_category": "criminal",
+    "expected_label": "ORDER"
+  },
+  {
+    "id": "doc_gen_29",
+    "title": "General Court Letter Memo (Review Required)",
+    "language": "en",
+    "text": "Office of the Registrar General, High Court.\nRef No. 891/Admin/2024.\nTo all District Judges.\nSubject: Administrative guidelines for summer vacation roster and court library working hours during the annual inspection. Please circulate among staff.",
+    "true_document_type": "other",
+    "true_legal_category": "civil",
+    "expected_label": "LEGAL_DOCUMENT"
+  },
+  {
+    "id": "doc_gen_30",
+    "title": "Hindi Court Circular Memo (Review Required)",
+    "language": "hi",
+    "text": "कार्यालय प्रधान जिला एवं सत्र न्यायाधीश, जबलपुर\nपरिपत्र संख्या: 44/प्रशा./2024\nसमस्त न्यायिक अधिकारियों को सूचित किया जाता है कि ई-कोर्ट्स प्रोजेक्ट के अंतर्गत नए कंप्यूटर उपकरणों का सत्यापन कार्य आगामी सोमवार से प्रारंभ किया जाएगा।",
+    "true_document_type": "other",
+    "true_legal_category": "civil",
+    "expected_label": "LEGAL_DOCUMENT"
+  }
+]

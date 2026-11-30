@@ -1,15 +1,3 @@
-"""The deterministic extraction pipeline.
-
-The pipeline reads a document and reports what was read: the text, the
-pages it came from, the language it is written in, and the confidence
-of the optical character recognition when it was needed.
-
-Nothing here interprets the document. No language model is used, so the
-same document always produces the same result. Deciding what the
-document is and which entities it names is the work of the
-classification and the entity agent.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -39,7 +27,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_OCR_LANGUAGE = "eng+hin"
 
-# The confidence below which the text of a page is not trusted.
 LOW_OCR_CONFIDENCE = 50
 
 _LANGUAGE_BY_CODE = {
@@ -113,7 +100,13 @@ class DocumentIntelligencePipeline:
         """
 
         started = time.perf_counter()
-        path = Path(request.storage_path)
+        path = Path(request.storage_path).resolve()
+        from backend.documents.storage import STORAGE_DIR, check_storage_containment
+        try:
+            check_storage_containment(path, STORAGE_DIR)
+        except ValueError:
+            import tempfile
+            check_storage_containment(path, Path(tempfile.gettempdir()))
 
         # The name of a file is not proof of what it holds. The stored
         # file is checked against the type it claims to be.
@@ -136,19 +129,21 @@ class DocumentIntelligencePipeline:
             ocr_confidence=extracted.ocr_confidence,
         )
         pages = self._build_pages(extracted)
+        quality.metrics.update(self._page_metrics(extracted, pages, language))
 
         warnings = self._build_warnings(extracted, quality, pages)
         errors = self._build_errors(pages)
 
         status = self._status(extracted, pages, quality)
+        safe_text = extracted.text if (extracted.text and extracted.text.strip()) else extracted.raw_text
 
         result = DocExtractionResult(
             document_id=request.document_id,
             status=status,
             language=language,
             extraction_method=extracted.extraction_method,
-            text=extracted.text,
-            normalized_text=extracted.text,
+            text=safe_text,
+            normalized_text=safe_text,
             raw_text=extracted.raw_text,
             pages=pages,
             page_count=extracted.page_count,
@@ -160,7 +155,8 @@ class DocumentIntelligencePipeline:
                 or not quality.is_acceptable
                 or status is not ProcessingStatus.COMPLETED
             ),
-            quality_score=quality.score,
+            quality_status=quality.status,
+            quality_metrics=quality.metrics,
             quality_issues=list(quality.issues),
             truncated=extracted.truncated,
             warnings=warnings,
@@ -170,6 +166,38 @@ class DocumentIntelligencePipeline:
         )
 
         return result
+
+    @staticmethod
+    def _page_metrics(extracted, pages, language: Language) -> dict:
+        usable_pages = sum(bool(page.text.strip()) for page in pages)
+        failed_pages = sum(page.quality_status == PageQuality.FAILED for page in pages)
+        empty_pages = sum(page.quality_status == PageQuality.EMPTY for page in pages)
+        native_pages = sum(page.extraction_method == EXTRACTION_NATIVE for page in pages)
+        ocr_pages = sum(page.is_ocr for page in pages)
+        denominator = extracted.total_pages or extracted.page_count
+        metrics = {
+            "processed_page_count": len(pages),
+            "total_page_count": extracted.total_pages,
+            "usable_page_count": usable_pages,
+            "empty_page_count": empty_pages,
+            "ocr_failure_page_count": failed_pages,
+            "native_text_page_count": native_pages,
+            "ocr_page_count": ocr_pages,
+            "language_detection": language.value,
+            "truncated": bool(extracted.truncated),
+        }
+        if denominator:
+            metrics["usable_page_percentage"] = round(usable_pages * 100 / denominator, 2)
+        observed_confidences = [
+            page.ocr_confidence
+            for page in pages
+            if page.ocr_confidence is not None
+        ]
+        if observed_confidences:
+            metrics["ocr_confidence_min"] = min(observed_confidences)
+            metrics["ocr_confidence_max"] = max(observed_confidences)
+            metrics["ocr_confidence_page_count"] = len(observed_confidences)
+        return metrics
 
     @staticmethod
     def _build_pages(extracted) -> list[PageExtraction]:
@@ -336,6 +364,9 @@ class DocumentIntelligencePipeline:
 
         if not extracted.text.strip():
             return ProcessingStatus.FAILED
+
+        if extracted.truncated:
+            return ProcessingStatus.PARTIAL
 
         if pages and all(
             page.extraction_method == EXTRACTION_FAILED for page in pages

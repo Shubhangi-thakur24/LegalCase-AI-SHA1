@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import io
 
@@ -10,7 +11,8 @@ from pytesseract import Output
 
 
 TESSERACT_PATH = Path(
-    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    os.getenv("TESSERACT_CMD")
+    or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 )
 
 pytesseract.pytesseract.tesseract_cmd = str(TESSERACT_PATH)
@@ -56,6 +58,40 @@ def _calculate_confidence(data: dict) -> tuple[float, int]:
     return round(sum(scores) / len(scores), 2), len(scores)
 
 
+def _reconstruct_text_from_data(data: dict[str, list]) -> str:
+    """Reconstruct line-broken text from image_to_data output tokens."""
+    words = data.get("text", [])
+    if not words:
+        return ""
+    lines: list[str] = []
+    curr_line_words: list[str] = []
+    last_line_key = None
+    last_block_num = None
+
+    for i, word in enumerate(words):
+        w = str(word or "").strip()
+        block_num = data.get("block_num", [0])[i] if "block_num" in data else 0
+        par_num = data.get("par_num", [0])[i] if "par_num" in data else 0
+        line_num = data.get("line_num", [0])[i] if "line_num" in data else 0
+        line_key = (block_num, par_num, line_num)
+
+        if line_key != last_line_key:
+            if curr_line_words:
+                lines.append(" ".join(curr_line_words))
+                curr_line_words = []
+                if last_block_num is not None and block_num != last_block_num:
+                    lines.append("")
+            last_line_key = line_key
+            last_block_num = block_num
+        if w:
+            curr_line_words.append(w)
+
+    if curr_line_words:
+        lines.append(" ".join(curr_line_words))
+
+    return "\n".join(lines).strip()
+
+
 def _ocr_image(
     image: Image.Image,
     language: str,
@@ -71,15 +107,29 @@ def _ocr_image(
         lang=language,
         config="--psm 3",
         output_type=Output.DICT,
+        timeout=30,
     )
 
-    text = pytesseract.image_to_string(
-        processed,
-        lang=language,
-        config="--psm 3",
-    ).strip()
-
+    text = _reconstruct_text_from_data(data)
     confidence, word_count = _calculate_confidence(data)
+
+    # Never silently discard extracted content: if token reconstruction is empty,
+    # fall back to string extraction to recover any missed text.
+    if not text.strip():
+        try:
+            raw_str = pytesseract.image_to_string(
+                processed,
+                lang=language,
+                config="--psm 3",
+                timeout=30,
+            )
+            if raw_str and raw_str.strip():
+                text = raw_str.strip()
+                if word_count == 0:
+                    word_count = len(text.split())
+                    confidence = 50.0
+        except Exception:
+            pass
 
     return OCRResult(
         text=text,
@@ -134,6 +184,7 @@ def extract_scanned_pdf_text(
     file_path: str | Path,
     language: str = "eng+hin",
     dpi: int = 200,
+    max_pages: int | None = None,
 ) -> OCRResult:
     path = Path(file_path)
 
@@ -160,8 +211,16 @@ def extract_scanned_pdf_text(
             if len(document) == 0:
                 raise ValueError("PDF contains no pages")
 
-            for page_number in range(1, document.page_count + 1):
+            total_pages = document.page_count
+            limit = min(total_pages, max_pages) if max_pages is not None else total_pages
+
+            for page_number in range(1, limit + 1):
                 page = document.load_page(page_number - 1)
+                rect = page.rect
+                width_px = rect.width * (dpi / 72.0)
+                height_px = rect.height * (dpi / 72.0)
+                if width_px * height_px > 40_000_000:
+                    continue
 
                 pixmap = page.get_pixmap(
                     dpi=dpi,

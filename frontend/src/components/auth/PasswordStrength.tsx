@@ -12,8 +12,8 @@ const LEVELS = [
   { label: "Strong", bar: "bg-success", text: "text-success", width: "100%" },
 ];
 
-export function PasswordStrength({ value, className }: { value: string; className?: string }) {
-  const score = scorePassword(value);
+export function PasswordStrength({ value, className, forceWeak = false }: { value: string; className?: string; forceWeak?: boolean }) {
+  const score = forceWeak && value ? 1 : scorePassword(value);
   const level = LEVELS[value.length === 0 ? 0 : score === 0 && value.length > 0 ? 1 : score];
   const show = value.length > 0;
 

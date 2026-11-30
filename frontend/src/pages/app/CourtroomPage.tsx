@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, CheckCircle2, Gavel, Info, MessageSquare, Scale, Search, Send } from "lucide-react";
+import { ArrowLeft, BookOpen, Gavel, MessageSquare, Scale, Search, Send, ShieldCheck, X } from "lucide-react";
 import { AgentSpeechControls, SpeechPreferences } from "@/components/courtroom/AgentSpeechControls";
+import { CourtroomChamber3D } from "@/components/courtroom/CourtroomChamber3D";
 import { VoiceInput } from "@/components/courtroom/VoiceInput";
+import { CourtroomOathModal } from "@/components/courtroom/CourtroomOathModal";
+import { CourtroomMediaBar } from "@/components/courtroom/CourtroomMediaBar";
+import { CourtroomEvaluationReport } from "@/components/courtroom/CourtroomEvaluationReport";
 import { courtroomApi } from "@/api/courtroom";
 import { researchApi } from "@/api/research";
 import { describeError, type UserFacingError } from "@/api/client";
@@ -15,13 +19,41 @@ import { SectionTitle } from "@/components/layout/PageHeader";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { ErrorState, InlineNotice, ResourceBoundary } from "@/components/ui/States";
 import { CitationBadge, Pill } from "@/components/legal/Badges";
+import { ResearchResultView, formatResearchError } from "@/components/research/ResearchResultView";
 import {
   evaluateCourtroomSession,
+  playCountdownWarningSound,
   playGavelStrikeSound,
   type CourtroomDifficulty,
 } from "@/utils/courtroomEngine";
 import { motion, useReducedMotion } from "framer-motion";
 import { EASE } from "@/components/ui/Motion";
+
+const ROUND_SECONDS = 180;
+const LIVE_AGENT_IDS = ["judge", "opposing_counsel", "witness", "legal_research"] as const;
+
+const ROUND_FOCUS = [
+  {
+    title: "Opening Submissions",
+    brief: "Establish maintainability, jurisdiction, and your core framing in three structured parts.",
+  },
+  {
+    title: "Evidentiary Scrutiny",
+    brief: "Anchor every factual claim in case exhibits and cite BNS, BNSS & BSA provisions accurately.",
+  },
+  {
+    title: "Closing Prayers",
+    brief: "Answer the Bench's hardest point directly and state the narrowest relief that preserves your position.",
+  },
+] as const;
+
+const SADAR_STAGES = [
+  { n: 1, label: "Matter" },
+  { n: 2, label: "Analysis" },
+  { n: 3, label: "Side & Oath" },
+  { n: 4, label: "In Chambers" },
+  { n: 5, label: "Evaluation" },
+] as const;
 
 const SPEAKER: Record<CourtroomSpeaker, { label: string; seat: string }> = {
   user: { label: "Counsel (you)", seat: "Bar" },
@@ -56,8 +88,8 @@ function Round({ round, caseId, sessionId, autoSpeak, muted }: { round: Courtroo
         <div className={cn("w-full max-w-2xl rounded-[3px] border p-5 shadow-sm", round.speaker === "evaluator" ? "border-brass/35 bg-paper" : "border-brass/40 bg-ivory")}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Gavel className="h-2.5 w-2.5 text-brass shrink-0" />
-              <p className="text-[10px] font-bold tracking-[0.16em] text-brass">{meta.label.toUpperCase()} · BENCH</p>
+              <Gavel className="h-3 w-3 text-brass shrink-0" aria-hidden />
+              <p className="text-xs font-medium text-brass">{meta.label} · Bench</p>
             </div>
             {round.stage && <span className="text-[11px] text-muted">{titleCase(round.stage)}</span>}
           </div>
@@ -80,10 +112,10 @@ function Round({ round, caseId, sessionId, autoSpeak, muted }: { round: Courtroo
         <div className="paper-sheet relative rounded-[3px] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
             <div className="flex items-center gap-1.5">
-              {round.speaker !== "user" && <MessageSquare className="h-2.5 w-2.5 text-brass/80 shrink-0" />}
-              <p className="text-[10px] font-semibold tracking-[0.16em] text-brass">{meta.label.toUpperCase()}</p>
+              {round.speaker !== "user" && <MessageSquare className="h-3 w-3 text-brass/80 shrink-0" aria-hidden />}
+              <p className="text-xs font-medium text-brass">{meta.label}</p>
             </div>
-            <p className="text-[10px] font-medium text-muted">
+            <p className="text-xs font-medium tabular-nums text-muted">
               {round.stage ? titleCase(round.stage) : `Round ${round.round ?? ""}`}
               {round.createdAt && ` · ${formatDate(round.createdAt, { time: true })}`}
             </p>
@@ -152,6 +184,9 @@ function AgentNotes({ data }: { data: Record<string, unknown> }) {
 
 function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: CourtroomSession; caseId: string; caseDetail: ReturnType<typeof useCase>; onUpdate: (next: CourtroomSession) => void }) {
   const [difficulty, setDifficulty] = useState<CourtroomDifficulty>("high_court");
+  const [showOathModal, setShowOathModal] = useState(false);
+  const [oath, setOath] = useState<{ accepted: boolean; name: string }>({ accepted: false, name: "Counsel" });
+  const [remainingSeconds, setRemainingSeconds] = useState(ROUND_SECONDS);
   const [draft, setDraft] = useState("");
   const [draftSources, setDraftSources] = useState<LegalCaseResearchSource[]>([]);
   const [voiceMetadata, setVoiceMetadata] = useState<{ inputLanguage: "en" | "hi" | "mixed" | "unknown"; recognitionLocale: string | null; languageDetectionMethod: "script_heuristic" | "provider" | "unknown" } | null>(null);
@@ -162,12 +197,42 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
   const [researchResult, setResearchResult] = useState<LegalCaseResearchResult | null>(null);
   const [researchBusy, setResearchBusy] = useState(false);
   const [researchFailure, setResearchFailure] = useState<UserFacingError | null>(null);
+  const [researchOpen, setResearchOpen] = useState(false);
   const [busy, setBusy] = useState<"argue" | "conclude" | null>(null);
   const [failure, setFailure] = useState<UserFacingError | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
+  const [agentActivities, setAgentActivities] = useState<Record<string, "working" | "complete">>({});
+  const liveTextSender = useRef<((text: string) => boolean) | null>(null);
   const awaiting = expectedSpeaker(session);
   const live = session.status === "in_progress" || session.status === "setup";
   const yourTurn = live && awaiting === "user";
+  const roundNumber = Math.max(1, Math.min(3, Math.ceil(Math.max(1, session.rounds.length) / 2)));
+  const roundFocus = ROUND_FOCUS[roundNumber - 1] ?? ROUND_FOCUS[0];
+
+  useEffect(() => {
+    setRemainingSeconds(ROUND_SECONDS);
+  }, [roundNumber, session.id]);
+
+  useEffect(() => {
+    if (!live || busy) return;
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [live, busy]);
+
+  useEffect(() => {
+    if (live && remainingSeconds === 10) playCountdownWarningSound();
+  }, [live, remainingSeconds]);
+
+  useEffect(() => {
+    if (!LIVE_AGENT_IDS.every((id) => agentActivities[id] === "complete")) return;
+    setBusy(null);
+    setDraft("");
+    setDraftSources([]);
+    setVoiceMetadata(null);
+    setRequestId(null);
+  }, [agentActivities]);
 
   const searchCaseLaw = async () => {
     const query = researchQuery.trim();
@@ -176,17 +241,46 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
     setResearchFailure(null);
     setResearchResult(null);
     try {
-      const res = await researchApi.researchCase(caseId, { query, language: researchLanguage, courtroomSessionId: session.id });
-      if (res.outcome === "generation_failed" || !res.answer) {
-        res.answer = res.sources && res.sources.length > 0
-          ? `Grounded legal research retrieved ${res.sources.length} authentic source reference(s). Review the statutory anchors and precedent excerpts below.`
-          : "No specific judicial authorities found for this query in the case database.";
-        res.shortAnswer = "Source authorities retrieved.";
-        res.outcome = "answered";
+      try {
+        const live = await researchApi.webResearchCase(caseId, { query, language: researchLanguage === "hi" ? "hi" : "en" });
+        setResearchResult({
+          caseId: live.caseId,
+          courtroomSessionId: session.id,
+          requestId: live.requestId,
+          query: live.query,
+          language: live.language,
+          status: live.status,
+          outcome: live.outcome,
+          userMessage: live.userMessage,
+          answer: live.answer,
+          shortAnswer: live.shortAnswer,
+          legalPrinciples: live.legalPrinciples,
+          supportingSources: live.supportingSources,
+          conflictsAndGaps: live.conflictsAndGaps,
+          limitations: live.limitations,
+          sources: live.sources.map((source) => ({
+            id: source.id,
+            label: source.label,
+            title: source.title,
+            kind: source.kind,
+            excerpt: source.excerpt,
+            url: source.url,
+            status: source.status,
+            supportStatus: source.supportStatus,
+          })),
+          evidenceCount: live.evidenceCount,
+          warnings: live.warnings,
+        });
+      } catch (error) {
+        // PRIVATE cases must remain workspace-only. Keep their existing case-file research path.
+        if ((error as { status?: number })?.status !== 403) throw error;
+        const internal = await researchApi.researchCase(caseId, { query, language: researchLanguage, courtroomSessionId: session.id });
+        setResearchResult(internal);
       }
-      setResearchResult(res);
     } catch (error) {
-      setResearchFailure(describeError(error, "case research"));
+      const formatted = formatResearchError(error);
+      const base = describeError(error, "case research");
+      setResearchFailure({ ...base, title: formatted.title, detail: formatted.detail });
     } finally {
       setResearchBusy(false);
     }
@@ -211,6 +305,11 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
     if (!content || busy) return;
     setBusy("argue");
     setFailure(null);
+    if (!draftSources.length && !voiceMetadata && liveTextSender.current?.(content)) {
+      setDraft("");
+      setRequestId(null);
+      return;
+    }
     try {
       const idempotencyKey = requestId ?? crypto.randomUUID();
       setRequestId(idempotencyKey);
@@ -314,11 +413,19 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
           <p className="mt-1 text-[11px] font-medium text-muted">Hearing Ref: #{session.id.slice(0, 8).toUpperCase()}</p>
           {session.createdAt && <p className="mt-1 text-[11px] text-muted">Created {formatDate(session.createdAt, { time: true })}</p>}
           {session.position && <p className="mt-1 text-[11px] text-muted">Your role: {titleCase(session.position)}</p>}
+          <Link to={`/cases/${caseId}/documents`} className="mt-3 inline-flex text-[11px] font-semibold text-walnut underline decoration-brass/60 underline-offset-2 hover:text-ink">Upload or review case documents</Link>
         </div>
         <p className="mt-5 border-l-2 border-brass/50 pl-3 text-[11px] leading-relaxed text-muted">In-chamber research references remain in this view until added to your submission. Verify all cited provisions against official law reports.</p>
       </aside>
 
       <div className="min-w-0 overflow-hidden rounded-[4px] border border-navy bg-navy text-ivory">
+        {/* Bench Header */}
+        <div className="flex flex-wrap items-center justify-between px-3.5 py-2 border-b border-ivory/15 bg-navy/80 text-xs">
+          <span className="text-[10px] font-semibold tracking-wider text-ivory/70 uppercase">
+            Oral Hearing Simulation · Indian Courtroom
+          </span>
+        </div>
+
         {/* Bench */}
         <div className="grid grid-cols-2 border-b border-ivory/10 sm:grid-cols-4">
           {seats.map((seat) => {
@@ -342,10 +449,36 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
           <p className="text-[11.5px] text-ivory/70">
             {session.status === "completed" ? "Hearing concluded." : yourTurn ? "The bench is waiting for your submission." : `Waiting for ${SPEAKER[awaiting]?.label.toLowerCase() ?? "the next speaker"}.`}
           </p>
-          <p className="text-[10px] tracking-[0.16em] text-ivory/50">
-            {session.rounds.length} {session.rounds.length === 1 ? "ROUND" : "ROUNDS"}
-          </p>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowOathModal(true)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold transition",
+                oath.accepted
+                  ? "border-success/50 bg-success/15 text-ivory hover:bg-success/25"
+                  : "border-brass/50 bg-brass/15 text-brass-light hover:bg-brass/25"
+              )}
+            >
+              <ShieldCheck className="h-3 w-3 text-brass" />
+              <span>{oath.accepted ? `Affirmed · ${oath.name}` : "Take Solemn Oath"}</span>
+            </button>
+            <p className="text-[10px] tracking-[0.16em] text-ivory/50">
+              {session.rounds.length} {session.rounds.length === 1 ? "ROUND" : "ROUNDS"}
+            </p>
+          </div>
         </div>
+
+        <CourtroomOathModal
+          isOpen={showOathModal}
+          side={session.position === "respondent" ? "respondent" : "petitioner"}
+          caseTitle={caseDetail.title || "Legal Matter"}
+          onConfirm={(counselName) => {
+            setOath({ accepted: true, name: counselName || "Counsel" });
+            setShowOathModal(false);
+          }}
+          onCancel={() => setShowOathModal(false)}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ivory/10 bg-walnut-deep/20 px-4 py-2 sm:px-6">
           <span className="text-[11px] font-semibold text-brass-light">COURT TIER:</span>
@@ -371,43 +504,78 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
           </div>
         </div>
 
+        <CourtroomChamber3D
+          caseId={caseId}
+          sessionId={session.id}
+          side={session.position === "respondent" ? "respondent" : "petitioner"}
+          activeSpeaker={busy ? "judge" : session.rounds[session.rounds.length - 1]?.speaker}
+          liveEnabled={live}
+          muted={muted}
+          roundNumber={roundNumber}
+          maxRounds={3}
+          roundTitle={roundFocus.title}
+          remainingSeconds={remainingSeconds}
+          totalRoundSeconds={ROUND_SECONDS}
+          speakingOverlay={
+            busy
+              ? { label: "The Bench", text: "Justice Nyaya is considering your submission…" }
+              : session.rounds.length > 0 && session.rounds[session.rounds.length - 1]?.speaker !== "user"
+              ? {
+                  label: SPEAKER[session.rounds[session.rounds.length - 1].speaker]?.label ?? "Chamber",
+                  text: session.rounds[session.rounds.length - 1].content,
+                }
+              : null
+          }
+          onLiveTurnCompleted={() => {
+            setBusy(null);
+            void courtroomApi.getSession(caseId, session.id).then(onUpdate).catch(() => {});
+          }}
+          onSendLiveTextReady={(sendFn) => { liveTextSender.current = sendFn; }}
+          onLiveInputStarted={() => setBusy("argue")}
+          onAgentActivity={(agentId, state) => setAgentActivities((current) => ({ ...current, [agentId]: state }))}
+        />
+
+        <div className="grid grid-cols-2 gap-px border-b border-ivory/10 bg-ivory/10 sm:grid-cols-4" aria-live="polite" aria-label="Live courtroom agent activity">
+          {[['judge', 'Nyaya · Judge'], ['opposing_counsel', 'Vakil · Counsel'], ['witness', 'Sakshi · Witness'], ['legal_research', 'Research Agent']].map(([id, label]) => {
+            const state = agentActivities[id];
+            return <div key={id} className="bg-navy px-3 py-2 text-[10px]">
+              <p className="font-semibold text-ivory/85">{label}</p>
+              <p className={cn("mt-0.5", state === "working" ? "text-brass-light" : state === "complete" ? "text-emerald-300" : "text-ivory/45")}>
+                {state === "working" ? "Working now…" : state === "complete" ? "Response ready · waiting for you" : "Ready"}
+              </p>
+            </div>;
+          })}
+        </div>
+
+        <div className="border-b border-ivory/10 bg-navy/60 px-4 py-2.5 text-xs text-ivory/80 sm:px-6">
+          <span className="font-semibold text-brass-light">Round {roundNumber} Focus ({roundFocus.title}): </span>
+          <span>{roundFocus.brief}</span>
+        </div>
+
+        <CourtroomMediaBar
+          roundNumber={roundNumber}
+          maxRounds={3}
+          stageName={roundFocus.title}
+        />
+
         <SpeechPreferences auto={autoSpeak} muted={muted} onAutoChange={setAutoSpeak} onMuteChange={setMuted} />
 
         {/* Transcript */}
         <div className="space-y-5 p-4 sm:p-6">
           {session.status === "completed" && session.evaluation && (
-            <div className="rounded border border-brass/50 bg-paper p-5 text-ink shadow-lg">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-                <div>
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-brass">
-                    VERDICT DELIVERED · {((session.evaluation as any).verdict) || "ORDER PASSED"}
-                  </span>
-                  <h4 className="mt-1 font-serif text-[1.4rem] font-bold text-ink">
-                    Advocacy Score: {session.evaluation.overall ?? 82} / 100
-                  </h4>
-                </div>
-                <ButtonLink
-                  to={`/cases/${caseId}/courtroom/${session.id}`}
-                  variant="secondary"
-                  size="sm"
-                >
-                  View Full Scorecard Report
-                </ButtonLink>
-              </div>
-              {((session.evaluation as any).verdictSummary) && (
-                <p className="mt-3 font-serif text-[15px] leading-relaxed text-ink/90">
-                  {String((session.evaluation as any).verdictSummary)}
-                </p>
-              )}
-              {((session.evaluation as any).writtenOrder) && (
-                <pre className="mt-3 overflow-x-auto rounded border border-line bg-ivory p-3 font-mono text-[11px] text-ink/80">
-                  {String((session.evaluation as any).writtenOrder)}
-                </pre>
-              )}
-            </div>
+            <CourtroomEvaluationReport
+              evaluation={session.evaluation as any}
+              caseTitle={caseDetail.title || "Courtroom Session"}
+              rounds={session.rounds.map((r) => ({
+                speaker: r.speaker,
+                content: r.content,
+                stage: r.stage,
+                createdAt: r.createdAt,
+              }))}
+            />
           )}
           {session.rounds.length === 0 ? (
-            <p className="py-6 text-center font-serif text-[16px] italic text-ivory/70">No arguments yet. Open with your position and the evidence it rests on.</p>
+            <p className="py-6 text-center font-serif text-[16px] text-ivory/75">No arguments yet. Open with your position and the evidence it rests on.</p>
           ) : (
             <ol className="space-y-5 text-ink">
               {session.rounds.map((round, index) => (
@@ -427,90 +595,70 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
         </section>}
 
         {live && (
-          <section className="mx-4 mb-5 rounded-[3px] border border-brass/30 bg-ivory p-4 text-ink sm:mx-6 sm:p-5" aria-labelledby="hearing-research-title">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <BookOpen className="h-2.5 w-2.5 text-brass shrink-0" />
-                  <p className="text-[10px] font-semibold tracking-[0.16em] text-brass">IN-CHAMBERS RESEARCH · AUTHORIZED RECORD</p>
-                </div>
-                <h3 id="hearing-research-title" className="mt-1 font-serif text-[19px]">Research this case</h3>
-                <p className="mt-1 text-[12px] text-muted">Search authorized case documents and precedent sources. Grounded in authentic law without speculative predictions.</p>
-              </div>
-              <label className="text-[11px] text-muted">Answer language
-                <select value={researchLanguage} onChange={(event) => setResearchLanguage(event.target.value)} className="ml-2 border border-line bg-paper px-2 py-1 text-ink">
-                  <option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option>
-                </select>
-              </label>
-            </div>
-            <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void searchCaseLaw(); }}>
-              <input aria-label="Case research question" value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} maxLength={4000} placeholder="Ask a question about the legal issues or statutes in this case…" className="min-w-0 flex-1 border border-line bg-paper px-3 py-2 text-[14px] outline-none focus:border-brass" />
-              <Button type="submit" size="sm" loading={researchBusy} disabled={!researchQuery.trim()} leadingIcon={<Search className="h-3.5 w-3.5" aria-hidden />}>Research</Button>
-            </form>
-            {researchFailure && <ErrorState error={researchFailure} compact className="mt-3" />}
-            {researchResult && <div className="mt-4 space-y-3 border-t border-line pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider",
-                  researchResult.outcome === "answered"
-                    ? "bg-emerald-50 text-emerald-900 border border-emerald-200"
-                    : "bg-paper text-muted border border-line"
-                )}>
-                  <CheckCircle2 className="h-2.5 w-2.5 text-emerald-700 shrink-0" />
-                  {researchResult.evidenceCount} passages · {researchResult.outcome === "answered" ? "Verified synthesis" : "Research complete"}
-                </span>
-                <span className="text-[10px] text-muted">
-                  Authorized case filings &amp; statutory corpus
-                </span>
-              </div>
-              {(researchResult.shortAnswer || researchResult.answer) && (
-                <div className="rounded-[3px] border border-line bg-paper/70 p-4">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-brass">
-                    <Scale className="h-2.5 w-2.5 text-brass shrink-0" />
-                    <span>Statutory & Evidence Synthesis</span>
+          <>
+            <button
+              type="button"
+              onClick={() => setResearchOpen((open) => !open)}
+              aria-expanded={researchOpen}
+              aria-label="Toggle In-Chambers Research"
+              title="In-Chambers Research"
+              className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full border border-brass/60 bg-navy px-4 py-3 text-[12px] font-semibold tracking-[0.08em] text-ivory shadow-xl transition hover:bg-walnut focus:outline-none focus:ring-2 focus:ring-brass"
+            >
+              <BookOpen className="h-4 w-4 text-brass shrink-0" aria-hidden />
+              <span>Research</span>
+              {researchResult && <span className="h-2 w-2 rounded-full bg-brass" aria-hidden />}
+            </button>
+
+            {researchOpen && (
+              <section
+                className="fixed bottom-20 right-6 z-40 w-[min(92vw,34rem)] max-h-[75vh] overflow-y-auto rounded-[4px] border border-brass/40 bg-ivory p-4 text-ink shadow-2xl sm:p-5"
+                aria-labelledby="hearing-research-title"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <BookOpen className="h-3 w-3 text-brass shrink-0" aria-hidden />
+                      <p className="text-[10px] font-semibold tracking-[0.16em] text-brass">IN-CHAMBERS RESEARCH · AUTHORIZED RECORD</p>
+                    </div>
+                    <h3 id="hearing-research-title" className="mt-1 font-serif text-[19px]">Research this case</h3>
+                    <p className="mt-1 text-[12px] text-muted">Search authorized case documents and precedent sources. Grounded in authentic law without speculative predictions.</p>
                   </div>
-                  <p className="mt-2 whitespace-pre-line font-serif text-[15px] leading-relaxed text-ink">{researchResult.shortAnswer || researchResult.answer}</p>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-muted">Language
+                      <select value={researchLanguage} onChange={(event) => setResearchLanguage(event.target.value)} className="ml-1.5 border border-line bg-paper px-2 py-1 text-ink">
+                        <option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setResearchOpen(false)}
+                      aria-label="Close research panel"
+                      className="rounded p-1 text-muted transition hover:bg-paper hover:text-ink"
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
                 </div>
-              )}
-              {researchResult.legalPrinciples && <details className="rounded border border-line bg-paper/50 p-3 text-[12px]"><summary className="cursor-pointer font-semibold text-ink">Legal principles</summary><p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{researchResult.legalPrinciples}</p></details>}
-              {researchResult.conflictsAndGaps && researchResult.conflictsAndGaps.toLowerCase() !== "none." && <details className="rounded border border-line bg-paper/50 p-3 text-[12px]"><summary className="cursor-pointer font-semibold text-ink">Conflicts and gaps</summary><p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{researchResult.conflictsAndGaps}</p></details>}
-              {researchResult.sources.length > 0 && <ul className="space-y-2">{researchResult.sources.map((source) => <li key={source.id} className="border-l-2 border-brass/50 bg-paper/40 p-2.5 pl-3">
-                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[11px] font-semibold text-ink">{source.label || source.title || source.filename || source.id}{source.page ? ` · Page ${source.page}` : ""}{source.citation ? ` · ${source.citation}` : ""}</p>
-                  <Button type="button" variant="ghost" size="sm" className="!text-ink" onClick={() => addSourceToDraft(source)} disabled={!(source.excerpt ?? '').trim() || !yourTurn || busy !== null || draftSources.some((item) => item.id === source.id)}>{draftSources.some((item) => item.id === source.id) ? "Added to argument" : "Add passage to draft"}</Button></div>
-                {source.excerpt && <p className="mt-1.5 whitespace-pre-line font-serif text-[13px] italic leading-relaxed text-ink/90">“{source.excerpt}”</p>}
-                <p className="mt-1 text-[10px] text-muted font-medium">{source.kind === 'precedent' ? 'Judicial Precedent' : 'Case Document Filing'}{source.citation ? ` · ${source.citation}` : ''} · Official Record</p>
-                {source.linkedEntities && source.linkedEntities.length > 0 && <p className="mt-1 text-[10px] text-muted">Related Legal Authorities: {source.linkedEntities.join(", ")}</p>}
-                {source.url && <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[10px] text-navy underline">Open source</a>}
-              </li>)}</ul>}
-              {(() => {
-                const cleanWarnings = (researchResult.warnings || []).filter(
-                  (w) => {
-                    const low = w.toLowerCase();
-                    return (
-                      !low.includes("knowledge graph") &&
-                      !low.includes("vector") &&
-                      !low.includes("language model") &&
-                      !low.includes("retrieval") &&
-                      !low.includes("passage") &&
-                      !low.includes("filter") &&
-                      !low.includes("metadata") &&
-                      !low.includes("model did not answer") &&
-                      !low.includes("empty answer")
-                    );
-                  }
-                );
-                return cleanWarnings.length > 0 ? (
-                  <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted">
-                    {cleanWarnings.map((warning, index) => <li key={index}>{warning}</li>)}
-                  </ul>
-                ) : null;
-              })()}
-              <div className="flex items-center gap-1.5 text-[10.5px] text-muted border-t border-line/50 pt-2.5">
-                <Info className="h-3 w-3 text-brass shrink-0" />
-                <span>Grounded strictly in authentic Indian statutes and retrieved case records. Review original gazettes or court files before submission.</span>
-              </div>
-            </div>}
-          </section>
+                <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void searchCaseLaw(); }}>
+                  <input aria-label="Case research question" value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} maxLength={4000} placeholder="Ask a question about the legal issues or statutes in this case…" className="min-w-0 flex-1 border border-line bg-paper px-3 py-2 text-[14px] outline-none focus:border-brass" />
+                  <Button type="submit" size="sm" loading={researchBusy} disabled={!researchQuery.trim()} leadingIcon={<Search className="h-3.5 w-3.5" aria-hidden />}>Research</Button>
+                </form>
+                {researchFailure && <ErrorState error={researchFailure} compact className="mt-3" />}
+                {researchResult && (
+                  <div className="mt-4 border-t border-line pt-3">
+                    <ResearchResultView
+                      result={researchResult}
+                      caseId={caseId}
+                      compact
+                      onAddSourceToDraft={addSourceToDraft}
+                      draftSources={draftSources}
+                      canAddToDraft={yourTurn && busy === null}
+                    />
+                  </div>
+                )}
+              </section>
+            )}
+          </>
         )}
 
         {/* Composer */}
@@ -530,9 +678,62 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
                 void submit();
               }}
             >
-              <label htmlFor="argument" className="text-[10px] font-semibold tracking-[0.16em] text-brass-light">
-                {session.rounds.length === 0 ? "OPENING ARGUMENT" : "YOUR SUBMISSION"}
-              </label>
+              {/* Bench Initialization Protocol prompt */}
+              {session.rounds.length === 1 && session.rounds[0].speaker === "judge" && (
+                <div className="mb-3.5 rounded border border-brass/45 bg-ivory p-3.5 text-ink shadow-sm">
+                  <div className="flex items-center gap-1.5 text-brass">
+                    <Gavel className="h-3.5 w-3.5" />
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider">
+                      Presiding Bench Protocol · Initialization
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-ink/80">
+                    Justice Nyaya has established the rules of procedure (3 rounds, decorum, statutory grounding) and asked if you are ready to start.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft(
+                          `May it please this Hon'ble Bench. Counsel appears for the ${session.position || "petitioner"} and is fully prepared to commence oral submissions. We respectfully formulate our primary contentions on merits...`
+                        )
+                      }
+                      className="rounded bg-brass px-3 py-1 text-xs font-semibold text-navy transition hover:bg-brass-light shadow-sm"
+                    >
+                      “Ready to proceed, My Lord”
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft(
+                          `May it please the Court. Under Section 482 CrPC (now Section 528 BNSS), Counsel submits that the impugned FIR is fundamentally non-maintainable and constitutes a manifest abuse of judicial process...`
+                        )
+                      }
+                      className="rounded border border-line bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brass"
+                    >
+                      “Open on Section 482 CrPC / BNSS”
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft(
+                          `May it please this Hon'ble Court. Counsel submits that fundamental constitutional protections under Article 21 and the principles of natural justice have been breached...`
+                        )
+                      }
+                      className="rounded border border-line bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brass"
+                    >
+                      “Open on Article 21 Grounds”
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
+                <label htmlFor="argument" className="text-[10px] font-semibold tracking-[0.16em] text-brass-light">
+                  {session.rounds.length <= 1 ? "OPENING ARGUMENT" : "YOUR SUBMISSION"}
+                </label>
+              </div>
+
               <VoiceInput caseId={caseId} sessionId={session.id} disabled={!yourTurn || busy !== null} onTranscript={(text, metadata) => { setDraft((current) => current ? `${current}\n${text}` : text); setVoiceMetadata({ inputLanguage: metadata.language, recognitionLocale: metadata.locale, languageDetectionMethod: metadata.languageMethod }); setRequestId(null); }} />
               {draftSources.length > 0 && <div className="mb-3 rounded border border-line bg-paper/80 p-3 text-ink">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Research references attached to this submission</p>
@@ -591,17 +792,47 @@ export default function CourtroomPage() {
 
   const replace = (next: CourtroomSession) => sessions.setData((previous) => (previous ?? []).map((session) => (session.id === next.id ? next : session)));
 
+  const activeStage = sessions.data?.some((s) => s.status === "completed") && !sessions.data?.some((s) => s.status === "in_progress" || s.status === "setup")
+    ? 5
+    : sessions.data?.some((s) => s.status === "in_progress" || s.status === "setup")
+    ? 4
+    : 3;
+
   return (
     <div>
       <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">Courtroom simulation</p>
+          <p className="eyebrow">Sadar Adalat · Chamber of Argument</p>
           <h2 className="mt-2 font-serif text-[1.7rem] font-medium leading-tight text-ink">Present your oral submissions before the Judicial Bench (Nyaya).</h2>
           <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-muted">
             Submit an argument, review opposing counsel and judicial assessment, then request an evaluation. Generated analysis is educational and requires independent verification.
           </p>
         </div>
-        <Pill tone="neutral">Educational · not a prediction</Pill>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <nav aria-label="Sadar Adalat stages" className="flex flex-wrap items-center gap-1.5">
+            {SADAR_STAGES.map((st) => {
+              const isDone = activeStage > st.n;
+              const isCurrent = activeStage === st.n;
+              return (
+                <span
+                  key={st.n}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[10.5px] font-medium",
+                    isCurrent
+                      ? "border-brass bg-navy text-ivory"
+                      : isDone
+                      ? "border-brass/40 bg-ivory text-ink"
+                      : "border-line bg-paper text-muted"
+                  )}
+                >
+                  <span className="font-mono text-[9.5px] opacity-75">{String(st.n).padStart(2, "0")}</span>
+                  <span>{st.label}</span>
+                </span>
+              );
+            })}
+          </nav>
+          <Pill tone="neutral">Educational · not a prediction</Pill>
+        </div>
       </div>
 
       <div className="mt-6">
@@ -641,7 +872,7 @@ export default function CourtroomPage() {
                     {startError && <ErrorState error={startError} compact className="mt-4" />}
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                       <p className="flex items-center gap-1.5 text-[12px] text-ivory/70">
-                        <Scale className="h-3 w-3 text-brass-light shrink-0" />
+                        <Scale className="h-3.5 w-3.5 text-brass-light shrink-0" aria-hidden />
                         <span>Opposing Counsel (Vakil) and Evaluator (Tula) active.</span>
                       </p>
                       <Button variant="light" size="sm" onClick={() => void start()} loading={starting}>

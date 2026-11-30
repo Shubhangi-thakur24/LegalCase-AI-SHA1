@@ -202,44 +202,56 @@ class CaseSubgraphBridge:
                         },
                     )
 
-                    # Link Precedents
-                    for cite in citations:
+                    # Link Documents to Case
+                    await session.run(
+                        """
+                        MATCH (c:Case {case_id: $case_id}), (d:LegalDocument {case_id: $case_id})
+                        MERGE (c)-[:HAS_DOCUMENT]->(d)
+                        """,
+                        {"case_id": case_id},
+                    )
+
+                    # Batch Link Precedents via UNWIND
+                    if citations:
+                        c_batch = [
+                            {"citation": cite.canonical_citation, "court": cite.court, "year": cite.year}
+                            for cite in citations
+                        ]
                         await session.run(
                             """
+                            UNWIND $batch AS cite
                             MATCH (c:Case {case_id: $case_id})
-                            MERGE (p:LandmarkPrecedent {citation: $citation})
-                            SET p.court = $court, p.year = $year
+                            MERGE (p:LandmarkPrecedent {citation: cite.citation})
+                            SET p.court = cite.court, p.year = cite.year, p.updated_at = datetime()
                             MERGE (c)-[:CITES_PRECEDENT]->(p)
                             """,
-                            {
-                                "case_id": case_id,
-                                "citation": cite.canonical_citation,
-                                "court": cite.court,
-                                "year": cite.year,
-                            },
+                            {"case_id": case_id, "batch": c_batch},
                         )
 
-                    # Link Sections
-                    for sec in sections:
-                        sec_id = f"{sec.act_code}:{sec.section_number.replace(' ', '_')}"
-                        await session.run(
-                            """
-                            MATCH (c:Case {case_id: $case_id})
-                            MERGE (s:Statute {act_id: $act_id})
-                            SET s.title_en = $act_name_en, s.title_hi = $act_name_hi
-                            MERGE (sec:Section {section_id: $section_id})
-                            SET sec.section_number = $section_number, sec.act_id = $act_id
-                            MERGE (sec)-[:PART_OF_ACT]->(s)
-                            MERGE (c)-[:INVOKES_SECTION]->(sec)
-                            """,
+                    # Batch Link Sections via UNWIND
+                    if sections:
+                        s_batch = [
                             {
-                                "case_id": case_id,
                                 "act_id": sec.act_code,
                                 "act_name_en": sec.act_name_en,
                                 "act_name_hi": sec.act_name_hi,
-                                "section_id": sec_id,
+                                "section_id": f"{sec.act_code}:{sec.section_number.replace(' ', '_')}",
                                 "section_number": sec.section_number,
-                            },
+                            }
+                            for sec in sections
+                        ]
+                        await session.run(
+                            """
+                            UNWIND $batch AS sec
+                            MATCH (c:Case {case_id: $case_id})
+                            MERGE (s:Statute {act_id: sec.act_id})
+                            SET s.title_en = sec.act_name_en, s.title_hi = sec.act_name_hi, s.updated_at = datetime()
+                            MERGE (section:Section {section_id: sec.section_id})
+                            SET section.section_number = sec.section_number, section.act_id = sec.act_id, section.updated_at = datetime()
+                            MERGE (section)-[:PART_OF_ACT]->(s)
+                            MERGE (c)-[:INVOKES_SECTION]->(section)
+                            """,
+                            {"case_id": case_id, "batch": s_batch},
                         )
             except Exception as exc:
                 logger.warning("Neo4j case linking fell back to local cache: %s", exc)

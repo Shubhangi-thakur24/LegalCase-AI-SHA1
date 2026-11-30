@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from backend.ml.ner.training.token_alignment import (
     IGNORE_INDEX,

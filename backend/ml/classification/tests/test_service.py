@@ -1,4 +1,4 @@
-﻿"""Tests for the legal document classification service."""
+"""Tests for the legal document classification service."""
 
 from typing import Any, cast
 

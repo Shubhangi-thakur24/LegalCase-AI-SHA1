@@ -66,11 +66,11 @@ function requireDocumentDetail(value: DocumentDetail, caseId: string, documentId
  */
 export const documentsApi = {
   async getViewUrl(caseId: string, documentId: string): Promise<string> {
-    const data = await request<{ view_url: string }>(
+    const data = await request<{ viewUrl?: string; view_url?: string }>(
       `/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/view`,
       { method: "GET" }
     );
-    return data.view_url;
+    return data.viewUrl ?? data.view_url ?? "";
   },
   async list(caseId: string, signal?: AbortSignal): Promise<CaseDocument[]> {
     const data = await request<unknown>(`/cases/${encodeURIComponent(caseId)}/documents`, { signal });

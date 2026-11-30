@@ -1,6 +1,6 @@
 
 """
-Bilingual legal text normalization for KanoonDrishti AI.
+Bilingual legal text normalization for LegalCase AI.
 
 Supports Hindi (Devanagari), English, and mixed-language text.
 Preserves legal content while applying conservative Unicode
@@ -74,3 +74,5 @@ def normalize_text(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
 
     return text.strip()
+
+

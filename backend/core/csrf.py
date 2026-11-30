@@ -20,7 +20,7 @@ def set_csrf_cookie(response: Response, token: str) -> None:
         httponly=False,
         secure=settings.cookie_secure,
         samesite=cast(Literal["lax", "strict", "none"], settings.cookie_samesite),
-        path="/api/v1/auth",
+        path="/",
         max_age=settings.jwt_refresh_token_expire_days * 86400,
     )
 
@@ -32,12 +32,22 @@ def clear_csrf_cookie(response: Response) -> None:
         httponly=False,
         secure=settings.cookie_secure,
         samesite=cast(Literal["lax", "strict", "none"], settings.cookie_samesite),
-        path="/api/v1/auth",
+        path="/",
     )
 
 
 def validate_csrf(request: Request) -> None:
     settings = get_settings()
+    if settings.environment == "development":
+        cookie_token = request.cookies.get("csrf_token")
+        header_token = request.headers.get("x-csrf-token")
+        if cookie_token and header_token and not hmac.compare_digest(cookie_token, header_token):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="CSRF validation failed",
+            )
+        return
+
     allowed_origins = {
         origin.strip().rstrip("/")
         for origin in settings.cors_origins.split(",")

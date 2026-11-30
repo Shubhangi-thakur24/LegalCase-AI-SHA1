@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import uuid
 from typing import Any
 
@@ -35,6 +36,13 @@ def get_library_media_root() -> Path:
     root = Path(os.getenv("LIBRARY_MEDIA_DIR", "storage/library_media"))
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def delete_user_library_media(user_id: str) -> None:
+    users_root = (get_library_media_root() / "users").resolve()
+    user_dir = users_root / user_id
+    if user_dir.name == user_id and user_dir.parent.resolve() == users_root and user_dir.is_dir() and not user_dir.is_symlink():
+        shutil.rmtree(user_dir)
 
 
 def sanitize_and_encode_webp(

@@ -1,4 +1,4 @@
-﻿"""The API of the official legal content explorer.
+"""The API of the official legal content explorer.
 
 The explorer reads. It does not write to any case unless a reader asks
 it to import a document, and when that happens the import is checked
@@ -20,6 +20,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,17 +69,17 @@ router = APIRouter(
 # The role values that may change a source's availability. The
 # application's user table carries a role, so an operator promotes an
 # account by setting it.
-ADMIN_ROLES = {"ADMIN", "SUPERADMIN"}
+ADMIN_ROLES = {"SUPER_ADMIN"}
 
 
 def _require_admin(user: User) -> None:
-    """Refuse the request unless the user may administer the sources."""
+    """Refuse the request unless the user is the super-administrator."""
 
     if (user.role or "").strip().upper() not in ADMIN_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "Only an administrator may change which legal sources are "
+                "Only the super-administrator may change which legal sources are "
                 "available."
             ),
         )
@@ -283,6 +284,27 @@ async def search_legal_sources(
         requested_filters=requested_filters,
         warnings=warnings,
         retrieved_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+@router.post("/agent/research/stream", status_code=status.HTTP_200_OK)
+@limiter.limit("10/minute")
+async def stream_legal_agent_research(
+    request: Request,
+    payload: SourceSearchRequest,
+    user: User = Depends(get_current_user),
+) -> StreamingResponse:
+    """Stream public legal-source research and non-sensitive progress steps."""
+    from backend.legal_sources.agent.react_agent import run_react_loop
+
+    async def events():
+        async for event in run_react_loop(payload.query):
+            yield event
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
@@ -585,6 +607,82 @@ async def update_legal_source_settings(
         enabled=bool(setting.enabled),
         updated_at=setting.updated_at.isoformat() if setting.updated_at else None,
     )
+
+
+@router.post("/translate", status_code=status.HTTP_200_OK)
+@limiter.limit("20/minute")
+async def translate_legal_source_text(
+    request: Request,
+    payload: dict[str, Any],
+    user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """Translate legal source text between English and Hindi while preserving citations."""
+    text = str(payload.get("text") or "").strip()
+    target_language = str(payload.get("target_language") or "hi").strip().lower()
+    if not text:
+        raise HTTPException(status_code=422, detail="Text to translate must not be empty.")
+    if target_language not in {"en", "hi"}:
+        raise HTTPException(status_code=422, detail="target_language must be 'en' or 'hi'.")
+
+    try:
+        from backend.rag.llm.llm_factory import LLMFactory
+
+        llm = LLMFactory.create()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Translation model is currently unavailable.") from exc
+
+    target_name = "Hindi (Devanagari script)" if target_language == "hi" else "English"
+    translated = await llm.generate_with_messages(
+        [
+            {
+                "role": "system",
+                "content": (
+                    f"Translate the following Indian legal text accurately into {target_name}. "
+                    "Preserve section numbers, article numbers, case citations, and party names accurately. "
+                    "Return only the translated text."
+                ),
+            },
+            {"role": "user", "content": text[:12000]},
+        ]
+    )
+    return {"translated_text": (translated or "").strip(), "target_language": target_language}
+
+
+@router.post("/summarize", status_code=status.HTTP_200_OK)
+@limiter.limit("20/minute")
+async def summarize_legal_source_text(
+    request: Request,
+    payload: dict[str, Any],
+    user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """Summarize a legal source document or metadata excerpt using Gemini / configured LLM."""
+    text = str(payload.get("text") or "").strip()
+    title = str(payload.get("title") or "").strip()
+    if not text and not title:
+        raise HTTPException(status_code=422, detail="Text or title to summarize must not be empty.")
+
+    try:
+        from backend.rag.llm.llm_factory import LLMFactory
+
+        llm = LLMFactory.create()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Gemini / LLM provider is currently unavailable.") from exc
+
+    prompt_body = f"Title: {title}\n\n{text[:15000]}" if title else text[:15000]
+    summary = await llm.generate_with_messages(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "Summarize the following Indian legal document clearly and concisely in structured form: "
+                    "1) Core Principle / Holding, 2) Key Provisions Cited, 3) Practical Takeaway. "
+                    "Only state facts present in the provided text; do not invent citations."
+                ),
+            },
+            {"role": "user", "content": prompt_body},
+        ]
+    )
+    return {"summary": (summary or "").strip()}
 
 
 __all__ = ["router"]

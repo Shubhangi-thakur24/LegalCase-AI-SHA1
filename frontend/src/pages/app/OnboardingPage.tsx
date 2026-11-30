@@ -90,39 +90,53 @@ export default function OnboardingPage() {
   const { user, updateProfile } = useAuth();
   const avatarSrc = useAvatarSrc(user?.avatarUrl);
 
-  const initialRoleSet = Boolean(user?.role && user.role !== "member");
+  const initialRoleSet = Boolean(user?.professionalRole);
   const initialGoalSet = Boolean(user?.platformGoal);
 
   const [selectedRole, setSelectedRole] = useState<string>(
-    initialRoleSet ? (user?.rawRole || user?.role?.toUpperCase() || "") : ""
+    user?.professionalRole || ""
   );
   const [selectedGoal, setSelectedGoal] = useState<string>(user?.platformGoal || "");
+  const [roleDetail, setRoleDetail] = useState(user?.roleDetail || "");
+  const [linkedinUrl, setLinkedinUrl] = useState(user?.linkedinUrl || "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // If user already answered both questions, proceed immediately to dashboard
   useEffect(() => {
-    if (user && initialRoleSet && initialGoalSet) {
+    if (user && initialRoleSet && initialGoalSet && user.roleDetail) {
       navigate("/dashboard", { replace: true });
     }
   }, [user, initialRoleSet, initialGoalSet, navigate]);
 
   const needRole = !initialRoleSet;
   const needGoal = !initialGoalSet;
+  const detailLabel = selectedRole === "ADVOCATE" ? "Practice area and courts" : selectedRole === "RESEARCHER" ? "Institution and area of study" : selectedRole === "COUNSEL" ? "Organization and industry" : "State or jurisdiction";
 
   const canContinue =
     (!needRole || Boolean(selectedRole)) &&
     (!needGoal || Boolean(selectedGoal)) &&
+    Boolean(roleDetail.trim()) &&
     !submitting;
 
   const handleComplete = async () => {
     if (!canContinue) return;
+    if (linkedinUrl.trim()) {
+      try {
+        const linkedin = new URL(linkedinUrl.includes("://") ? linkedinUrl : `https://${linkedinUrl}`);
+        if (!['linkedin.com', 'www.linkedin.com'].includes(linkedin.hostname)) throw new Error();
+      } catch {
+        setError("Enter a valid LinkedIn profile URL or leave it blank.");
+        return;
+      }
+    }
     setSubmitting(true);
     setError(null);
     try {
       await updateProfile({
-        role: selectedRole || undefined,
+        professional_role: selectedRole || undefined,
         platform_goal: selectedGoal || undefined,
+        role_detail: roleDetail.trim(),
+        linkedin_url: linkedinUrl.trim() && (linkedinUrl.includes("://") ? linkedinUrl.trim() : `https://${linkedinUrl.trim()}`),
       });
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -200,7 +214,7 @@ export default function OnboardingPage() {
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setSelectedRole(id)}
+                      onClick={() => { setSelectedRole(id); if (selectedRole !== id) setRoleDetail(""); }}
                       className={`group relative flex items-start gap-3.5 rounded-lg border p-4 text-left transition-all duration-200 ${
                         isSelected
                           ? "border-navy bg-navy/5 shadow-xs ring-1 ring-navy"
@@ -291,6 +305,22 @@ export default function OnboardingPage() {
               </div>
             </section>
           )}
+
+          <section aria-labelledby="role-detail-question" className="space-y-3">
+            <label id="role-detail-question" htmlFor="role-detail" className="block font-serif text-lg font-semibold text-ink">
+              {selectedRole ? detailLabel : "One more detail about your work"}
+            </label>
+            <input id="role-detail" value={roleDetail} onChange={(event) => setRoleDetail(event.target.value)} maxLength={255} required
+              className="min-h-11 w-full rounded-md border border-line bg-paper px-3 py-2.5 text-sm outline-none focus:border-navy focus:ring-2 focus:ring-brass/25"
+              placeholder={selectedRole ? `Add your ${detailLabel.toLowerCase()}` : "Choose a role to see the relevant detail"} disabled={!selectedRole} />
+          </section>
+
+          <section className="space-y-2">
+            <label htmlFor="linkedin-url" className="block text-sm font-semibold text-ink">LinkedIn profile <span className="font-normal text-muted">(optional)</span></label>
+            <input id="linkedin-url" type="url" value={linkedinUrl} onChange={(event) => setLinkedinUrl(event.target.value)} maxLength={500}
+              className="min-h-11 w-full rounded-md border border-line bg-paper px-3 py-2.5 text-sm outline-none focus:border-navy focus:ring-2 focus:ring-brass/25"
+              placeholder="https://www.linkedin.com/in/your-name" />
+          </section>
 
           {/* Action Row */}
           <div className="flex items-center justify-between border-t border-line pt-6">

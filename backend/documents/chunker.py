@@ -50,7 +50,8 @@ def chunk_text(
 
         chunk = text[start:end].strip()
         if chunk:
-            chunks.append(chunk)
+            if not chunks or chunk != chunks[-1]:
+                chunks.append(chunk)
 
         if end >= text_length:
             break

@@ -10,10 +10,41 @@ const __dirname = path.dirname(__filename);
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), viteSingleFile()],
+  plugins: [
+    tailwindcss(),
+    react(),
+    ...(process.env.VITE_SINGLE_FILE === "true" ? [viteSingleFile()] : []),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
+    },
+  },
+  server: {
+    host: "0.0.0.0",
+    port: 5173,
+    headers: {
+      "Cross-Origin-Opener-Policy": "unsafe-none",
+    },
+    proxy: {
+      "/api": {
+        target: process.env.VITE_BACKEND_URL || "http://127.0.0.1:8000",
+        changeOrigin: true,
+        ws: true,
+      },
+    },
+  },
+  preview: {
+    port: 3000,
+    headers: {
+      "Cross-Origin-Opener-Policy": "unsafe-none",
+    },
+    proxy: {
+      "/api": {
+        target: process.env.VITE_BACKEND_URL || "http://127.0.0.1:8000",
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 });

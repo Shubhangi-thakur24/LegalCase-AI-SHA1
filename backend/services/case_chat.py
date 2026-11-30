@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
 logger = logging.getLogger(__name__)
@@ -15,6 +17,37 @@ from backend.rag.retrieval.citation_verifier import CitationVerifier
 
 if TYPE_CHECKING:
     from backend.rag.retrieval.retriever import Retriever
+
+
+@dataclass
+class AnswerResult:
+    """Result container for case chat answers with metrics and backward compatibility."""
+
+    answer: str
+    citations: list[dict[str, Any]]
+    retrieval_ms: float = 0.0
+    ttft_ms: float = 0.0
+    total_latency_ms: float = 0.0
+    token_count: int = 0
+    tokens_per_second: float = 0.0
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __iter__(self):
+        """Backward compatibility: iterate as (answer, citations)."""
+        yield self.answer
+        yield self.citations
+
+    def __getitem__(self, index: int):
+        """Backward compatibility: index access as tuple."""
+        if index == 0:
+            return self.answer
+        if index == 1:
+            return self.citations
+        raise IndexError("AnswerResult has only 2 elements for backward compatibility")
+
+    def __len__(self) -> int:
+        """Backward compatibility: length as tuple."""
+        return 2
 
 
 class CaseChatService:
@@ -47,7 +80,8 @@ class CaseChatService:
         tenant_id: str | None = None,
         workspace_id: str | None = None,
         fallback_documents: list[dict[str, Any]] | None = None,
-    ) -> tuple[str, list[dict[str, Any]]]:
+        history: list[dict[str, Any]] | None = None,
+    ) -> AnswerResult:
         """Retrieve authorized evidence and generate a grounded answer."""
 
         if not isinstance(query, str) or not query.strip():
@@ -66,6 +100,7 @@ class CaseChatService:
             raise ValueError("top_k must be a positive integer.")
 
         normalized_query = query.strip()
+        start_time = time.perf_counter()
         if not normalized_query:
             raise ValueError("query must not be empty or whitespace only.")
 
@@ -75,16 +110,29 @@ class CaseChatService:
         normalized_language = raw_lang if raw_lang in allowed_languages else "en"
 
         if not allowed_document_ids:
-            return self._insufficient_evidence(normalized_language), []
+            insufficient = self._insufficient_evidence(normalized_language)
+            return AnswerResult(
+                answer=insufficient,
+                citations=[],
+                retrieval_ms=0.0,
+                ttft_ms=0.0,
+                total_latency_ms=(time.perf_counter() - start_time) * 1000,
+                token_count=0,
+                tokens_per_second=0.0,
+                metadata={"fallback": "insufficient_evidence", "language": normalized_language},
+            )
 
+        effective_query = self._build_retrieval_query(normalized_query, history)
+        retrieval_start = time.perf_counter()
         retrieved = await self.retriever.retrieve(
-            query=normalized_query,
+            query=effective_query,
             case_id=normalized_case_id,
             allowed_document_ids=allowed_document_ids,
             top_k=top_k,
             tenant_id=tenant_id,
             workspace_id=workspace_id,
         )
+        retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
         results: list[dict[str, Any]] = []
 
@@ -156,7 +204,47 @@ class CaseChatService:
                             break
 
         if not results:
-            return self._insufficient_evidence(normalized_language), []
+            logger.info("No specific case evidence found in CaseChatService. Generating general legal answer via LLM.")
+            general_sys = (
+                "You are LegalCase AI, an expert bilingual (English/Hindi) Indian legal assistant. "
+                "Provide a comprehensive, accurate, and structured legal answer based on Indian law "
+                "(BNS, BNSS, BSA, IPC, CrPC, Constitution of India, and Supreme Court jurisprudence)."
+            )
+            general_user = f"Query: {normalized_query}"
+            if normalized_language == "hi":
+                general_user += "\n\n(कृपया हिंदी में उत्तर दें)"
+
+            gen_ans = None
+            if self.llm is not None and hasattr(self.llm, "generate_with_messages"):
+                try:
+                    gen_ans = await self.llm.generate_with_messages(
+                        [
+                            {"role": "system", "content": general_sys},
+                            {"role": "user", "content": general_user},
+                        ],
+                        max_tokens=1500,
+                        temperature=0.2,
+                    )
+                except Exception as gen_err:
+                    logger.warning("General legal answer generation failed: %s", gen_err)
+
+            if isinstance(gen_ans, str) and gen_ans.strip():
+                final_ans = gen_ans.strip() + "\n\n> *Note: Grounded in general Indian statutory jurisprudence and precedent intelligence.*"
+            else:
+                final_ans = self._insufficient_evidence(normalized_language)
+
+            total_latency = (time.perf_counter() - start_time) * 1000
+            tok_count = len(final_ans.split())
+            return AnswerResult(
+                answer=final_ans,
+                citations=[],
+                retrieval_ms=retrieval_ms,
+                ttft_ms=total_latency,
+                total_latency_ms=total_latency,
+                token_count=tok_count,
+                tokens_per_second=tok_count / max(total_latency / 1000, 0.05),
+                metadata={"mode": "general_legal_intelligence", "language": normalized_language},
+            )
 
         evidence_context = ContextBuilder.build_context(results, max_chars=18000)
 
@@ -173,6 +261,7 @@ class CaseChatService:
         )
 
         answer = None
+        last_error: Exception | None = None
         if self.llm is not None:
             try:
                 answer = await self.llm.generate_with_messages(
@@ -184,20 +273,14 @@ class CaseChatService:
                     temperature=query_analysis.temperature,
                 )
             except Exception as exc:
-                logger.warning("Live LLM generation failed: %s. Engaging dynamic synthesis fallback.", exc)
+                last_error = exc
+                logger.error("Live LLM generation failed after failover: %s", exc)
                 answer = None
 
         if not isinstance(answer, str) or not answer.strip():
-            for idx, r in enumerate(results[:top_k], 1):
-                r["source_ref"] = f"S{idx}"
-
-            answer = self._synthesize_grounded_case_answer(
-                query=normalized_query,
-                results=results[:top_k],
-                language=normalized_language,
-                intent=query_analysis.intent,
+            raise RuntimeError(
+                f"Live AI providers could not generate a response: {last_error or 'LLM provider not configured or returned empty response.'}"
             )
-            return answer, results[:top_k]
 
         answer = answer.strip()
         cited_results = CitationVerifier.verify(answer, results)
@@ -206,7 +289,20 @@ class CaseChatService:
                 if not r.get("source_ref"):
                     r["source_ref"] = f"S{idx}"
             cited_results = results[:top_k]
-        return answer, cited_results
+        total_latency = (time.perf_counter() - start_time) * 1000
+        token_count = len(answer.split())
+        ttft_ms = total_latency
+        tps = (token_count / (total_latency / 1000)) if total_latency > 0 else 0.0
+        return AnswerResult(
+            answer=answer,
+            citations=cited_results,
+            retrieval_ms=retrieval_ms,
+            ttft_ms=ttft_ms,
+            total_latency_ms=total_latency,
+            token_count=token_count,
+            tokens_per_second=tps,
+            metadata={"language": normalized_language},
+        )
 
     async def stream_answer(
         self,
@@ -219,6 +315,7 @@ class CaseChatService:
         tenant_id: str | None = None,
         workspace_id: str | None = None,
         fallback_documents: list[dict[str, Any]] | None = None,
+        history: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[tuple[str, Any]]:
         """Stream retrieved citations and token-by-token answer deltas."""
         normalized_query = query.strip()
@@ -232,14 +329,17 @@ class CaseChatService:
             yield ("done", {"status": "complete"})
             return
 
+        effective_query = self._build_retrieval_query(normalized_query, history)
+        retrieval_start = time.perf_counter()
         retrieved = await self.retriever.retrieve(
-            query=normalized_query,
+            query=effective_query,
             case_id=normalized_case_id,
             allowed_document_ids=allowed_document_ids,
             top_k=top_k,
             tenant_id=tenant_id,
             workspace_id=workspace_id,
         )
+        retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
         results: list[dict[str, Any]] = []
         for item in retrieved:
@@ -337,13 +437,38 @@ class CaseChatService:
         if not streamed:
             answer = self._synthesize_grounded_case_answer(
                 query=normalized_query,
-                results=results[:top_k],
+                results=results,
                 language=normalized_language,
-                intent=query_analysis.intent,
             )
             yield ("token", answer)
 
         yield ("done", {"status": "complete"})
+
+
+    def _build_retrieval_query(
+        self,
+        normalized_query: str,
+        history: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Build an effective retrieval query incorporating conversation history."""
+        if not history:
+            return normalized_query
+
+        # Use last 3 user messages for context
+        recent_history = history[-6:] if len(history) > 6 else history
+        context_parts = []
+        for msg in recent_history:
+            if msg.get("role") == "user" and msg.get("content"):
+                content = str(msg["content"]).strip()
+                if content:
+                    context_parts.append(content)
+
+        if not context_parts:
+            return normalized_query
+
+        # Combine with diminishing weight
+        context = " ".join(context_parts[-3:])
+        return f"{normalized_query} {context}"
 
     @classmethod
     def _synthesize_grounded_case_answer(

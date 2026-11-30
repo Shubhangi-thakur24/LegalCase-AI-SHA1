@@ -3,7 +3,7 @@
 The package holds the provider configuration, the provider client and
 the shared schemas for normalized court records. The orchestration
 agent that uses this client lives in
-``backend.agent_orchestration.agents.ecourts_agent``.
+``backend.agents.case_retrieval.agent``.
 """
 
 from backend.ecourts.client import (

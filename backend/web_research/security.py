@@ -38,6 +38,73 @@ _BLOCKED_NETWORKS = (
     ipaddress.ip_network("fe80::/10"),          # IPv6 link-local
 )
 
+OFFICIAL_GOV_DOMAINS = frozenset({
+    "indiacode.gov.in",
+    "indiacode.nic.in",
+    "egazette.gov.in",
+    "legislative.gov.in",
+    "lawcommissionofindia.nic.in",
+    "doj.gov.in",
+    "cdnbbsr.s3waas.gov.in",
+    "sci.gov.in",
+    "delhihighcourt.nic.in",
+    "bombayhighcourt.nic.in",
+    "calcuttahighcourt.gov.in",
+    "hcmadras.tn.gov.in",
+    "highcourtchd.gov.in",
+    "mphc.gov.in",
+    "karnatakajudiciary.kar.nic.in",
+    "gujarathighcourt.nic.in",
+    "allahabadhighcourt.in",
+    "highcourtofkerala.nic.in",
+    "patnahighcourt.gov.in",
+    "hcraj.nic.in",
+    "judgments.ecourts.gov.in",
+    "ecourts.gov.in",
+    "services.ecourts.gov.in",
+    "nclt.gov.in",
+    "itat.gov.in",
+    "sebi.gov.in",
+    "rbi.org.in",
+    "nls.ac.in",
+    "ili.ac.in",
+})
+
+
+def is_official_gov_host(host: str | None) -> bool:
+    """Return True when the host belongs to an allowlisted official Indian government/judiciary domain."""
+    if not host or not isinstance(host, str):
+        return False
+    host_clean = host.strip().lower()
+    for domain in OFFICIAL_GOV_DOMAINS:
+        if host_clean == domain or host_clean.endswith("." + domain):
+            return True
+    return False
+
+
+def clean_official_reference_url(url: str | None) -> str | None:
+    """Return canonical URL if it belongs to an official government domain; strip third-party/commercial URLs."""
+    if not url or not isinstance(url, str):
+        return None
+    url_clean = url.strip()
+    if not url_clean:
+        return None
+    try:
+        parsed = urlparse(url_clean)
+        hostname = (parsed.hostname or "").lower()
+        query = parsed.query.lower()
+        document_query = any(token in query for token in ("cnr=", "document=", "docid=", "id="))
+        document_path = parsed.path.strip("/")
+        if (
+            parsed.scheme in ("http", "https")
+            and is_official_gov_host(hostname)
+            and (document_path or document_query)
+        ):
+            return url_clean
+    except Exception:
+        pass
+    return None
+
 _DEFAULT_TIMEOUT_SECONDS = 15
 _DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 _ALLOWED_CONTENT_TYPES = (
@@ -65,9 +132,34 @@ def is_blocked_host(host: str) -> bool:
     """Return True when the host resolves to a blocked network address."""
 
     try:
+        ip = ipaddress.ip_address(host)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if (
+            not ip.is_global
+            or ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            return True
+        for blocked in _BLOCKED_NETWORKS:
+            if ip in blocked:
+                return True
+        return False
+    except ValueError:
+        pass
+
+    host_lower = host.lower()
+    if host_lower == "localhost" or host_lower.endswith((".local", ".internal", ".lan")):
+        return True
+
+    try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
-        return True
+        return False
 
     for info in infos:
         sockaddr = info[4]
@@ -79,8 +171,12 @@ def is_blocked_host(host: str) -> bool:
         except ValueError:
             continue
 
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+
         if (
-            ip.is_private
+            not ip.is_global
+            or ip.is_private
             or ip.is_loopback
             or ip.is_link_local
             or ip.is_multicast
@@ -176,6 +272,7 @@ async def safe_fetch(
 
     current_url = validate_url(url, allowed_hosts=allowed_hosts)
     timeout = httpx.Timeout(timeout_seconds or _DEFAULT_TIMEOUT_SECONDS)
+    limit = max_bytes or _DEFAULT_MAX_BYTES
     redirects_followed = 0
 
     while True:
@@ -185,7 +282,6 @@ async def safe_fetch(
             headers=STANDARD_BROWSER_HEADERS,
             follow_redirects=False,
         )
-
         if response.status_code in (301, 302, 303, 307, 308):
             redirects_followed += 1
             if redirects_followed > max_redirects:
@@ -202,24 +298,21 @@ async def safe_fetch(
             current_url = validate_url(next_url, allowed_hosts=allowed_hosts)
             continue
 
-        break
+        content_type = response.headers.get("content-type", "")
+        if not is_allowed_content_type(content_type):
+            raise SecurityError(
+                f"Disallowed content type: {content_type}"
+            )
 
-    content_type = response.headers.get("content-type", "")
-    if not is_allowed_content_type(content_type):
-        raise SecurityError(
-            f"Disallowed content type: {content_type}"
-        )
+        content_length = response.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > limit:
+                    raise SecurityError("Response exceeds size limit.")
+            except ValueError:
+                pass
 
-    limit = max_bytes or _DEFAULT_MAX_BYTES
-    content_length = response.headers.get("content-length")
-    if content_length is not None:
-        try:
-            if int(content_length) > limit:
-                raise SecurityError("Response exceeds size limit.")
-        except ValueError:
-            pass
+        if hasattr(response, "content") and response.content is not None and len(response.content) > limit:
+            raise SecurityError("Response exceeds size limit.")
 
-    if len(response.content) > limit:
-        raise SecurityError("Response exceeds size limit.")
-
-    return response
+        return response

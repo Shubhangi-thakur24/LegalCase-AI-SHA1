@@ -1,4 +1,4 @@
-﻿
+
 """Vector indexing and filtered similarity search for legal chunks."""
 
 import math
@@ -113,16 +113,49 @@ async def upsert_chunk(
 async def delete_document_chunks(
     client: AsyncQdrantClient,
     document_id: UUID,
+    case_id: UUID | str | None = None,
 ) -> None:
     """Delete every indexed chunk belonging to a document."""
+    must_conditions: list[models.Condition] = [
+        models.FieldCondition(
+            key="document_id",
+            match=models.MatchValue(value=str(document_id)),
+        )
+    ]
+    if case_id is not None and str(case_id).strip():
+        must_conditions.append(
+            models.FieldCondition(
+                key="case_id",
+                match=models.MatchValue(value=str(case_id).strip()),
+            )
+        )
+
+    await client.delete(
+        collection_name=get_settings().qdrant_collection_name,
+        points_selector=models.FilterSelector(
+            filter=models.Filter(must=must_conditions)
+        ),
+        wait=True,
+    )
+
+
+async def delete_case_chunks(
+    client: AsyncQdrantClient,
+    case_id: UUID | str,
+) -> None:
+    """Delete every indexed chunk belonging to a case to prevent stale indexes."""
+    normalized_case_id = str(case_id).strip()
+    if not normalized_case_id:
+        return
+
     await client.delete(
         collection_name=get_settings().qdrant_collection_name,
         points_selector=models.FilterSelector(
             filter=models.Filter(
                 must=[
                     models.FieldCondition(
-                        key="document_id",
-                        match=models.MatchValue(value=str(document_id)),
+                        key="case_id",
+                        match=models.MatchValue(value=normalized_case_id),
                     )
                 ]
             )
@@ -149,6 +182,18 @@ async def search_chunks(
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ValueError("limit must be a positive integer")
 
+    has_scope = any(
+        bool(str(val).strip())
+        for val in (case_id, document_id, tenant_id)
+        if val is not None
+    ) or bool(allowed_document_ids)
+
+    if not has_scope:
+        raise ValueError(
+            "Search must be scoped to at least one non-empty case_id, "
+            "document_id, allowed_document_ids, or tenant_id."
+        )
+
     if allowed_document_ids is not None and not allowed_document_ids:
         # An explicitly empty allowlist must never become unrestricted search.
         return []
@@ -174,10 +219,12 @@ async def search_chunks(
 
     for field_name, value in exact_filters.items():
         if value is not None:
+            if isinstance(value, str) and not value.strip():
+                continue
             conditions.append(
                 models.FieldCondition(
                     key=field_name,
-                    match=models.MatchValue(value=str(value)),
+                    match=models.MatchValue(value=str(value).strip() if isinstance(value, str) else str(value)),
                 )
                 if field_name != "page_number"
                 else models.FieldCondition(

@@ -74,11 +74,13 @@ def ensure_database_running(
     If PostgreSQL is already running, returns True in < 2ms with zero overhead.
     If down on localhost, attempts non-blocking background launch via pg_ctl.
     """
-    if check_postgres_socket(host=host, port=port, timeout=0.4):
+    is_remote = host not in ("127.0.0.1", "localhost", "::1")
+    socket_timeout = 2.0 if is_remote else 0.4
+    if check_postgres_socket(host=host, port=port, timeout=socket_timeout):
         return True
 
     # Only attempt auto-launch on localhost/127.0.0.1
-    if host not in ("127.0.0.1", "localhost", "::1"):
+    if is_remote:
         logger.warning("Remote PostgreSQL at %s:%d is unreachable.", host, port)
         return False
 

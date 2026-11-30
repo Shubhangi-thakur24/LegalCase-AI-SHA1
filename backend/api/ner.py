@@ -1,6 +1,8 @@
 
 """Authenticated API routes for legal named entity recognition."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -16,6 +18,8 @@ from backend.ml.ner.src.schemas import NERRequest, NERResult
 from backend.ml.ner.src.service import NERService
 import os
 
+from backend.document_intelligence.canonical_schema import Language as CanonicalLanguage
+from backend.document_intelligence.llm_ner import LLMNERClient
 from backend.ml.ner.configs.dependencies import get_ner_config
 
 router = APIRouter(
@@ -65,20 +69,49 @@ class NERAPIResponse(BaseModel):
     needs_review: bool
 
 
-def get_ner_service() -> NERService:
+class _LLMBackedNERService:
+    """Bilingual (EN/HI/Hinglish) NER via LLMFactory (KodeKey -> Gemini) when remote URL is unset."""
+
+    def extract_entities(self, request: NERRequest) -> NERResult:
+        client = LLMNERClient()
+        lang_map = {"en": CanonicalLanguage.ENGLISH, "hi": CanonicalLanguage.HINDI, "mixed": CanonicalLanguage.MIXED}
+        res = client.extract_entities(
+            document_id="inline",
+            blocks=[{"block_id": "b1", "page_number": 1, "text_original": request.text}],
+            document_language=lang_map.get((request.language or "").lower(), CanonicalLanguage.UNKNOWN),
+        )
+        if res.errors and not res.entities:
+            raise RemoteNERError("; ".join(res.errors))
+        from backend.ml.ner.src.schemas import NEREntity
+        mapped: list[NEREntity] = []
+        for ent in res.entities:
+            pos = request.text.find(ent.source_text)
+            start = pos if pos >= 0 else 0
+            end = start + max(1, len(ent.source_text))
+            mapped.append(NEREntity(
+                text=ent.source_text,
+                label=ent.entity_type,
+                start=start,
+                end=end,
+                confidence=ent.confidence,
+            ))
+        return NERResult(
+            entities=mapped,
+            model_version=res.model_id or "llm-factory",
+            needs_review=res.needs_review,
+        )
+
+
+def get_ner_service() -> Any:
     config = get_ner_config()
-
-    inference_url = os.getenv(
-        config.inference.environment_variable,
-        "",
-    )
-
-    predictor = RemoteNERPredictor(
-        inference_url=inference_url,
-        timeout_seconds=config.inference.timeout_seconds,
-    )
-
-    return NERService(predictor)
+    inference_url = os.getenv(config.inference.environment_variable, "").strip()
+    if inference_url:
+        predictor = RemoteNERPredictor(
+            inference_url=inference_url,
+            timeout_seconds=config.inference.timeout_seconds,
+        )
+        return NERService(predictor)
+    return _LLMBackedNERService()
 
 @router.post(
     "/extract",

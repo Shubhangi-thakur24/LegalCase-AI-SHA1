@@ -22,6 +22,12 @@ class ECourtsSearchRequest(BaseModel):
     page_size: int = Field(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
     page_number: int = Field(default=1, ge=1)
 
+    court: Optional[str] = Field(default=None, max_length=200)
+    document_type: Optional[str] = Field(default=None, max_length=100)
+    jurisdiction: Optional[str] = Field(default=None, max_length=200)
+    date_from: Optional[str] = Field(default=None, max_length=50)
+    date_to: Optional[str] = Field(default=None, max_length=50)
+
     @field_validator("query")
     @classmethod
     def validate_query(cls, value: Optional[str]) -> Optional[str]:
@@ -31,6 +37,36 @@ class ECourtsSearchRequest(BaseModel):
         value = value.strip()
 
         return value or None
+
+    @field_validator(
+        "court", "document_type", "jurisdiction"
+    )
+    @classmethod
+    def validate_filter(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+
+        value = value.strip()
+
+        return value or None
+
+    @field_validator("date_from", "date_to")
+    @classmethod
+    def validate_date_filter(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+
+        value = value.strip()
+        if not value:
+            return None
+
+        from datetime import date
+        try:
+            date.fromisoformat(value)
+        except (ValueError, TypeError):
+            raise ValueError("Dates must be in valid ISO format (YYYY-MM-DD).")
+
+        return value
 
 
 class ECourtsCaseResponse(BaseModel):
@@ -77,6 +113,8 @@ class ECourtsCaseResponse(BaseModel):
     retrieved_at: Optional[str] = None
     validation_warnings: List[str] = Field(default_factory=list)
     full_text_retrieved: bool = False
+    relevance_score: float = 0.0
+    register_rank: int = 1
 
 
 class ECourtsEvidenceResponse(BaseModel):
@@ -107,6 +145,10 @@ class ECourtsSearchResponse(BaseModel):
     total_pages: Optional[int] = None
     has_more: bool = False
     case_count: int = 0
+    records_returned_by_register: int = 0
+    applied_filters: List[str] = Field(default_factory=list)
+    supported_filters: List[str] = Field(default_factory=list)
+    ranking: str = ""
     metadata_only_count: int = 0
     text_available_count: int = 0
     full_text_retrieved: bool = False
@@ -132,10 +174,70 @@ class ECourtsStatusResponse(BaseModel):
     note: str = ""
 
 
+class ECourtsCauseListBatchRequest(BaseModel):
+    """A request to check cause list listings for a batch of cases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cnrs: List[str] = Field(min_length=1, max_length=100)
+
+    @field_validator("cnrs")
+    @classmethod
+    def _validate_cnrs(cls, value: List[str]) -> List[str]:
+        cleaned = [c.strip() for c in value if isinstance(c, str) and c.strip()]
+
+        if not cleaned:
+            raise ValueError("At least one court reference number is required.")
+
+        return cleaned
+
+
+class ECourtsBulkRefreshRequest(BaseModel):
+    """A request to re-harvest a batch of cases from the court servers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cnrs: List[str] = Field(min_length=2, max_length=50)
+
+    @field_validator("cnrs")
+    @classmethod
+    def _validate_cnrs(cls, value: List[str]) -> List[str]:
+        cleaned = [c.strip() for c in value if isinstance(c, str) and c.strip()]
+
+        if not 2 <= len(cleaned) <= 50:
+            raise ValueError("Expected between 2 and 50 court reference numbers.")
+
+        return cleaned
+
+
+class ECourtsLegalCheckRequest(BaseModel):
+    """A request to screen a party for litigation across jurisdictions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    address: Optional[str] = Field(default=None, max_length=500)
+    state: Optional[str] = Field(default=None, max_length=100)
+    epic: Optional[str] = Field(default=None, max_length=50)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("A party name is required.")
+
+        return value
+
+
 __all__ = [
     "ECourtsCaseResponse",
     "ECourtsEvidenceResponse",
     "ECourtsSearchRequest",
     "ECourtsSearchResponse",
     "ECourtsStatusResponse",
+    "ECourtsCauseListBatchRequest",
+    "ECourtsBulkRefreshRequest",
+    "ECourtsLegalCheckRequest",
 ]

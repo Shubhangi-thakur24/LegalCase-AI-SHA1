@@ -1,13 +1,13 @@
-
-"""Asynchronous semantic retrieval for KanoonDrishti AI."""
-
+"""Asynchronous semantic retrieval for LegalCase AI."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from backend.rag.embeddings.embedding_service import EmbeddingService
+if TYPE_CHECKING:
+    from backend.rag.embeddings.embedding_service import EmbeddingService
 from backend.vectorstore.qdrant_store import QdrantStore
 
 rag_logger = logging.getLogger("rag")
@@ -80,8 +80,10 @@ class SemanticSearch:
             },
         )
 
-        # This is the method provided by your EmbeddingService.
-        query_vector = self.embedding_service.embed_query(query.strip())
+        # Offload CPU/GPU PyTorch encoding to avoid blocking the event loop
+        query_vector = await asyncio.to_thread(
+            self.embedding_service.embed_query, query.strip()
+        )
 
         if not query_vector or any(
             isinstance(value, bool)
@@ -148,3 +150,5 @@ class SemanticSearch:
             safe_results.append(item)
 
         return safe_results
+
+

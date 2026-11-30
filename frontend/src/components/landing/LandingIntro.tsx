@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
-import heroImg from "@/assets/hero-courtroom.jpg";
 import { BRAND } from "@/content/brand";
 import { LANDING_REVEAL_SECONDS, type LandingIntroPhase } from "@/hooks/useLandingIntro";
 import { EASE } from "@/components/ui/Motion";
@@ -52,15 +51,10 @@ export default function LandingIntro({ phase, onSkip, onComplete }: LandingIntro
       className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-navy text-ivory outline-none"
     >
       <div aria-hidden className="pointer-events-none absolute inset-0">
-        <motion.img
-          src={heroImg}
-          alt=""
-          initial={reduce ? false : { scale: 1.08 }}
-          animate={{ scale: 1 }}
-          transition={{ duration: reduce ? 0 : 3, ease: EASE }}
-          className="h-full w-full object-cover opacity-[0.16]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-navy via-navy/85 to-navy/40" />
+        <div className="absolute inset-0 bg-gradient-to-br from-navy via-navy to-walnut-deep/90" />
+        <div className="absolute -right-[12vw] top-[12vh] aspect-square w-[52vw] rounded-full border border-brass-light/15" />
+        <div className="absolute -right-[5vw] top-[20vh] aspect-square w-[38vw] rounded-full border border-ivory/10" />
+        <div className="absolute inset-y-0 left-[14vw] w-px bg-ivory/[0.04]" />
         <span className="absolute inset-x-0 bottom-0 h-px bg-brass-light/70" />
       </div>
 

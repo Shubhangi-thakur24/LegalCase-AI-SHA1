@@ -1,1 +1,1 @@
-﻿from backend.document_intelligence import evaluation
+from backend.document_intelligence import evaluation

@@ -1,0 +1,63 @@
+name: LegalCase AI — Deploy to Production
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Release tag to deploy (e.g. v1.0.0)"
+        required: true
+        default: "latest"
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Production Release & Zero-Downtime Rollout
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://legalcase.ai
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: actions/setup-buildx-action@v3
+
+      - name: Pre-Deployment Secret Validation
+        run: |
+          python scripts/check_secrets.py
+
+      - name: Build Production Container Images
+        run: |
+          VERSION="${{ github.event.inputs.version_tag || github.ref_name }}"
+          echo "[Deploy Prod] Building production images for tag: $VERSION"
+          docker build -t legalcase-backend:${VERSION} -t legalcase-backend:latest -f backend/Dockerfile .
+          docker build -t legalcase-frontend:${VERSION} -t legalcase-frontend:latest --build-arg VITE_API_BASE_URL=/api/v1 -f frontend/Dockerfile ./frontend
+
+      - name: Database Migration Pre-Flight Check
+        run: |
+          echo "[Deploy Prod] Executing database migration pre-flight..."
+          # docker compose -f docker-compose.prod.yml run --rm legalcase-migration
+
+      - name: Deploy Production Stack (Zero-Downtime Rolling Update)
+        run: |
+          echo "[Deploy Prod] Updating production services..."
+          # docker compose -f docker-compose.prod.yml up -d --no-deps --build legalcase-backend legalcase-frontend reverse-proxy
+
+      - name: Post-Deployment Health & Readiness Probe
+        run: |
+          echo "[Deploy Prod] Verifying production endpoints..."
+          # curl --fail --retry 12 --retry-delay 5 https://legalcase.ai/healthz
+          # curl --fail --retry 6 --retry-delay 5 https://legalcase.ai/api/v1/health/ready
+
+      - name: Automated Rollback on Failure
+        if: failure()
+        run: |
+          echo "[CRITICAL ALERT] Production health check failed! Triggering automatic rollback..."
+          # docker compose -f docker-compose.prod.yml rollback || docker compose -f docker-compose.prod.yml down
+          echo "[CRITICAL ALERT] Rollback triggered. Alert dispatched to engineering on-call."

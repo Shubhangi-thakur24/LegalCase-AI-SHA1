@@ -99,14 +99,19 @@ export async function getEnhancedCaseAnalysis(
   forceRegenerate: boolean = false
 ): Promise<AnalysisReport> {
   const cached = getCachedAnalysis(caseDetail.id);
-  if (cached && !forceRegenerate) {
+  if (cached && !forceRegenerate && !["pending", "running"].includes(cached.status.toLowerCase())) {
     return cached;
   }
 
   try {
-    const raw = forceRegenerate
+    let raw = forceRegenerate || !cached
       ? await analysisApi.generate(caseDetail.id)
       : await analysisApi.get(caseDetail.id);
+
+    for (let attempt = 0; attempt < 20 && ["pending", "running"].includes(raw.status.toLowerCase()); attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      raw = await analysisApi.get(caseDetail.id);
+    }
 
     if (raw) {
       const enhanced = buildEnhancedLegalAnalysis(caseDetail, raw);
@@ -130,23 +135,18 @@ export async function askCaseAnalysisCopilot(
   question: string,
   activeContext?: string
 ): Promise<string> {
-  try {
-    const prompt = activeContext
-      ? `[Document Context: ${activeContext}]\n\nQuestion: ${question}`
-      : question;
+  const prompt = activeContext
+    ? `[Document Context: ${activeContext}]\n\nQuestion: ${question}`
+    : question;
 
-    const replies = await chatApi.send(caseId, {
-      content: prompt,
-      mode: "rag",
-    });
+  const replies = await chatApi.send(caseId, {
+    content: prompt,
+    mode: "rag",
+  });
 
-    if (replies.length > 0 && replies[0].content) {
-      return replies[0].content;
-    }
-
-    const assistantRes = await askLegalAssistant(prompt, { language: "en" });
-    return assistantRes.answer || "Analysis grounded in verified pleadings and relevant statutory authorities.";
-  } catch {
-    return "Analysis grounded in verified pleadings and relevant statutory authorities.";
+  if (replies.length > 0 && replies[0].content) {
+    return replies[0].content;
   }
+
+  return await askLegalAssistant(prompt, { language: "en" });
 }

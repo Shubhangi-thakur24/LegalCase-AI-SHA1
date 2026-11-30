@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowDown,
   BookOpen,
@@ -273,7 +274,10 @@ function AssistantMessage({
 
   const isPending = message.status === "pending";
   const hasCitations = (message.citations?.length ?? 0) > 0;
-  const followUps = extractFollowUps(message.content, message.language);
+  const followUps =
+    message.suggestedQueries && message.suggestedQueries.length > 0
+      ? message.suggestedQueries
+      : extractFollowUps(message.content, message.language);
 
   const isLegalDraft =
     message.content.includes("IN THE COURT OF") ||
@@ -388,7 +392,25 @@ function AssistantMessage({
                     {message.citations!.map((cit, idx) => (
                       <div key={idx} className="border-b border-line-soft/60 pb-1.5 last:border-0 last:pb-0">
                         <span className="font-semibold text-courtroom">[{cit.label || idx + 1}] </span>
-                        <span className="font-medium text-ink">{cit.caseTitle || cit.documentName || "Source"}</span>
+                        {cit.url ? (
+                          <a
+                            href={cit.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-courtroom underline underline-offset-2 hover:text-courtroom-deep"
+                          >
+                            {cit.caseTitle || cit.documentName || cit.label || "Source"}
+                          </a>
+                        ) : cit.documentId ? (
+                          <Link
+                            to={`/cases/${caseId}/documents/${cit.documentId}`}
+                            className="font-medium text-courtroom underline underline-offset-2 hover:text-courtroom-deep"
+                          >
+                            {cit.caseTitle || cit.documentName || "Case Document"}
+                          </Link>
+                        ) : (
+                          <span className="font-medium text-ink">{cit.caseTitle || cit.documentName || "Source"}</span>
+                        )}
                         {cit.court && <span className="text-muted"> · {cit.court}</span>}
                         {cit.judgmentDate && <span className="text-muted"> ({cit.judgmentDate})</span>}
                         {cit.provision && <span className="text-muted"> · {cit.provision}</span>}
@@ -799,6 +821,23 @@ export default function CaseChatPage() {
     const startTime = Date.now();
     const currentFiles = [...attachedFiles];
     const currentImages = [...attachedImages];
+    let priorMessages = messages;
+    if (options?.retryUserMessageId) {
+      const index = priorMessages.findIndex((message) => message.id === options.retryUserMessageId);
+      if (index >= 0) priorMessages = priorMessages.slice(0, index);
+    }
+    if (options?.regenerateTargetAssistantId) {
+      const assistantIndex = priorMessages.findIndex((message) => message.id === options.regenerateTargetAssistantId);
+      if (assistantIndex >= 0) {
+        let userIndex = assistantIndex - 1;
+        while (userIndex >= 0 && priorMessages[userIndex].role !== "user") userIndex--;
+        if (userIndex >= 0) priorMessages = priorMessages.slice(0, userIndex);
+      }
+    }
+    const history = priorMessages
+      .filter((message) => (message.role === "user" || message.role === "assistant") && !message.status && message.content.trim())
+      .slice(-6)
+      .map(({ role, content }) => ({ role, content }));
 
     const userMsgId = options?.retryUserMessageId || `user-${Date.now()}`;
     const assistantMsgId = options?.regenerateTargetAssistantId || `assistant-${Date.now()}`;
@@ -882,6 +921,7 @@ export default function CaseChatPage() {
           rolePersona: selectedPersona !== "default" ? selectedPersona : undefined,
           attachedFiles: filesWithContent,
           attachedImages: currentImages.map((img) => ({ name: img.file.name })),
+          history,
         },
         {
           onToken: (token) => {
@@ -913,8 +953,18 @@ export default function CaseChatPage() {
               ),
             }));
           },
-          onDone: (metrics?: any) => {
+          onDone: (doneMeta?: { metrics?: any; suggestedQueries?: string[] }) => {
             const elapsed = Math.round((Date.now() - startTime) / 100) / 10;
+            const rawMetrics = doneMeta?.metrics;
+            const mappedMetrics = rawMetrics
+              ? {
+                  ttftMs: rawMetrics.ttftMs ?? rawMetrics.ttft_ms,
+                  totalLatencyMs: rawMetrics.totalLatencyMs ?? rawMetrics.total_latency_ms,
+                  retrievalMs: rawMetrics.retrievalMs ?? rawMetrics.retrieval_ms,
+                  tokenCount: rawMetrics.tokenCount ?? rawMetrics.token_count,
+                  tokensPerSecond: rawMetrics.tokensPerSecond ?? rawMetrics.tokens_per_second,
+                }
+              : undefined;
             thread.setData((previous) => ({
               caseId: detail.id,
               messages: (previous?.messages ?? []).map((m) =>
@@ -923,10 +973,11 @@ export default function CaseChatPage() {
                       ...m,
                       content: accumulatedContent || "Analysis extracted from authentic case filings.",
                       citations: accumulatedCitations,
+                      suggestedQueries: doneMeta?.suggestedQueries ?? m.suggestedQueries,
                       thoughtDurationSeconds: Math.max(elapsed, 1.2),
                       rolePersona: selectedPersona !== "default" ? selectedPersona : null,
                       status: undefined,
-                      latencyMetrics: metrics,
+                      latencyMetrics: mappedMetrics,
                     }
                   : m
               ),
@@ -1203,7 +1254,7 @@ export default function CaseChatPage() {
         {/* Composer */}
         <div className="sticky bottom-0 mt-6 bg-ivory pt-3 pb-2 z-30">
           {/* Persona / Role Bar */}
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] scrollbar-none">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 pb-1 text-[11px]">
             <span className="font-semibold uppercase tracking-wider text-muted text-[10px] shrink-0 mr-1">
               AI Persona:
             </span>

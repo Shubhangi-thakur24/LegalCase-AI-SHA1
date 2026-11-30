@@ -36,6 +36,13 @@ export const translations = {
     tab_timeline: "Timeline",
     tab_courtroom: "Courtroom Simulation",
     tab_export: "Export Dossier",
+    tab_archive: "Archive & restore",
+    tab_analysis: "Analysis",
+    tab_more_sections: "More sections",
+    tab_similar: "Similar Cases",
+    new_case: "New case",
+    case_workspace: "Case",
+    scorecard: "Scorecard",
 
     // Common Actions & Badges
     save: "Save",
@@ -91,6 +98,13 @@ export const translations = {
     tab_timeline: "घटनाक्रम",
     tab_courtroom: "न्यायालय सिमुलेशन",
     tab_export: "दस्तावेज़ निर्यात",
+    tab_archive: "अभिलेखागार व पुनर्स्थापना",
+    tab_analysis: "विश्लेषण",
+    tab_more_sections: "अन्य अनुभाग",
+    tab_similar: "समान मामले",
+    new_case: "नया मामला",
+    case_workspace: "मामला",
+    scorecard: "स्कोरकार्ड",
 
     // Common Actions & Badges
     save: "सुरक्षित करें",

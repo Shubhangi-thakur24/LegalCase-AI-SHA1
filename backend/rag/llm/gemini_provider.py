@@ -8,7 +8,13 @@ from backend.rag.llm.llm_provider import OpenAICompatibleLLM
 
 logger = logging.getLogger(__name__)
 
-GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash-lite",)
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+)
 
 
 class GeminiLLM(OpenAICompatibleLLM):
@@ -32,7 +38,7 @@ class GeminiLLM(OpenAICompatibleLLM):
         resolved_model = (
             model
             or getattr(settings, "gemini_model", None)
-            or "gemini-3.5-flash-lite"
+            or "gemini-3.1-flash-lite"
         )
         resolved_url = (
             base_url
@@ -54,7 +60,8 @@ class GeminiLLM(OpenAICompatibleLLM):
         temperature: float = 0.1,
         response_format: dict[str, Any] | None = None,
     ) -> str:
-        models_to_try = [self.model] + [m for m in GEMINI_FALLBACK_MODELS if m != self.model]
+        original_model = self.model
+        models_to_try = [original_model] + [m for m in GEMINI_FALLBACK_MODELS if m != original_model]
         last_exc: Exception | None = None
 
         for candidate in models_to_try:
@@ -70,6 +77,7 @@ class GeminiLLM(OpenAICompatibleLLM):
                 last_exc = exc
                 logger.warning("Gemini model %s call failed: %s. Trying next candidate...", candidate, exc)
 
+        self.model = original_model
         raise RuntimeError(f"All Gemini models exhausted. Last error: {last_exc}")
 
     async def stream_with_messages(
@@ -79,7 +87,8 @@ class GeminiLLM(OpenAICompatibleLLM):
         max_tokens: int = 1500,
         temperature: float = 0.2,
     ) -> AsyncIterator[str]:
-        models_to_try = [self.model] + [m for m in GEMINI_FALLBACK_MODELS if m != self.model]
+        original_model = self.model
+        models_to_try = [original_model] + [m for m in GEMINI_FALLBACK_MODELS if m != original_model]
         last_exc: Exception | None = None
 
         for candidate in models_to_try:
@@ -99,6 +108,7 @@ class GeminiLLM(OpenAICompatibleLLM):
                 last_exc = exc
                 logger.warning("Gemini stream candidate %s failed: %s. Trying next candidate...", candidate, exc)
 
+        self.model = original_model
         logger.info("Gemini streaming candidates exhausted. Attempting generate_with_messages fallback.")
         try:
             full_text = await self.generate_with_messages(

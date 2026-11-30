@@ -19,9 +19,16 @@ export interface CaseChatAnswer {
     kind?: string;
     sourceUrl?: string;
     label?: string;
+    legalProvision?: string;
+    statuteActId?: string;
+    statuteSection?: string;
+    sectionTitle?: string;
+    corpus?: string;
   }>;
   evidenceFound: boolean;
   warnings: string[];
+  suggestedQueries?: string[];
+  suggested_queries?: string[];
 }
 
 export interface WebResearchAnswer {
@@ -43,6 +50,17 @@ export const chatApi = {
     caseId: string,
     _signal?: AbortSignal
   ): Promise<{ caseId: string; messages: ChatMessage[] }> {
+    try {
+      const stored = localStorage.getItem(`case_chat_thread_${caseId}`);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return { caseId, messages: parsed };
+        }
+      }
+    } catch {
+      // ignore parse errors
+    }
     return { caseId, messages: [] };
   },
 
@@ -57,6 +75,7 @@ export const chatApi = {
       rolePersona?: string;
       attachedFiles?: Array<{ name: string; size?: number; type?: string; content?: string }>;
       attachedImages?: Array<{ name: string; url?: string }>;
+      history?: Array<{ role: "user" | "assistant"; content: string }>;
     }
   ): Promise<ChatMessage[]> {
     const trimmed = payload.content.trim();
@@ -112,11 +131,11 @@ export const chatApi = {
           createdAt: new Date().toISOString(),
           thoughtDurationSeconds: Math.max(elapsedSeconds, 1.2),
           rolePersona: payload.rolePersona || null,
-          citations: (data.sources ?? []).map((s, index) => ({
+          citations: (data.sources ?? []).map((s: any, index: number) => ({
             id: s.id || `web-source-${index + 1}`,
             kind: "evidence",
             label: s.label || `Source ${index + 1}`,
-            documentId: s.document_id,
+            documentId: s.documentId ?? s.document_id,
             page: s.page,
             excerpt: s.excerpt,
             url: s.url,
@@ -157,6 +176,7 @@ export const chatApi = {
             language: payload.language ?? "en",
             top_k: 6,
             mode,
+            history: payload.history,
           },
           timeoutMs: 90_000,
         }
@@ -172,6 +192,7 @@ export const chatApi = {
         thoughtDurationSeconds: Math.max(elapsedSeconds, 1.5),
         rolePersona: payload.rolePersona || null,
         citations: mapCitations(data.citations ?? []),
+        suggestedQueries: data.suggestedQueries ?? data.suggested_queries ?? [],
       };
 
       return [assistant];
@@ -209,11 +230,13 @@ export const chatApi = {
       rolePersona?: string;
       attachedFiles?: Array<{ name: string; size?: number; type?: string; content?: string }>;
       attachedImages?: Array<{ name: string; url?: string }>;
+      history?: Array<{ role: "user" | "assistant"; content: string }>;
     },
     callbacks: {
       onToken: (token: string) => void;
       onCitations?: (citations: Citation[]) => void;
-      onDone?: () => void;
+      onAgentStep?: (step: any) => void;
+      onDone?: (meta?: { metrics?: any; suggestedQueries?: string[] }) => void;
       onError?: (err: unknown) => void;
     },
     signal?: AbortSignal
@@ -253,14 +276,20 @@ export const chatApi = {
     }
 
     try {
-      const response = await fetch(`${BASE_URL}/cases/${encodeURIComponent(caseId)}/chat/stream`, {
+      const useLiveHybridResearch = !payload.mode || payload.mode === "all";
+      const endpoint = useLiveHybridResearch
+        ? `/cases/${encodeURIComponent(caseId)}/web-research/stream`
+        : `/cases/${encodeURIComponent(caseId)}/chat/stream`;
+      const response = await fetch(`${BASE_URL}${endpoint}`, {
         method: "POST",
         headers,
         body: JSON.stringify({
           query: queryWithContext,
           language: payload.language ?? "en",
-          top_k: 6,
-          mode: payload.mode || "all",
+          top_k: 10,
+          ...(useLiveHybridResearch
+            ? { search_sources: ["tavily"] }
+            : { mode: payload.mode, history: payload.history, role_persona: payload.rolePersona || "default" }),
         }),
         credentials: "include",
         signal,
@@ -273,6 +302,7 @@ export const chatApi = {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let completed = false;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -294,13 +324,29 @@ export const chatApi = {
             }
           }
 
-          if (currentEvent === "citations" && currentData) {
+          if ((currentEvent === "agent_step" || currentEvent === "step") && currentData) {
             try {
-              const rawCitations = JSON.parse(currentData);
+              callbacks.onAgentStep?.(JSON.parse(currentData));
+            } catch {
+              // ignore parse errors
+            }
+          } else if ((currentEvent === "citations" || currentEvent === "sources") && currentData) {
+            try {
+              const parsed = JSON.parse(currentData);
+              const rawCitations = Array.isArray(parsed) ? parsed : parsed.sources ?? [];
               callbacks.onCitations?.(mapCitations(rawCitations));
             } catch {
               // ignore parse errors
             }
+          } else if (currentEvent === "error" && currentData) {
+            let detail = "The chat stream failed.";
+            try {
+              const parsed = JSON.parse(currentData);
+              detail = parsed.detail || parsed.message || detail;
+            } catch {
+              // Keep the safe default for malformed server errors.
+            }
+            throw new Error(detail);
           } else if (currentEvent === "token" && currentData) {
             try {
               const parsed = JSON.parse(currentData);
@@ -311,11 +357,29 @@ export const chatApi = {
               callbacks.onToken(currentData);
             }
           } else if (currentEvent === "done") {
-            callbacks.onDone?.();
+            completed = true;
+            let doneMeta: { metrics?: any; suggestedQueries?: string[] } | undefined;
+            if (currentData && currentData !== "[DONE]") {
+              try {
+                const parsed = JSON.parse(currentData);
+                doneMeta = {
+                  metrics: parsed.metrics ?? parsed.metadata,
+                  suggestedQueries: Array.isArray(parsed.suggested_queries)
+                    ? parsed.suggested_queries
+                    : Array.isArray(parsed.metadata?.suggested_queries)
+                    ? parsed.metadata.suggested_queries
+                    : [],
+                };
+              } catch {
+                // ignore malformed done payload
+              }
+            }
+            callbacks.onDone?.(doneMeta);
             return;
           }
         }
       }
+      if (!completed) throw new Error("The chat stream ended before the response was complete.");
       callbacks.onDone?.();
     } catch (err) {
       if (signal?.aborted || (err as Error)?.name === "AbortError") {
@@ -329,6 +393,8 @@ export const chatApi = {
           if (fallbackReplies[0].citations) {
             callbacks.onCitations?.(fallbackReplies[0].citations);
           }
+          callbacks.onDone?.({ suggestedQueries: fallbackReplies[0].suggestedQueries });
+          return;
         }
       } catch {
         // Suppress secondary fallback failure
@@ -380,6 +446,11 @@ function mapCitations(citations: CaseChatAnswer["citations"]): Citation[] {
     page: citation.pageNumber,
     paragraph: citation.paragraphIndex,
     excerpt: citation.quote,
+    provision: citation.legalProvision,
     url: citation.sourceUrl,
+    statuteActId: citation.statuteActId,
+    statuteSection: citation.statuteSection,
+    sectionTitle: citation.sectionTitle,
+    corpus: citation.corpus,
   }));
 }

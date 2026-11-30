@@ -1,10 +1,14 @@
 """Authenticated API routes for legal precedent retrieval."""
 
+import os
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.core.dependencies import get_current_user
 from backend.database.models import User
+from backend.document_intelligence.precedent_analyzer import analyze_precedents_and_summary
 from backend.ml.precedents.inference.predictor import (
     ModelNotAvailableError,
     PrecedentPredictor,
@@ -67,11 +71,38 @@ class PrecedentAPIResponse(BaseModel):
     model_version: str
 
 
-def get_precedent_service() -> PrecedentService:
-    """Create a service backed by remote inference."""
+class _LLMBackedPrecedentService:
+    """Real-time bilingual precedent code extractor/predictor when remote endpoint is unset."""
 
-    predictor: PrecedentPredictor = RemotePrecedentPredictor()
-    return PrecedentService(predictor)
+    def retrieve(self, request: PrecedentRequest) -> Any:
+        data = analyze_precedents_and_summary(
+            text=request.query,
+            language=request.language,
+            top_k=request.top_k,
+        )
+        from backend.ml.precedents.src.schemas import PrecedentResponse, PrecedentResult
+        return PrecedentResponse(
+            results=[
+                PrecedentResult(
+                    case_id=item["case_id"],
+                    title=item["title"],
+                    relevance_score=item["relevance_score"],
+                    citation=item.get("citation"),
+                    source_url=item.get("source_url"),
+                    supporting_text=item.get("supporting_text"),
+                )
+                for item in data["precedents"]
+            ],
+            model_name=data["model_name"],
+            model_version=data["model_version"],
+        )
+
+
+def get_precedent_service() -> Any:
+    """Use remote precedent predictor when configured; otherwise use real-time LLM extractor."""
+    if os.getenv("PRECEDENT_INFERENCE_URL", "").strip():
+        return PrecedentService(RemotePrecedentPredictor())
+    return _LLMBackedPrecedentService()
 
 
 @router.post(

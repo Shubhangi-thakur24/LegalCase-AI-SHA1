@@ -1,4 +1,4 @@
-﻿"""Text extraction for the document intelligence module.
+"""Text extraction for the document intelligence module.
 
 The work is done by ``backend.documents.processor``. That module holds
 the one implementation of the rule this module used to break: a page

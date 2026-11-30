@@ -1,4 +1,4 @@
-﻿"""The import step: bringing a source document into a case.
+"""The import step: bringing a source document into a case.
 
 The explorer never writes to the case library on its own. A reader
 decides that a document belongs in a case, and this module carries that
@@ -17,6 +17,7 @@ vector store says so.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
@@ -80,7 +81,11 @@ class ImportFailed(Exception):
     """The import could not be completed."""
 
 
-def _steps(state: ImportState, note: str = "") -> list[dict[str, Any]]:
+def _steps(
+    state: ImportState,
+    note: str = "",
+    last_reached_state: Optional[ImportState] = None,
+) -> list[dict[str, Any]]:
     """Return the steps an import has taken up to a given state.
 
     A failure is recorded as its own final step, so a reader can see
@@ -88,42 +93,33 @@ def _steps(state: ImportState, note: str = "") -> list[dict[str, Any]]:
     """
 
     steps: list[dict[str, Any]] = []
-    reached = False
     now = datetime.now(timezone.utc).isoformat()
 
-    if state in FAILURE_SEQUENCE:
-        for candidate in IMPORT_SEQUENCE:
-            reached = True
-            steps.append(
-                {
-                    "state": candidate.value,
-                    "reached": True,
-                    "at": now,
-                    "note": "",
-                }
-            )
+    active_state = last_reached_state or state
+    target_idx = (
+        IMPORT_SEQUENCE.index(active_state)
+        if active_state in IMPORT_SEQUENCE
+        else -1
+    )
 
+    for idx, candidate in enumerate(IMPORT_SEQUENCE):
+        is_reached = idx <= target_idx
+        steps.append(
+            {
+                "state": candidate.value,
+                "reached": is_reached,
+                "at": now if is_reached else None,
+                "note": note if candidate == active_state else "",
+            }
+        )
+
+    if state in FAILURE_SEQUENCE:
         steps.append(
             {
                 "state": state.value,
                 "reached": True,
                 "at": now,
                 "note": note,
-            }
-        )
-
-        return steps
-
-    for candidate in IMPORT_SEQUENCE:
-        if candidate == state:
-            reached = True
-
-        steps.append(
-            {
-                "state": candidate.value,
-                "reached": reached,
-                "at": now if reached else None,
-                "note": note if candidate == state else "",
             }
         )
 
@@ -172,6 +168,13 @@ async def import_source_document(
     returned.
     """
 
+    from backend.legal_sources.settings import is_source_enabled
+
+    if not await is_source_enabled(source_id, db):
+        raise ImportNotPermitted(
+            f"The source '{source_id}' is disabled by administrative policy."
+        )
+
     adapter = get_adapter(source_id)
 
     if adapter is None:
@@ -213,9 +216,11 @@ async def import_source_document(
             provenance={},
         )
         db.add(row)
-        await db.flush()
+        await db.commit()
     else:
         row = existing
+        row.error = None
+        await db.commit()
 
     warnings: list[str] = []
     stored_path: Optional[Path] = None
@@ -245,12 +250,23 @@ async def import_source_document(
         # ------------------------------------------------ fetch the body
         fetched = await adapter.fetch_for_import(source_document_id)
 
+        # Cryptographic provenance attestation: assert raw content hash
+        computed_sha256 = hashlib.sha256(fetched.content).hexdigest()
+        if fetched.checksum and fetched.checksum.lower() != computed_sha256.lower():
+            raise ImportFailed(
+                f"Cryptographic hash mismatch for {source_document_id}: "
+                f"expected {fetched.checksum}, computed {computed_sha256}"
+            )
+
+        provenance["content_sha256"] = computed_sha256
+        row.provenance = provenance
+        row.checksum = computed_sha256
+
         row.state = ImportState.SOURCE_DOCUMENT_AVAILABLE.value
         row.steps = _steps(
             ImportState.SOURCE_DOCUMENT_AVAILABLE,
-            f"Fetched {fetched.size_bytes} bytes from the source.",
+            f"Fetched {fetched.size_bytes} bytes from the source (SHA-256: {computed_sha256[:8]}...).",
         )
-        row.checksum = fetched.checksum
         await db.commit()
 
         # ------------------------------------------------ store it
@@ -366,6 +382,12 @@ async def import_source_document(
     except Exception as exc:
         await db.rollback()
 
+        if stored_path is not None and stored_path.exists():
+            try:
+                stored_path.unlink()
+            except Exception:
+                pass
+
         row = await db.scalar(
             select(LegalSourceImport).where(
                 LegalSourceImport.case_id == case_id,
@@ -375,10 +397,16 @@ async def import_source_document(
         )
 
         if row is not None:
+            last_state = (
+                ImportState(row.state)
+                if row.state in {s.value for s in IMPORT_SEQUENCE}
+                else ImportState.METADATA_AVAILABLE
+            )
             row.state = ImportState.IMPORT_FAILED.value
             row.steps = _steps(
                 ImportState.IMPORT_FAILED,
                 str(exc)[:400],
+                last_reached_state=last_state,
             )
             row.error = str(exc)[:2000]
             row.warnings = warnings

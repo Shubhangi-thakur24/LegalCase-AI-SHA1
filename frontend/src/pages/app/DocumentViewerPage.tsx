@@ -16,6 +16,7 @@ import { SourceCard, evidenceToCitation } from "@/components/legal/SourceCard";
 import { DocumentTextViewer } from "@/components/documents/DocumentTextViewer";
 import { DocumentProcessingDetails } from "@/components/documents/DocumentProcessingDetails";
 import { OriginalJudgmentViewer } from "@/components/documents/OriginalJudgmentViewer";
+import { AccessRestrictedState } from "@/components/auth/states/AccessRestricted";
 
 const PROCESSING_POLL_MS = 10_000;
 
@@ -171,6 +172,96 @@ export default function DocumentViewerPage() {
                       <aside className="min-w-0 space-y-9 lg:col-span-4">
                         <DocumentProcessingDetails document={current} />
 
+                        {(() => {
+                          const di = (current.metadata as Record<string, any> | undefined)?.document_intelligence || {};
+                          const cls = di.classification || {};
+                          const tags: string[] = Array.isArray(current.tags) && current.tags.length > 0
+                            ? current.tags
+                            : Array.isArray(cls.legal_categories)
+                            ? cls.legal_categories
+                            : [];
+                          const analysis = current.aiAnalysis || current.ai_analysis || di.ai_analysis;
+                          const precedents = (current.precedents && current.precedents.length > 0 ? current.precedents : di.precedents) || [];
+                          const crosswalks = (current.statutory_crosswalks && current.statutory_crosswalks.length > 0 ? current.statutory_crosswalks : di.statutory_crosswalks) || [];
+
+                          return (
+                            <>
+                              {(cls.primary_type || tags.length > 0) && (
+                                <section aria-labelledby="document-classification">
+                                  <SectionTitle title={<span id="document-classification">Classification & Tags</span>} description="Bilingual AI classification and legal category tags." />
+                                  <div className="mt-3 flex flex-wrap gap-1.5">
+                                    {cls.primary_type && (
+                                      <span className="rounded bg-ink px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-ivory">
+                                        {cls.primary_type}
+                                      </span>
+                                    )}
+                                    {tags.map((tag) => (
+                                      <span key={tag} className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                        #{tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </section>
+                              )}
+
+                              {analysis?.summary && (
+                                <section aria-labelledby="document-ai-analysis">
+                                  <SectionTitle title={<span id="document-ai-analysis">Real-Time AI Analysis</span>} description="Live statutory, factual, and risk analysis." />
+                                  <div className="mt-3 space-y-3 rounded border border-line bg-paper p-3.5 text-[13px] leading-relaxed text-ink">
+                                    <p>{analysis.summary}</p>
+                                    {Array.isArray(analysis.legal_issues) && analysis.legal_issues.length > 0 && (
+                                      <div>
+                                        <p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted">Key Legal Issues</p>
+                                        <ul className="mt-1 list-disc space-y-1 pl-4 text-[12.5px]">
+                                          {analysis.legal_issues.map((issue: string, i: number) => <li key={i}>{issue}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    {Array.isArray(analysis.risk_flags) && analysis.risk_flags.length > 0 && (
+                                      <div>
+                                        <p className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-700">Risk Flags</p>
+                                        <ul className="mt-1 list-disc space-y-1 pl-4 text-[12.5px] text-amber-900">
+                                          {analysis.risk_flags.map((flag: string, i: number) => <li key={i}>{flag}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                  </div>
+                                </section>
+                              )}
+
+                              {(precedents.length > 0 || crosswalks.length > 0) && (
+                                <section aria-labelledby="document-precedents">
+                                  <SectionTitle title={<span id="document-precedents">Precedent Codes & Statutes</span>} description="Predicted precedents and IPC/BNS statutory crosswalks." />
+                                  {crosswalks.length > 0 && (
+                                    <div className="mt-3 flex flex-wrap gap-1.5">
+                                      {crosswalks.map((cw: any, idx: number) => (
+                                        <span key={idx} className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                                          {cw.old_law_mapping || cw.provision}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div className="mt-3 space-y-2.5">
+                                    {precedents.map((p: any, idx: number) => (
+                                      <div key={p.case_id || idx} className="rounded border border-line bg-paper p-3 text-[12.5px]">
+                                        <p className="font-semibold text-ink">{p.title}</p>
+                                        {p.citation && <p className="mt-0.5 font-mono text-[11px] text-brass">{p.citation}</p>}
+                                        {p.old_law_mapping && <p className="mt-0.5 text-[11px] text-amber-800">{p.old_law_mapping}</p>}
+                                        {p.supporting_text && <p className="mt-1 text-muted">{p.supporting_text}</p>}
+                                        {p.source_url && (
+                                          <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[11px] text-indigo-700 hover:underline">
+                                            Official Reference ↗
+                                          </a>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </section>
+                              )}
+                            </>
+                          );
+                        })()}
+
                         <section aria-labelledby="document-entities">
                           <SectionTitle title={<span id="document-entities">Entities</span>} description="Entities returned by document processing." />
                           {groups.length === 0 ? (
@@ -216,8 +307,8 @@ export default function DocumentViewerPage() {
                     <OriginalJudgmentViewer
                       document={current}
                       caseId={caseDetail.id}
-                      sourceUrl={current.sourceUrl ?? ""}
-                      citation={current.citation ?? ""}
+                      sourceUrl={typeof current.metadata?.sourceUrl === "string" ? current.metadata.sourceUrl : ""}
+                      citation={typeof current.metadata?.citation === "string" ? current.metadata.citation : ""}
                     />
                   )}
                 </div>

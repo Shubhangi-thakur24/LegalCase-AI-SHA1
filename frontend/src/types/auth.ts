@@ -3,6 +3,7 @@
 export type UserRole =
   | "member"
   | "admin"
+  | "super_admin"
   | "reviewer"
   | "advocate"
   | "researcher"
@@ -20,9 +21,14 @@ export interface AuthUser {
   emailVerified: boolean;
   organisation?: string;
   platformGoal?: string;
+  professionalRole?: string;
+  roleDetail?: string;
+  linkedinUrl?: string;
   phone?: string;
   createdAt?: string;
   avatarUrl?: string;
+  isNewUser?: boolean;
+  hasFirebaseLogin?: boolean;
 }
 
 export interface AuthTokens {

@@ -28,6 +28,14 @@ from backend.web_research.security import (
 _DUCKDUCKGO_HTML = "https://html.duckduckgo.com/html/"
 _RESULT_SELECTOR = "result"
 
+_DATE_PATTERNS = [
+    re.compile(r"\b\d{4}-\d{2}-\d{2}\b"),
+    re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b"),
+    re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2},? \d{4}\b", re.I),
+    re.compile(r"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4}\b", re.I),
+    re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4}\b", re.I),
+]
+
 
 class DuckDuckGoConnector(SearchConnector):
     """Search DuckDuckGo HTML and fetch accessible result pages."""
@@ -49,6 +57,17 @@ class DuckDuckGoConnector(SearchConnector):
         self.rate_limit_per_minute = rate_limit_per_minute
         self._last_request_time: Optional[float] = None
         self._min_interval_seconds = 60.0 / max(rate_limit_per_minute, 1)
+
+    @staticmethod
+    def _extract_publication_date(text):
+        """Return the first date-like token found in text, if any."""
+        if not text:
+            return None
+        for pattern in _DATE_PATTERNS:
+            match = pattern.search(text)
+            if match:
+                return match.group(0)
+        return None
 
     # ------------------------------------------------------------ search
 
@@ -116,12 +135,15 @@ class DuckDuckGoConnector(SearchConnector):
             if not real_url:
                 real_url = url
 
+            publication_date = self._extract_publication_date(snippet or "")
+
             results.append(
                 SearchResult(
                     title=title or "Untitled",
                     url=real_url,
                     snippet=snippet,
                     source="duckduckgo",
+                    publication_date=publication_date,
                     retrieval_timestamp=time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
                     ),
@@ -185,12 +207,31 @@ class DuckDuckGoConnector(SearchConnector):
         title_el = soup.find("title")
         title = title_el.get_text(strip=True) if title_el else None
 
+        publication_date = None
+        for attr in ("property", "name"):
+            for meta in soup.find_all("meta", **{attr: True}):
+                value = (meta.get(attr) or "").lower()
+                content = meta.get("content")
+                if content and value in (
+                    "article:published_time",
+                    "datepublished",
+                    "pubdate",
+                    "publishdate",
+                ):
+                    publication_date = content
+                    break
+            if publication_date:
+                break
+        if not publication_date:
+            publication_date = self._extract_publication_date(text)
+
         return FetchResult(
             url=url,
             title=title,
             content=text[: default_max_bytes()],
             content_type=response.headers.get("content-type"),
             status_code=response.status_code,
+            publication_date=publication_date,
             retrieval_timestamp=time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             ),
@@ -210,6 +251,7 @@ class DuckDuckGoConnector(SearchConnector):
             "title": fetch_result.title,
             "content_type": fetch_result.content_type,
             "status_code": fetch_result.status_code,
+            "publication_date": fetch_result.publication_date,
             "retrieved_at": fetch_result.retrieval_timestamp,
             "source": "duckduckgo",
         }

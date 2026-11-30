@@ -1,4 +1,4 @@
-﻿from backend.services.case_chat import CaseChatService
+from backend.services.case_chat import CaseChatService
 
 
 def test_insufficient_evidence_english():

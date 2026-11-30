@@ -1,4 +1,4 @@
-﻿from backend.document_intelligence.entity_extractor import LegalEntityExtractor
+from backend.document_intelligence.entity_extractor import LegalEntityExtractor
 
 
 def test_entity_extractor_section():

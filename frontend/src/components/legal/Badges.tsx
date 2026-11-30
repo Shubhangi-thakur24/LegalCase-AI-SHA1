@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Check, CircleAlert, Clock, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, Clock, Globe, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { CaseLanguage, CaseStatusValue, Citation, DocumentEntity, ProcessingStatusValue } from "@/api/types";
 import { cn } from "@/utils/cn";
 import { titleCase, toRatio } from "@/utils/format";
@@ -56,7 +56,7 @@ export function Pill({
     <span
       title={title}
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.12em]",
+        "inline-flex max-w-full items-center gap-1.5 rounded-[2px] border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.12em]",
         PILL[tone],
         className
       )}
@@ -86,27 +86,57 @@ const CITATION_TONE: Record<string, { tone: Tone; label: string }> = {
   evidence: { tone: "brass", label: "Evidence" },
   legal_source: { tone: "navy", label: "Legal source" },
   retrieved_case: { tone: "walnut", label: "Retrieved case" },
-  web: { tone: "navy", label: "Live Web" },
+  web: { tone: "navy", label: "Tavily Web Search" },
 };
 
 export function citationMeta(kind?: string | null) {
   return (kind && CITATION_TONE[kind]) ? CITATION_TONE[kind] : CITATION_TONE.evidence;
 }
 
+export function TavilySearchBadge({
+  className,
+  compact = false,
+  status = "active",
+}: {
+  className?: string;
+  compact?: boolean;
+  status?: "active" | "searching";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-sky-300/80 bg-sky-50/90 px-2.5 py-0.5 text-[10px] font-semibold text-sky-800 shadow-2xs backdrop-blur-xs transition hover:bg-sky-100/90 hover:border-sky-400",
+        className
+      )}
+      title="Tavily Internet Search Engine: Live web retrieval across Supreme Court, High Courts, Gazette notifications, and statutory repositories"
+    >
+      <Globe className={cn("h-3 w-3 text-sky-600", status === "searching" ? "animate-spin" : "")} />
+      <span>Tavily Internet Search</span>
+      {!compact && (
+        <span className="rounded bg-sky-200/80 px-1 py-0.2 text-[8.5px] font-bold uppercase tracking-wider text-sky-900">
+          {status === "searching" ? "Searching…" : "Active"}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function CitationBadge({ citation, caseId, index, className }: { citation: Citation; caseId?: string; index?: number; className?: string }) {
   const meta = citationMeta(citation.kind);
+  const isWeb = citation.kind === "web" || !!citation.url;
   const hasPage = citation.page != null && citation.page !== 0 && !isNaN(Number(citation.page));
   const hasParagraph = citation.paragraph != null && citation.paragraph !== "" && citation.paragraph !== "null";
   const locator = [hasPage ? `p. ${citation.page}` : null, hasParagraph ? `¶ ${citation.paragraph}` : null].filter(Boolean).join(" ");
   const text = (
     <>
       {index !== undefined && <span className="font-serif text-[11px] italic normal-case tracking-normal">[{index}]</span>}
+      {isWeb && <Globe className="h-2.5 w-2.5 text-sky-600 inline mr-1 shrink-0" />}
       {citation.provision ?? citation.label}
       {locator && ` · ${locator}`}
     </>
   );
   const pill = (
-    <Pill tone={meta.tone} dot className={cn(className, (citation.documentId && caseId) || citation.url ? "transition-colors hover:border-current" : undefined)} title={citation.label}>
+    <Pill tone={isWeb ? "navy" : meta.tone} dot={!isWeb} className={cn(className, (citation.documentId && caseId) || citation.url ? "transition-colors hover:border-current" : undefined)} title={citation.label}>
       {text}
     </Pill>
   );
