@@ -41,12 +41,7 @@ import LegalResearchWorkspacePage from "@/pages/app/LegalResearchWorkspacePage";
 import LegalEditorPage from "@/pages/app/LegalEditorPage";
 import KnowledgeGraphPage from "@/pages/app/KnowledgeGraphPage";
 import SupremeCourtJudgementsPage from "@/pages/app/SupremeCourtJudgementsPage";
-import CourtroomIndexPage from "@/pages/app/CourtroomIndexPage";
-import NewCourtroomSimulationPage from "@/pages/app/NewCourtroomSimulationPage";
 import CourtroomPage from "@/pages/app/CourtroomPage";
-import CourtroomScorecardPage from "@/pages/app/CourtroomScorecardPage";
-import CourtroomReportPage from "@/pages/app/CourtroomReportPage";
-import CourtroomQualityPage from "@/pages/app/CourtroomQualityPage";
 import HistoryPage from "@/pages/app/HistoryPage";
 import ProfilePage from "@/pages/app/ProfilePage";
 import SettingsPage from "@/pages/app/SettingsPage";
@@ -134,9 +129,7 @@ export default function AppRoutes() {
           <Route path="similar" element={<Navigate to="similar-cases" replace />} />
           <Route path="kg" element={<KnowledgeGraphPage />} />
           <Route path="courtroom" element={<CourtroomPage />} />
-          <Route path="courtroom/:sessionId" element={<CourtroomScorecardPage />} />
-          <Route path="courtroom/:sessionId/report" element={<CourtroomReportPage />} />
-          <Route path="courtroom/:sessionId/quality" element={<CourtroomQualityPage />} />
+          <Route path="courtroom/*" element={<CourtroomPage />} />
         </Route>
         <Route path="/documents" element={<DocumentsIndexPage />} />
         <Route path="/research" element={<LegalResearchWorkspacePage />} />
@@ -148,8 +141,8 @@ export default function AppRoutes() {
         <Route path="/legal-content/read/:sourceId/:documentId" element={<LegalDocumentReaderPage />} />
         <Route path="/laws/:actId/:section" element={<LegalStatuteSectionPage />} />
         <Route path="/supreme-court-judgements" element={<SupremeCourtJudgementsPage />} />
-        <Route path="/courtroom" element={<CourtroomIndexPage />} />
-        <Route path="/courtroom/new" element={<NewCourtroomSimulationPage />} />
+        <Route path="/courtroom" element={<CourtroomPage />} />
+        <Route path="/courtroom/new" element={<CourtroomPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
