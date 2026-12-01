@@ -1,9 +1,12 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../store.jsx'
+import { courtroomApi } from '@/api/courtroom'
 import { evaluateSession } from '../engine/evaluate.js'
+import { runRound } from '../engine/rounds.js'
+import { selectLenses } from '../engine/analyze.js'
 import { StageHead } from '../components/Chrome.jsx'
 import { formatDuration, downloadBlob } from '../lib/recorder.js'
-import { MarkBack, MarkCheck, MarkDownload, MarkGavel, MarkCross } from '../components/Marks.jsx'
+import { MarkBack, MarkDownload, MarkGavel } from '../components/Marks.jsx'
 
 function Dial({ value, label }) {
   const r = 64
@@ -39,20 +42,137 @@ function Dial({ value, label }) {
 
 export default function Evaluation() {
   const { state, dispatch } = useStore()
-  const { caseData, side, session, oath, recording } = state
+  const { caseId, caseData, side, session, oath, recording, backendSession, sessionHistory } = state
+  const [selectedPastSession, setSelectedPastSession] = useState(null)
 
-  const report = useMemo(
+  useEffect(() => {
+    if (!caseId) return
+    let active = true
+    courtroomApi
+      .listSessions(caseId)
+      .then((sessions) => {
+        if (active) dispatch({ type: 'SET_SESSION_HISTORY', sessions })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [caseId, dispatch])
+
+  const activeBackendSession = selectedPastSession || backendSession
+  const activeTranscript = useMemo(() => {
+    if (selectedPastSession?.rounds?.length) {
+      return selectedPastSession.rounds.map((r, i) => ({
+        id: r.id || `past-${i}`,
+        actor: r.speaker,
+        label: r.speaker === 'user' ? 'You (Counsel)' : r.speaker === 'judge' ? 'Hon’ble Presiding Judge' : r.speaker,
+        text: r.content,
+        at: r.createdAt || Date.now(),
+      }))
+    }
+    if (session.transcript.length) return session.transcript
+    if (backendSession?.rounds?.length) {
+      return backendSession.rounds.map((r, i) => ({
+        id: r.id || `be-${i}`,
+        actor: r.speaker,
+        label: r.speaker === 'user' ? 'You (Counsel)' : r.speaker === 'judge' ? 'Hon’ble Presiding Judge' : r.speaker,
+        text: r.content,
+        at: r.createdAt || Date.now(),
+      }))
+    }
+    return []
+  }, [selectedPastSession, session.transcript, backendSession])
+
+  const derivedRounds = useMemo(() => {
+    if (session.results.filter(Boolean).length) return session.results
+    const userTurns = activeTranscript.filter((t) => t.actor === 'user' && String(t.text || '').trim())
+    if (!userTurns.length) return []
+    const lenses = selectLenses(caseData, '', 9)
+    return userTurns.map((t, i) =>
+      runRound({
+        round: i + 1,
+        side: activeBackendSession?.position || side || 'petitioner',
+        text: t.text,
+        caseData,
+        lenses,
+        elapsedLabel: 'on record',
+        prevBench: '',
+        rounds: userTurns.length,
+      }),
+    )
+  }, [session.results, activeTranscript, caseData, activeBackendSession, side])
+
+  const fallbackReport = useMemo(
     () =>
       evaluateSession({
         caseData,
-        side,
-        rounds: session.results,
+        side: activeBackendSession?.position || side,
+        rounds: derivedRounds,
         oath,
         durationSec: session.endedAt && session.startedAt ? (session.endedAt - session.startedAt) / 1000 : 0,
         recordingMode: recording?.mode || 'transcript',
       }),
-    [caseData, side, session, oath, recording],
+    [caseData, activeBackendSession, side, derivedRounds, oath, session, recording],
   )
+
+  const report = useMemo(() => {
+    const userTurns = activeTranscript.filter((t) => t.actor === 'user')
+    const transcriptWords = userTurns.reduce(
+      (sum, t) => sum + (String(t.text || '').trim() ? String(t.text).trim().split(/\s+/).length : 0),
+      0,
+    )
+    const computedRounds =
+      activeBackendSession?.rounds?.filter((r) => r.speaker === 'user')?.length ||
+      userTurns.length ||
+      fallbackReport.meta.rounds
+    const computedWords = fallbackReport.aggregate.words || transcriptWords
+
+    const rawEv = activeBackendSession?.evaluation
+    const ev = rawEv?.structuredData || rawEv
+    if (!ev || ev.overall == null) {
+      return {
+        ...fallbackReport,
+        aggregate: { ...fallbackReport.aggregate, words: computedWords },
+        meta: { ...fallbackReport.meta, rounds: computedRounds },
+      }
+    }
+    const maxOverall = ev.overallMax || 100
+    const overallPct = Math.round((Number(ev.overall) / Number(maxOverall || 100)) * 100)
+    const bandLabel = overallPct >= 80 ? 'Commanding' : overallPct >= 62 ? 'Prepared' : overallPct >= 45 ? 'Developing' : 'Brief Inadequate'
+    return {
+      ...fallbackReport,
+      overall: overallPct,
+      band: { label: bandLabel },
+      remark: ev.summary || fallbackReport.remark,
+      aggregate: { ...fallbackReport.aggregate, words: computedWords },
+      dimensions: (ev.criteria || []).length
+        ? ev.criteria.map((c) => {
+            const cMax = c.max || 100
+            const score = c.score != null ? Math.round((Number(c.score) / Number(cMax)) * 100) : 0
+            return {
+              key: c.key,
+              label: c.label,
+              score,
+              comment: c.feedback || (c.deficiencies || []).join(' ') || 'Assessed from hearing record.',
+            }
+          })
+        : fallbackReport.dimensions,
+      strengths: ev.strengths?.length ? ev.strengths : fallbackReport.strengths,
+      improvements: ev.improvements?.length
+        ? ev.improvements
+        : ev.weaknesses?.length
+          ? ev.weaknesses
+          : fallbackReport.improvements,
+      inclination: {
+        leaning: bandLabel,
+        note: ev.simulationDisclaimer || fallbackReport.inclination.note,
+      },
+      meta: {
+        ...fallbackReport.meta,
+        rounds: computedRounds,
+      },
+    }
+  }, [activeBackendSession, activeTranscript, fallbackReport])
 
   const downloadTranscript = () => {
     const lines = [
@@ -64,7 +184,7 @@ export default function Evaluation() {
       '',
       '—'.repeat(46),
       '',
-      ...session.transcript.map((t) => `[${new Date(t.at).toLocaleTimeString('en-IN')}] ${t.label.toUpperCase()}\n${t.text}\n`),
+      ...activeTranscript.map((t) => `[${new Date(t.at || Date.now()).toLocaleTimeString('en-IN')}] ${String(t.label || t.actor).toUpperCase()}\n${t.text}\n`),
       '—'.repeat(46),
       '',
       `Assessment: ${report.overall}/100 — ${report.band.label}`,
@@ -81,7 +201,7 @@ export default function Evaluation() {
     setTimeout(() => URL.revokeObjectURL(url), 4000)
   }
 
-  if (!session.results.filter(Boolean).length) {
+  if (!activeTranscript.length && !session.results.filter(Boolean).length && !activeBackendSession?.evaluation) {
     return (
       <>
         <StageHead n={5} kicker="Stage five" title="No sitting to assess" note="Return to the chamber and complete at least one round." />
@@ -266,16 +386,16 @@ export default function Evaluation() {
           <div className="panel pad mt-24">
             <div className="panel-head">
               <h3>The record, as it was taken down</h3>
-              <span className="tiny">{session.transcript.length} entries</span>
+              <span className="tiny">{activeTranscript.length} entries</span>
             </div>
             <div style={{ maxHeight: 340, overflowY: 'auto', paddingRight: 8 }}>
-              {session.transcript.map((t) => (
+              {activeTranscript.map((t) => (
                 <div key={t.id} className="t-item" style={{ marginBottom: 12 }}>
                   <div className="t-who">
                     <span className="bar" />
                     <span className="name">{t.label}</span>
                     <span className="stamp">
-                      {new Date(t.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(t.at || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                   <div className="t-text" style={{ fontSize: 12.5 }}>
@@ -382,6 +502,42 @@ export default function Evaluation() {
               <p className="small">No affirmation was recorded in this sitting.</p>
             )}
           </div>
+
+          {sessionHistory?.length ? (
+            <div className="panel pad mt-24">
+              <div className="panel-head">
+                <h3>Hearing history</h3>
+                <span className="tiny">{sessionHistory.length} sitting(s)</span>
+              </div>
+              <div className="stack gap-8">
+                {sessionHistory.slice(0, 6).map((s) => {
+                  const isActive = activeBackendSession?.id === s.id
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="doc-row"
+                      style={{
+                        borderColor: isActive ? 'var(--seal)' : undefined,
+                        background: isActive ? 'var(--paper-200)' : undefined,
+                      }}
+                      onClick={() => setSelectedPastSession(s)}
+                    >
+                      <span className="mono" style={{ fontSize: 10 }}>
+                        {s.position || 'counsel'}
+                      </span>
+                      <span style={{ flex: 1, fontSize: 11.5 }}>
+                        {s.status} · {s.rounds?.length || 0} turns
+                      </span>
+                      <span className="tiny">
+                        {s.evaluation?.overall != null ? `${s.evaluation.overall}/100` : 'View'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
 
           <div className="panel pad mt-24">
             <div className="panel-head">

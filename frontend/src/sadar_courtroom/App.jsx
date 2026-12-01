@@ -24,19 +24,19 @@ function Shell() {
   else if (stage === 5) view = <Evaluation />
 
   return (
-    <div className="sadar-root">
+    <div className={`sadar-root${stage === 4 ? ' in-court-shell' : ''}`}>
       <div className="app">
-        <AppBar />
+        {stage !== 4 ? <AppBar /> : null}
         <main className={`main${stage === 4 ? ' in-court' : ''}`}>{view}</main>
-        <Footer />
+        {stage !== 4 ? <Footer /> : null}
       </div>
     </div>
   )
 }
 
-export default function App() {
+export default function App({ initialCaseId }) {
   return (
-    <StoreProvider>
+    <StoreProvider initialCaseId={initialCaseId}>
       <Shell />
     </StoreProvider>
   )

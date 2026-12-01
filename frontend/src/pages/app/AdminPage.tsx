@@ -27,6 +27,7 @@ import {
   type AdminAnalyticsResponse,
   type AdminErrorItem,
   type AdminOverview,
+  type AdminTrendPoint,
   type ApiHealthItem,
   type CustomerItem,
 } from "@/api/admin";
@@ -35,13 +36,40 @@ import { ContentContainer } from "@/components/layout/ContentContainer";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
 import { Button } from "@/components/ui/Button";
 
-type AdminTab = "analytics" | "apis" | "services" | "customers" | "errors";
+type AdminTab = "analytics" | "performance" | "apis" | "services" | "customers" | "errors";
+
+function TrendChart({ points, loading, error }: { points: AdminTrendPoint[]; loading: boolean; error: boolean }) {
+  const series = [
+    { key: "registrations" as const, label: "Registrations", color: "#1f4560" },
+    { key: "cases" as const, label: "Cases", color: "#a27743" },
+    { key: "documents" as const, label: "Documents", color: "#527b67" },
+    { key: "activity" as const, label: "Audit events", color: "#a65d49" },
+  ];
+  if (loading) return <div className="mt-4 h-56 animate-pulse rounded bg-ivory" aria-label="Loading analytics chart" />;
+  if (error) return <p role="alert" className="mt-4 rounded bg-ivory p-5 text-sm text-muted">Analytics could not be loaded.</p>;
+  if (!points.some((point) => series.some(({ key }) => point[key] > 0))) return <p className="mt-4 rounded bg-ivory p-5 text-sm text-muted">No activity was recorded in this date range.</p>;
+  const max = Math.max(1, ...points.flatMap((point) => series.map(({ key }) => point[key])));
+  const x = (index: number) => 12 + index * (676 / Math.max(1, points.length - 1));
+  const y = (value: number) => 192 - value / max * 170;
+  return <><svg role="img" aria-label="Daily registrations, case creation, documents and audit events" viewBox="0 0 700 210" className="mt-4 h-56 w-full overflow-visible">
+    {[0, 1, 2, 3].map((line) => <g key={line}><line x1="12" x2="688" y1={22 + line * 56} y2={22 + line * 56} stroke="#e9e1d4" strokeWidth="1" /><text x="0" y={25 + line * 56} className="fill-muted" fontSize="9">{Math.round(max * (3 - line) / 3)}</text></g>)}
+    {series.map(({ key, color, label }) => <g key={key}><polyline fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={points.map((point, index) => `${x(index)},${y(point[key])}`).join(" ")} />{points.map((point, index) => <circle key={point.date} cx={x(index)} cy={y(point[key])} r="3" fill={color}><title>{`${point.date}: ${label} ${point[key]}`}</title></circle>)}</g>)}
+    {[0, Math.floor((points.length - 1) / 2), points.length - 1].filter((index, pos, indexes) => indexes.indexOf(index) === pos).map((index) => <text key={index} x={x(index)} y="207" textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} className="fill-muted" fontSize="9">{points[index]?.date}</text>)}
+  </svg><div className="flex flex-wrap gap-4 text-xs text-muted">{series.map(({ label, color }) => <span key={label} className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />{label}</span>)}</div></>;
+}
 
 export default function AdminPage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("analytics");
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
+  const [trendDays, setTrendDays] = useState<7 | 30 | 90>(30);
+  const [trends, setTrends] = useState<AdminTrendPoint[]>([]);
+  const [trendsLoading, setTrendsLoading] = useState(true);
+  const [trendsError, setTrendsError] = useState(false);
+  const [performance, setPerformance] = useState<Awaited<ReturnType<typeof adminApi.performance>> | null>(null);
+  const [performanceLoading, setPerformanceLoading] = useState(false);
+  const [performanceError, setPerformanceError] = useState(false);
   const [apis, setApis] = useState<ApiHealthItem[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [customerTotal, setCustomerTotal] = useState<number>(0);
@@ -67,6 +95,26 @@ export default function AdminPage() {
       isMounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (user?.role !== "super_admin") return;
+    let active = true;
+    setTrendsLoading(true);
+    adminApi.trends(trendDays).then((response) => { if (active) { setTrends(response.items); setTrendsError(false); } })
+      .catch(() => { if (active) setTrendsError(true); })
+      .finally(() => { if (active) setTrendsLoading(false); });
+    return () => { active = false; };
+  }, [user?.role, trendDays]);
+
+  useEffect(() => {
+    if (user?.role !== "super_admin") return;
+    let active = true;
+    setPerformanceLoading(true);
+    adminApi.performance(trendDays).then((data) => { if (active) { setPerformance(data); setPerformanceError(false); } })
+      .catch(() => { if (active) setPerformanceError(true); })
+      .finally(() => { if (active) setPerformanceLoading(false); });
+    return () => { active = false; };
+  }, [user?.role, trendDays]);
 
   const refreshAll = async (silent = false) => {
     if (!silent) {
@@ -335,6 +383,7 @@ export default function AdminPage() {
       <div className="mt-6 flex flex-wrap gap-2 border-b border-line pb-3">
         {[
           { id: "analytics", label: "Data Analytics", icon: BarChart3 },
+          { id: "performance", label: "Service Health / API Performance", icon: Activity },
           { id: "apis", label: "APIs Working & Diagnostics", icon: Zap, badge: apis.length ? `${apis.length} APIs` : undefined },
           { id: "services", label: "Services & Infrastructure", icon: Server, badge: unhealthyServices.length > 0 ? `${unhealthyServices.length} alert` : "All Healthy" },
           { id: "customers", label: "Customers & User Analytics", icon: Users, badge: customerTotal ? `${customerTotal.toLocaleString()} users` : undefined },
@@ -403,6 +452,14 @@ export default function AdminPage() {
                 </article>
               );
             })}
+          </section>
+
+          <section aria-labelledby="activity-trends-heading" className="rounded-xl border border-line bg-paper p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <div><h3 id="activity-trends-heading" className="font-serif text-lg font-semibold text-ink">Platform activity trends</h3><p className="text-xs text-muted">Daily database records and audit events</p></div>
+              <div role="group" aria-label="Analytics date range" className="flex gap-1 rounded border border-line p-1">{([7, 30, 90] as const).map((days) => <button key={days} type="button" aria-pressed={trendDays === days} onClick={() => setTrendDays(days)} className={`rounded px-2.5 py-1 text-xs ${trendDays === days ? "bg-navy text-ivory" : "text-muted hover:bg-ivory"}`}>{days} days</button>)}</div>
+            </div>
+            <TrendChart points={trends} loading={trendsLoading} error={trendsError} />
           </section>
 
           {/* Deep Data Analytics: Legal Corpus Volume & Matter Distribution */}
@@ -480,6 +537,19 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeTab === "performance" && (
+        <section className="mt-6 rounded-xl border border-line bg-paper p-5" aria-busy={performanceLoading}>
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"><div><h2 className="font-serif text-xl text-ink">Service Health / API Performance</h2><p className="text-xs text-muted">Recorded request telemetry, separate from database and audit activity.</p></div><div className="flex gap-2">{([7, 30, 90] as const).map((days) => <button key={days} onClick={() => setTrendDays(days)} aria-pressed={trendDays === days} className="rounded border border-line px-2 py-1 text-xs">{days} days</button>)}</div></header>
+          {performanceLoading ? <p className="py-8 text-sm text-muted" role="status">Loading recorded API metrics…</p> : performanceError ? <p className="py-8 text-sm text-walnut" role="alert">API performance metrics could not be loaded.</p> : !performance?.sample_count ? <p className="py-8 text-sm text-muted">No API telemetry recorded for this date range.</p> : <>
+            <div className="grid gap-3 py-5 sm:grid-cols-2 lg:grid-cols-4">{[["Requests", performance.request_volume], ["Successful", performance.success_count], ["Failed", performance.error_count], ["Average latency", `${performance.average_latency_ms} ms`], ["P50", performance.p50_ms == null ? "Insufficient data" : `${performance.p50_ms} ms`], ["P95", performance.p95_ms == null ? "Insufficient data" : `${performance.p95_ms} ms`], ["P99", performance.p99_ms == null ? "Insufficient data" : `${performance.p99_ms} ms`]].map(([label, value]) => <div key={String(label)} className="rounded border border-line p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 font-serif text-xl text-ink">{value}</p></div>)}</div>
+            <h3 className="mb-2 font-medium text-ink">Request volume by day</h3><svg role="img" aria-label={`API requests per day over ${performance.days} days`} viewBox="0 0 700 180" className="mb-4 h-44 w-full rounded bg-ivory p-2">{performance.daily.map((point, index) => { const width = 660 / performance.daily.length; const height = Math.max(2, point.requests / Math.max(...performance.daily.map((item) => item.requests)) * 140); return <g key={point.date}><rect x={20 + index * width} y={155 - height} width={Math.max(2, width - 4)} height={height} fill="#80603f"><title>{`${point.date}: ${point.requests} requests`}</title></rect></g>; })}<text x="20" y="173" className="fill-muted" fontSize="10">{performance.daily[0]?.date}</text><text x="680" y="173" textAnchor="end" className="fill-muted" fontSize="10">{performance.daily[performance.daily.length - 1]?.date}</text></svg>
+            <h3 className="mb-2 font-medium text-ink">Average response latency by day</h3><svg role="img" aria-label="Average API response latency in milliseconds by day" viewBox="0 0 700 150" className="mb-4 h-36 w-full rounded bg-ivory p-2"><polyline fill="none" stroke="#493225" strokeWidth="3" points={performance.daily.map((point, index) => `${20 + index * (660 / Math.max(1, performance.daily.length - 1))},${125 - point.average_latency_ms / Math.max(1, ...performance.daily.map((item) => item.average_latency_ms)) * 105}`).join(" ")} />{performance.daily.map((point, index) => { const x = 20 + index * (660 / Math.max(1, performance.daily.length - 1)); const y = 125 - point.average_latency_ms / Math.max(1, ...performance.daily.map((item) => item.average_latency_ms)) * 105; return <circle key={point.date} cx={x} cy={y} r="3.5" fill="#493225"><title>{`${point.date}: ${point.average_latency_ms} ms`}</title></circle>; })}</svg>
+            <h3 className="mb-2 mt-5 font-medium text-ink">Request volume by endpoint</h3><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-line text-muted"><th className="py-2">Route</th><th>Requests</th><th>Errors</th><th>Error rate</th></tr></thead><tbody>{performance.services.map((service) => <tr key={service.route} className="border-b border-line-soft"><td className="py-2 font-mono text-xs">{service.route}</td><td>{service.requests}</td><td>{service.errors}</td><td>{(service.error_rate * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>
+            <h3 className="mb-2 mt-5 font-medium text-ink">HTTP status distribution</h3><ul className="flex flex-wrap gap-2">{performance.status_codes.map((item) => <li key={item.status} className="rounded border border-line px-3 py-2 text-sm">HTTP {item.status}: {item.count}</li>)}</ul>
+          </>}
+        </section>
       )}
 
       {/* TAB 2: APIS WORKING & DIAGNOSTICS */}

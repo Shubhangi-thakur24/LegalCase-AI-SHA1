@@ -2,7 +2,7 @@ import base64
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,9 +36,8 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection_name: str = "legal_chunks_e5"
     qdrant_api_key: str | None = None
-    # Primary provider for LegalCase AI. KodeKloud Claude-Haiku API
-    # is the primary default; local providers remain available for development.
-    llm_provider: str = "kk_kodekey"
+    # Gemini is primary; KodeKey Claude is its configured remote fallback.
+    llm_provider: str = "gemini"
     huggingface_model: str | None = None
     huggingface_api_key: str | None = None
     # Hugging Face Inference Providers OpenAI-compatible API base URL.
@@ -131,6 +130,10 @@ class Settings(BaseSettings):
     web_search_enabled: bool = True
     web_search_provider: str = "duckduckgo"
     tavily_api_key: str | None = None
+    legal_news_refresh_interval_seconds: int = Field(default=300, ge=30)
+    legal_news_scheduler_enabled: bool = True
+    legal_news_scheduler_token: str | None = None
+    api_metrics_retention_days: int = Field(default=90, ge=1)
     web_search_timeout_seconds: int = 15
     web_search_max_results: int = 10
     web_search_max_retries: int = 2
@@ -282,8 +285,10 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.6-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    gemini_live_model: str = "gemini-3.8-live"
-    gemini_live_voice: str = "Puck"
+    gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-09-2025"
+    gemini_live_voice: str = "Kore"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_fallback_model: str = "gemini-2.5-flash-preview-tts"
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
     supabase_publishable_key: str | None = None

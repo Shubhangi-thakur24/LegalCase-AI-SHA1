@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Briefcase, ChevronRight, Lock, Menu, Search, Settings2 } from "lucide-react";
+import { ArrowUpRight, Briefcase, ChevronRight, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
@@ -10,6 +10,7 @@ import { AuthStatus } from "@/components/auth/AuthStatus";
 import { Wordmark } from "@/components/Navbar";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { useShell } from "./AppShell";
+import { ServiceSearch } from "./ServiceSearch";
 
 const LABELS: Record<string, TranslationKey> = {
   dashboard: "nav_home",
@@ -96,9 +97,21 @@ export function Topbar({
   const { activeCaseId, activeCase, cases, loadingCases, setActiveMatter } = useActiveMatter();
   const [language, setLanguage] = useLanguage();
   const { t } = useTranslation();
-  const { enabled: privacyLockEnabled, lock: lockWorkspace } = usePrivacyLock();
-  const [query, setQuery] = useState("");
+  const { enabled: privacyLockEnabled, isLocked, lock: lockWorkspace } = usePrivacyLock();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [confirmLock, setConfirmLock] = useState(false);
   const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle, t);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (!isLocked && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [isLocked]);
 
   const matterOptions =
     activeCase && !cases.some((item) => item.id === activeCase.id)
@@ -106,13 +119,6 @@ export function Topbar({
       : activeCaseId && !activeCase && !cases.some((item) => item.id === activeCaseId)
         ? [{ id: activeCaseId, title: "Loading matter…" }, ...cases]
         : cases;
-
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    const q = query.trim();
-    navigate(q ? `/research?q=${encodeURIComponent(q)}` : "/research");
-    setQuery("");
-  };
 
   const handleMatterChange = (nextId: string) => {
     const id = nextId || null;
@@ -123,7 +129,7 @@ export function Topbar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-md">
+    <header inert={isLocked} className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-md">
       <div className="flex h-[64px] w-full items-center gap-2.5 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <button
           ref={menuButtonRef}
@@ -200,34 +206,26 @@ export function Topbar({
           )}
         </div>
 
-        <form role="search" onSubmit={submitSearch} className="hidden h-9 w-52 items-center rounded-[4px] border border-line bg-paper px-3 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 md:flex xl:w-72">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("search_legal_sources")}
-            placeholder={t("search_legal_sources")}
-            className="h-full w-full bg-transparent px-2 text-[13px] text-ink outline-none placeholder:font-serif placeholder:italic placeholder:text-muted/70"
-          />
-        </form>
-        <Link to="/research" aria-label={t("nav_legal_research")} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden">
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="hidden h-9 w-52 items-center gap-2 rounded-[4px] border border-line bg-paper px-3 text-left text-[13px] text-muted transition-colors hover:border-brass focus-visible:outline-2 focus-visible:outline-brass md:flex xl:w-72">
           <Search className="h-4 w-4" aria-hidden />
-        </Link>
+          <span className="flex-1 truncate font-serif italic">Search services, tools and workspace...</span>
+          <kbd className="hidden rounded border border-line px-1 text-[10px] xl:block">Ctrl/⌘ K</kbd>
+        </button>
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden">
+          <Search className="h-4 w-4" aria-hidden />
+        </button>
 
         <LanguageToggle language={language} onChange={setLanguage} />
 
-        {privacyLockEnabled && (
-          <button
-            type="button"
-            onClick={lockWorkspace}
-            aria-label="Lock workspace for privacy"
-            title="Lock workspace for privacy"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass"
-          >
-            <Lock className="h-4 w-4" aria-hidden />
+        {privacyLockEnabled && <div className="relative">
+          <button type="button" onClick={() => setConfirmLock((value) => !value)} aria-label={isLocked ? "Workspace is locked" : "Lock workspace"} title={isLocked ? "Workspace locked" : "Lock workspace"} aria-expanded={confirmLock} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass">
+            {isLocked ? <LockKeyhole className="h-4 w-4" aria-hidden /> : <UnlockKeyhole className="h-4 w-4" aria-hidden />}
           </button>
-        )}
+          {confirmLock && !isLocked && <div role="dialog" aria-label="Lock workspace" className="absolute right-0 z-50 mt-2 w-64 rounded border border-line bg-paper p-4 text-left shadow-paper-lg">
+            <p className="text-sm font-semibold text-ink">Lock this workspace?</p><p className="mt-1 text-xs leading-relaxed text-muted">This local safeguard blocks interaction until you explicitly unlock it. It does not replace account security.</p>
+            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted hover:bg-ivory">Cancel</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory">Lock workspace</button></div>
+          </div>}
+        </div>}
 
         <Link
           to="/settings"
@@ -240,6 +238,7 @@ export function Topbar({
 
         <AuthStatus />
       </div>
+      {searchOpen && <ServiceSearch onClose={() => setSearchOpen(false)} />}
     </header>
   );
 }

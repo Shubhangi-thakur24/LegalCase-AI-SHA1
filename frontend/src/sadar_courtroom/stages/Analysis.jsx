@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store.jsx'
 import { buildAnalysis } from '../engine/agents.js'
+import { documentsApi } from '@/api/documents'
+import { courtroomApi } from '@/api/courtroom'
 import { StageHead } from '../components/Chrome.jsx'
 import { AGENT_MARKS, MarkArrow } from '../components/Marks.jsx'
 
@@ -86,8 +88,39 @@ function Block({ b }) {
 
 export default function Analysis() {
   const { state, dispatch } = useStore()
-  const { caseData, analysis } = state
+  const { caseId, caseData, analysis } = state
   const cached = useRef(!!analysis)
+
+  useEffect(() => {
+    if (!caseId) return
+    let active = true
+    documentsApi
+      .list(caseId)
+      .then((docs) => {
+        if (!active || !docs?.length) return
+        const mappedDocs = docs.map((d, i) => ({
+          id: d.id,
+          documentId: d.id,
+          mark: `Exh. ${i + 1}`,
+          label: d.name || d.filename || d.title || `Document ${i + 1}`,
+          category: d.type || d.category || d.documentType || 'Record',
+          status: d.status || d.processingStatus || 'uploaded',
+          pageCount: d.pages || d.pageCount || null,
+          summary: d.summary || d.excerpt || '',
+        }))
+        dispatch({ type: 'SET_DOCUMENTS', documents: mappedDocs })
+      })
+      .catch(() => {})
+    courtroomApi
+      .listSessions(caseId)
+      .then((sessions) => {
+        if (active) dispatch({ type: 'SET_SESSION_HISTORY', sessions })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [caseId, dispatch])
 
   const result = useMemo(() => buildAnalysis(caseData), [caseData])
   const totalLatency = Math.max(...result.agents.map((a) => a.latency)) + 260

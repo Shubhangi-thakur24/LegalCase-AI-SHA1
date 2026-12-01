@@ -8,11 +8,35 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 CourtroomPosition = Literal["petitioner", "respondent"]
 CourtroomStatus = Literal["setup", "in_progress", "completed", "abandoned"]
-CourtroomVoiceRole = Literal["lawyer", "judge", "witness", "evaluator"]
+CourtroomVoiceRole = Literal[
+    "lawyer",
+    "judge",
+    "opposing_counsel",
+    "witness",
+    "legal_research",
+    "court_clerk",
+    "evaluator",
+]
+
+
+class CourtroomVoicePreferences(BaseModel):
+    language_preference: Literal["auto", "en-IN", "hi-IN", "bilingual"] = "auto"
+    accent: Literal["en-IN", "hi-IN", "bilingual"] = "en-IN"
+    voice_gender: Literal["female", "male", "neutral"] = "female"
+    voice_style: Literal["natural", "formal", "measured", "slower_legal"] = "formal"
+    speaking_rate: float = Field(default=1.0, ge=0.7, le=1.25)
+    agent_voice_variation: bool = True
+    camera_enabled: bool = False
+
+    model_config = ConfigDict(extra="ignore")
 
 
 class CourtroomSessionCreate(BaseModel):
     position: CourtroomPosition
+    rounds_count: int = Field(default=3, ge=1, le=5)
+    round_seconds: int = Field(default=180, ge=30, le=600)
+    participants: dict[str, bool] | None = None
+    voice_preferences: CourtroomVoicePreferences | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -67,6 +91,9 @@ class CourtroomArgumentCreate(BaseModel):
 class CourtroomSpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10000)
     voice_role: CourtroomVoiceRole
+    voice_preferences: CourtroomVoicePreferences | None = None
+    turn_id: str | None = None
+    detected_language: Literal["en", "hi", "mixed", "unknown"] | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -84,6 +111,8 @@ class CourtroomSessionResponse(BaseModel):
     status: CourtroomStatus
     position: CourtroomPosition
     rounds: list[dict[str, Any]] = Field(default_factory=list)
+    voice_preferences: dict[str, Any] | None = None
+    session_config: dict[str, Any] | None = None
     evaluation: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime

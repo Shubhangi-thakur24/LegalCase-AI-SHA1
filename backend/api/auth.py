@@ -195,6 +195,7 @@ def _user_response(user: User, *, is_new_user: bool = False) -> UserResponse:
     return UserResponse(
         id=str(user.id),
         email=user.email,
+        pending_email=user.pending_email,
         full_name=user.full_name,
         role=user.role,
         phone=user.phone,
@@ -767,10 +768,14 @@ async def verify_email(
         )
 
     # Persist the verification in the database
-    user = await db.scalar(select(User).where(User.email == target_email))
+    user = await db.scalar(select(User).where((User.email == target_email) | (User.pending_email == target_email)))
     already_verified = False
 
     if user is not None:
+        if user.pending_email and user.pending_email.lower() == target_email.lower():
+            if await db.scalar(select(User.id).where(User.email == target_email, User.id != user.id)):
+                raise HTTPException(status_code=409, detail="That e-mail address is already in use.")
+            user.email, user.pending_email = target_email.lower(), None
         already_verified = bool(getattr(user, "is_verified", False))
         user.is_verified = True
         try:
@@ -1053,7 +1058,16 @@ async def patch_profile(
 ):
     """Update the authenticated user's profile."""
     if payload.full_name is not None:
-        current_user.full_name = payload.full_name
+        current_user.full_name = payload.full_name.strip()
+    if payload.email is not None and str(payload.email).lower() != current_user.email.lower():
+        if current_user.firebase_uid:
+            raise HTTPException(status_code=409, detail="Update this email through your identity provider first.")
+        pending = str(payload.email).lower()
+        if await db.scalar(select(User.id).where(User.email == pending, User.id != current_user.id)):
+            raise HTTPException(status_code=409, detail="That e-mail address is already in use.")
+        current_user.pending_email = pending
+        code, token, _ = await issue_verification_credentials(pending)
+        await send_verification_email(pending, code, token)
     if payload.professional_role is not None:
         current_user.professional_role = payload.professional_role
     if payload.platform_goal is not None:
@@ -1066,6 +1080,11 @@ async def patch_profile(
     try:
         await db.commit()
         await db.refresh(current_user)
+    except IntegrityError:
+        await db.rollback()
+        if payload.email is not None:
+            raise HTTPException(status_code=409, detail="That e-mail address is already in use.")
+        raise
     except Exception:
         await db.rollback()
         raise

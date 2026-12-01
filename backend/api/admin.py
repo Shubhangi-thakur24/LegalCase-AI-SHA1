@@ -3,7 +3,7 @@ from __future__ import annotations
 import inspect
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID
 
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.dependencies import require_super_admin
 from backend.core.exception_handlers import RECENT_ERRORS
 from backend.database.models import AuditLog, Case, Document, RefreshSession, User
+from backend.database.models.api_request_metric import APIRequestMetric
 from backend.database.models.library_catalog import LibraryCatalogDocument
 from backend.database.session import get_db
 from backend.knowledge_graph.connection import verify_neo4j_connection
@@ -28,6 +29,27 @@ from backend.core.rate_limit import limiter
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", tags=["Super Admin"])
 _TAVILY_HEALTH_CACHE: tuple[float, str] = (0.0, "unavailable")
+
+
+@router.get("/analytics/performance")
+async def api_performance(days: int = Query(30, ge=1, le=180), _: User = Depends(require_super_admin), db: AsyncSession = Depends(get_db)):
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    where = APIRequestMetric.created_at >= since
+    count, average = (await db.execute(select(func.count(APIRequestMetric.id), func.avg(APIRequestMetric.duration_ms)).where(where))).one()
+    if not count:
+        return {"days": days, "sample_count": 0, "request_volume": 0, "success_count": 0, "error_count": 0, "average_latency_ms": None, "p50_ms": None, "p95_ms": None, "p99_ms": None, "daily": [], "status_codes": [], "services": []}
+    ok, failed = (await db.execute(select(func.count(APIRequestMetric.id).filter(APIRequestMetric.status_code < 400), func.count(APIRequestMetric.id).filter(APIRequestMetric.status_code >= 400)).where(where))).one()
+    percentiles = [None, None, None]
+    if count >= 20:
+        if db.bind and db.bind.dialect.name == "postgresql":
+            percentiles = list((await db.execute(select(*[func.percentile_cont(p).within_group(APIRequestMetric.duration_ms) for p in (.5, .95, .99)]).where(where))).one())
+        else:
+            samples = (await db.scalars(select(APIRequestMetric.duration_ms).where(where).order_by(APIRequestMetric.duration_ms))).all()
+            percentiles = [samples[min(len(samples)-1, int((len(samples)-1)*p))] for p in (.5, .95, .99)]
+    daily_rows = (await db.execute(select(func.date(APIRequestMetric.created_at), func.count(), func.avg(APIRequestMetric.duration_ms)).where(where).group_by(func.date(APIRequestMetric.created_at)).order_by(func.date(APIRequestMetric.created_at)))).all()
+    status_rows = (await db.execute(select(APIRequestMetric.status_code, func.count()).where(where).group_by(APIRequestMetric.status_code).order_by(APIRequestMetric.status_code))).all()
+    service_rows = (await db.execute(select(APIRequestMetric.route, func.count(), func.count(APIRequestMetric.id).filter(APIRequestMetric.status_code >= 400)).where(where).group_by(APIRequestMetric.route).order_by(APIRequestMetric.route))).all()
+    return {"days": days, "sample_count": count, "request_volume": count, "success_count": ok, "error_count": failed, "average_latency_ms": round(float(average), 2), "p50_ms": percentiles[0], "p95_ms": percentiles[1], "p99_ms": percentiles[2], "daily": [{"date": str(day), "requests": n, "average_latency_ms": round(float(latency), 2)} for day, n, latency in daily_rows], "status_codes": [{"status": code, "count": n} for code, n in status_rows], "services": [{"route": route, "requests": n, "errors": errors, "error_rate": round(errors/n, 4)} for route, n, errors in service_rows]}
 
 
 async def _llm_status() -> str:
@@ -237,6 +259,38 @@ async def admin_analytics(
     }
 
 
+@router.get("/analytics/trends")
+@limiter.limit("30/minute")
+async def admin_analytics_trends(
+    request: Request,
+    days: int = Query(30, ge=7, le=90),
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Daily aggregate series from registrations, cases, documents and audit events."""
+    end_day = date.today()
+    start_day = end_day - timedelta(days=days - 1)
+    start_at = datetime.combine(start_day, datetime.min.time(), tzinfo=timezone.utc)
+
+    async def grouped(model: Any) -> dict[str, int]:
+        result = await db.execute(
+            select(func.date(model.created_at), func.count())
+            .where(model.created_at >= start_at)
+            .group_by(func.date(model.created_at))
+        )
+        return {day.isoformat() if hasattr(day, "isoformat") else str(day): count for day, count in result.all()}
+
+    registrations = await grouped(User)
+    cases = await grouped(Case)
+    documents = await grouped(Document)
+    activity = await grouped(AuditLog)
+    dates = [(start_day + timedelta(days=offset)).isoformat() for offset in range(days)]
+    return {
+        "days": days,
+        "items": [{"date": day, "registrations": registrations.get(day, 0), "cases": cases.get(day, 0), "documents": documents.get(day, 0), "activity": activity.get(day, 0)} for day in dates],
+    }
+
+
 @router.get("/customers")
 @limiter.limit("30/minute")
 async def list_customers(
@@ -410,6 +464,8 @@ async def list_admin_errors(
             })
     except Exception as exc:
         logger.warning("Failed to query failed documents (%s).", type(exc).__name__)
+
+    return errors[:limit]
 
 
 class CustomerStatusUpdate(BaseModel):

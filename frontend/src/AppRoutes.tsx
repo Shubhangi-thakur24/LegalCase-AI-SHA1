@@ -47,6 +47,7 @@ import ProfilePage from "@/pages/app/ProfilePage";
 import SettingsPage from "@/pages/app/SettingsPage";
 import AdminPage from "@/pages/app/AdminPage";
 import OnboardingPage from "@/pages/app/OnboardingPage";
+import KnowledgeChatPage from "@/pages/app/KnowledgeChatPage";
 
 export default function AppRoutes() {
   return (
@@ -111,6 +112,7 @@ export default function AppRoutes() {
         }
       >
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/knowledge-chat" element={<KnowledgeChatPage />} />
         <Route path="/cases" element={<CasesPage />} />
         <Route path="/cases/new" element={<NewCasePage />} />
         <Route path="/cases/:caseId" element={<CaseWorkspaceLayout />}>

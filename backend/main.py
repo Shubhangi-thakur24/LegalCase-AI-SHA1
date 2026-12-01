@@ -20,9 +20,11 @@ from starlette.types import ExceptionHandler
 
 from backend.api.auth import router as auth_router
 from backend.api.admin import router as admin_router
+from backend.api.legal_news import router as legal_news_router, scheduled_refresh as scheduled_legal_news_refresh
 from backend.api.cases import router as cases_router
 from backend.api.case_chat import router as case_chat_router
 from backend.api.chat_stream import router as chat_stream_router
+from backend.api.knowledge_chat import router as knowledge_chat_router
 from backend.api.courtroom import router as courtroom_router
 from backend.api.courtroom_voice import router as courtroom_voice_router
 from backend.api.classification import router as classification_router
@@ -60,6 +62,7 @@ from backend.core.firebase_admin import initialize_firebase_admin
 from backend.core.logging import configure_logging
 from backend.core.middleware import (
     AuthenticationMiddleware,
+    APIMetricsMiddleware,
     RequestIDMiddleware,
     StructuredLoggingMiddleware,
 )
@@ -227,9 +230,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info("Knowledge Graph status check deferred: %s", kg_err)
 
         logger.info("LegalCase AI application startup complete.")
+        if settings.legal_news_scheduler_enabled:
+            legal_news_task = asyncio.create_task(scheduled_legal_news_refresh())
         yield
 
     finally:
+        if "legal_news_task" in locals():
+            legal_news_task.cancel()
+            try:
+                await legal_news_task
+            except asyncio.CancelledError:
+                pass
         if qdrant_client is not None:
             try:
                 await close_qdrant_client(qdrant_client)
@@ -305,6 +316,7 @@ app.add_middleware(
 )
 app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(AuthenticationMiddleware)
+app.add_middleware(APIMetricsMiddleware)
 app.add_middleware(StructuredLoggingMiddleware)
 app.add_middleware(RequestIDMiddleware)
 
@@ -324,9 +336,11 @@ app.include_router(history_router, prefix="")
 # Core domain routers
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(legal_news_router)
 app.include_router(cases_router)
 app.include_router(case_chat_router)
 app.include_router(chat_stream_router)
+app.include_router(knowledge_chat_router)
 app.include_router(legal_editor_router)
 app.include_router(legal_editor_workspace_router)
 app.include_router(courtroom_router)

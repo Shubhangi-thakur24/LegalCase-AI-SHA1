@@ -4,6 +4,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EASE } from "@/components/ui/Motion";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
+import { usePrivacyLock } from "@/hooks/usePrivacyLock";
+import { LockKeyhole } from "lucide-react";
 
 interface ShellContextValue {
   caseTitle: string | null;
@@ -30,6 +32,7 @@ export default function AppShell() {
   const [documentTitle, setDocumentTitle] = useState<string | null>(null);
   const location = useLocation();
   const reduce = useReducedMotion();
+  const { isLocked, unlock } = usePrivacyLock();
 
   const drawerRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -113,7 +116,7 @@ export default function AppShell() {
           menuButtonRef={menuTriggerRef}
         />
 
-        <main id="main" className="w-full min-w-0 flex-1">
+        <main id="main" inert={isLocked} className="w-full min-w-0 flex-1">
           <motion.div
             key={pageKey}
             initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -159,6 +162,15 @@ export default function AppShell() {
             </motion.div>
           )}
         </AnimatePresence>
+        {isLocked && <div className="fixed inset-0 z-[100] grid place-items-center bg-ivory/95 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="workspace-locked-title" onKeyDown={(event) => { if (event.key === "Tab") event.preventDefault(); }}>
+          <section className="w-full max-w-md rounded-md border border-line bg-paper p-8 text-center shadow-paper-lg">
+            <LockKeyhole className="mx-auto h-7 w-7 text-brass" aria-hidden />
+            <h1 id="workspace-locked-title" className="mt-4 font-serif text-3xl text-ink">Workspace locked</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Workspace interactions are paused to prevent unintended changes. Your current page and unsaved content remain in place.</p>
+            <p className="mt-2 text-xs text-muted">This is a local interaction safeguard, not an authentication boundary.</p>
+            <button type="button" autoFocus onClick={unlock} className="mt-6 rounded border border-navy bg-navy px-5 py-2.5 text-sm font-semibold text-ivory transition-colors hover:bg-walnut">Unlock workspace</button>
+          </section>
+        </div>}
       </div>
     </ShellContext.Provider>
   );

@@ -20,6 +20,8 @@ class CourtroomSession(Base):
     position: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="setup", nullable=False)
     rounds: Mapped[list | dict] = mapped_column(JSONB, default=list, nullable=False)
+    voice_preferences: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    session_config: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     evaluation: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -473,9 +473,27 @@ export interface SimilarCase {
 }
 
 /* --------------------------------------------------------- courtroom types */
-export type CourtroomSpeaker = "user" | "opposing_counsel" | "judge" | "witness" | "evaluator" | string;
+export type CourtroomSpeaker =
+  | "user"
+  | "opposing_counsel"
+  | "judge"
+  | "witness"
+  | "legal_research"
+  | "court_clerk"
+  | "evaluator"
+  | string;
 
-export type CourtroomRound = {
+export interface CourtroomVoicePreferences {
+  languagePreference: "auto" | "en-IN" | "hi-IN" | "bilingual";
+  accent: "en-IN" | "hi-IN" | "bilingual";
+  voiceGender: "female" | "male" | "neutral";
+  voiceStyle: "natural" | "formal" | "measured" | "slower_legal";
+  speakingRate: number;
+  agentVoiceVariation: boolean;
+  cameraEnabled: boolean;
+}
+
+export interface CourtroomRound {
   id?: string;
   round?: number;
   stage?: string | null;
@@ -484,7 +502,7 @@ export type CourtroomRound = {
   createdAt?: string | null;
   citations?: Citation[] | any[];
   agentResult?: any;
-};
+}
 
 export interface CourtroomEvaluation {
   status?: string | null;
@@ -522,6 +540,8 @@ export interface CourtroomSession {
   position?: "petitioner" | "respondent" | null;
   completedAt?: string | null;
   awaiting?: string | null;
+  voicePreferences?: CourtroomVoicePreferences | null;
+  sessionConfig?: Record<string, any> | null;
   rounds: CourtroomRound[];
   evaluation?: CourtroomEvaluation | null;
   createdAt?: string | null;

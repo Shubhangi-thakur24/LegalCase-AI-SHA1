@@ -1,10 +1,13 @@
 """OpenAI-compatible asynchronous LLM provider for LegalCase AI."""
 
 import asyncio
+import random
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, AsyncIterator, cast
 
 from backend.core.config import get_settings
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
 
@@ -72,15 +75,24 @@ class OpenAICompatibleLLM:
         )
 
     @staticmethod
-    def _is_limit_error(exc: Exception) -> bool:
-        """Return True on rate/quota/budget limits so failover engages immediately without retry sleep."""
-        status_code = getattr(exc, "status_code", None)
-        if status_code in (402, 429, 502, 503):
-            return True
-        msg = str(exc).lower()
-        return any(
-            tok in msg
-            for tok in ("429", "402", "rate limit", "rate_limit", "quota", "budget", "exceeded", "tokens per minute", "tpm", "limit")
+    def _retry_delay(exc: Exception, attempt: int) -> float:
+        headers = getattr(getattr(exc, "response", None), "headers", {}) or {}
+        retry_after = headers.get("retry-after") if hasattr(headers, "get") else None
+        try:
+            return min(20.0, max(0.0, float(retry_after)))
+        except (TypeError, ValueError):
+            try:
+                date = parsedate_to_datetime(retry_after)
+                return min(20.0, max(0.0, (date - datetime.now(timezone.utc)).total_seconds()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+            return min(8.0, 0.5 * (2 ** attempt) + random.uniform(0, 0.25))
+
+    @staticmethod
+    def _is_transient(exc: Exception) -> bool:
+        code = getattr(exc, "status_code", None)
+        return code in (408, 429, 500, 502, 503, 504) or isinstance(
+            exc, (APITimeoutError, APIConnectionError, TimeoutError, asyncio.TimeoutError)
         )
 
     async def _call(self, messages, max_tokens, temperature, response_format=None):
@@ -105,15 +117,15 @@ class OpenAICompatibleLLM:
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 status_code = getattr(exc, "status_code", None)
-                if self._is_limit_error(exc) or (
+                if not self._is_transient(exc) or (
                     isinstance(status_code, int)
                     and 400 <= status_code < 500
-                    and status_code != 408
+                    and status_code not in (408, 429)
                 ):
                     break
                 if attempt < self.max_retries:
-                    await asyncio.sleep(0.5 * (attempt + 1))
-        raise RuntimeError(f"LLM request failed: {last_exc}")
+                    await asyncio.sleep(self._retry_delay(exc, attempt))
+        raise RuntimeError("LLM request failed after bounded retries.") from last_exc
 
     async def generate_with_messages(
         self,
@@ -152,16 +164,16 @@ class OpenAICompatibleLLM:
             except Exception as exc:
                 last_exc = exc
                 status_code = getattr(exc, "status_code", None)
-                if self._is_limit_error(exc) or (
+                if not self._is_transient(exc) or (
                     isinstance(status_code, int)
                     and 400 <= status_code < 500
-                    and status_code != 408
+                    and status_code not in (408, 429)
                 ):
                     raise
                 if attempt < self.max_retries:
-                    await asyncio.sleep(0.4 * (attempt + 1))
+                    await asyncio.sleep(self._retry_delay(exc, attempt))
                 else:
-                    raise RuntimeError(f"LLM streaming request failed: {last_exc}") from last_exc
+                    raise RuntimeError("LLM streaming request failed after bounded retries.") from last_exc
 
         if response is not None:
             async for chunk in response:

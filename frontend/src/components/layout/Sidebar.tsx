@@ -1,26 +1,7 @@
 import { useEffect, useState, type ComponentType, type RefObject } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  BarChart3,
-  BookOpen,
-  FileText,
-  FolderOpen,
-  HelpCircle,
-  History,
-  Home,
-  Landmark,
-  Library,
-  LogOut,
-  MessageSquareText,
-  PenTool,
-  Plus,
-  Settings2,
-  ShieldCheck,
-  UserRound,
-  X,
-} from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { FileText, HelpCircle, Plus, Settings2, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { useAvatarSrc } from "@/hooks/useAvatarSrc";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
 import type { TranslationKey } from "@/i18n/translations";
@@ -29,10 +10,11 @@ import { dataServiceConnected } from "@/api/client";
 import { hasRole } from "@/auth/authorization";
 import { BRAND } from "@/content/brand";
 import { cn } from "@/utils/cn";
-import { initialsOf } from "@/utils/format";
 import { Wordmark } from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
+import { AuthStatus } from "@/components/auth/AuthStatus";
 import { isNavItemActive, resolveCaseSubroute, type NavItemId } from "./navigation";
+import { SERVICE_REGISTRY } from "./serviceRegistry";
 
 interface NavItemDef {
   id: NavItemId;
@@ -41,17 +23,6 @@ interface NavItemDef {
   Icon: ComponentType<{ className?: string }>;
   badge?: string;
 }
-
-const ROLE_LABEL: Record<string, string> = {
-  member: "Member",
-  admin: "Administrator",
-  super_admin: "Super Administrator",
-  reviewer: "Reviewer",
-  advocate: "Advocate",
-  researcher: "Legal Researcher",
-  counsel: "Legal Counsel",
-  individual: "Individual",
-};
 
 function DrawerNavLink({
   item,
@@ -110,12 +81,10 @@ export function Sidebar({
   onClose?: () => void;
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const { user, signOut } = useAuth();
-  const avatarSrc = useAvatarSrc(user?.avatarUrl);
+  const { user } = useAuth();
   const { activeCaseId, activeCase, cases } = useActiveMatter();
   const { t } = useTranslation();
   const location = useLocation();
-  const navigate = useNavigate();
   const [recentDrafts, setRecentDrafts] = useState<LegalDocumentSummary[]>([]);
 
   useEffect(() => {
@@ -132,31 +101,27 @@ export function Sidebar({
     return () => controller.abort();
   }, [user]);
 
-  const handleSignOut = async () => {
-    onNavigate?.();
-    await signOut();
-    navigate("/login", { replace: true });
-  };
-
   const caseChatRoute = resolveCaseSubroute(activeCaseId, cases, "chat");
   const caseAnalysisRoute = resolveCaseSubroute(activeCaseId, cases, "analysis");
   const boundCaseHint = !activeCaseId && cases.length === 0 ? "Select case" : undefined;
 
-  const primaryNav: NavItemDef[] = [
-    { id: "home", key: "nav_home", to: "/dashboard", Icon: Home },
-    { id: "case_chat", key: "nav_case_chat", to: caseChatRoute, Icon: MessageSquareText, badge: boundCaseHint },
-    { id: "research", key: "nav_legal_research", to: "/research", Icon: Library },
-    { id: "library", key: "nav_legal_library", to: "/library", Icon: BookOpen },
-    { id: "editor", key: "nav_drafting_studio", to: "/drafting", Icon: PenTool },
-    { id: "courtroom", key: "nav_courtroom", to: "/courtroom", Icon: Landmark },
-    { id: "case_analysis", key: "nav_case_analysis", to: caseAnalysisRoute, Icon: BarChart3, badge: boundCaseHint },
+  const serviceKeys: Record<string, TranslationKey> = {
+    home: "nav_home", case_chat: "nav_case_chat", research: "nav_legal_research",
+    library: "nav_legal_library", editor: "nav_drafting_studio", courtroom: "nav_courtroom",
+    case_analysis: "nav_case_analysis", cases: "nav_cases", documents: "nav_documents",
+    history: "nav_history", admin: "nav_admin",
+  };
+  const serviceItem = (serviceId: string, to?: string, badge?: string): NavItemDef => {
+    const service = SERVICE_REGISTRY.find((item) => item.id === serviceId);
+    if (!service) throw new Error(`Missing service registration: ${serviceId}`);
+    return { id: serviceId as NavItemId, key: serviceKeys[serviceId]!, to: to ?? service.to, Icon: service.Icon, badge };
+  };
+  const primaryNav = [
+    serviceItem("home"), serviceItem("case_chat", caseChatRoute, boundCaseHint),
+    serviceItem("research"), serviceItem("library"), serviceItem("editor"),
+    serviceItem("courtroom"), serviceItem("case_analysis", caseAnalysisRoute, boundCaseHint),
   ];
-
-  const matterNav: NavItemDef[] = [
-    { id: "cases", key: "nav_cases", to: "/cases", Icon: FolderOpen },
-    { id: "documents", key: "nav_documents", to: "/documents", Icon: FileText },
-    { id: "history", key: "nav_history", to: "/history", Icon: History },
-  ];
+  const matterNav = [serviceItem("cases"), serviceItem("documents"), serviceItem("history")];
 
   const isSuperAdmin = hasRole(user, ["super_admin"]);
   const recentCases = cases.slice(0, 3);
@@ -316,7 +281,7 @@ export function Sidebar({
               {t("nav_admin")}
             </p>
             <DrawerNavLink
-              item={{ id: "admin", key: "nav_admin", to: "/workspace/admin", Icon: ShieldCheck }}
+              item={serviceItem("admin")}
               active={isNavItemActive(location.pathname, "admin")}
               onNavigate={onNavigate}
             />
@@ -352,58 +317,7 @@ export function Sidebar({
         </div>
 
         {user && (
-          <div className="flex items-center gap-2.5 rounded-[4px] border border-line bg-paper p-2.5">
-            <Link
-              to="/profile"
-              onClick={onNavigate}
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[3px] transition-opacity hover:opacity-85"
-            >
-              {avatarSrc ? (
-                <img
-                  src={avatarSrc}
-                  alt=""
-                  width={34}
-                  height={34}
-                  className="h-[34px] w-[34px] shrink-0 rounded-full border border-line object-cover"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
-                <span
-                  aria-hidden
-                  className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full border border-line bg-navy font-serif text-[13px] font-semibold text-ivory"
-                >
-                  {initialsOf(user.fullName)}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-ink">{user.fullName}</p>
-                <p className="truncate text-[11px] text-muted">
-                  {ROLE_LABEL[user.role] ?? user.role}
-                </p>
-              </div>
-            </Link>
-            <Link
-              to="/profile"
-              onClick={onNavigate}
-              aria-label={t("nav_profile")}
-              title={t("nav_profile")}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-[3px] text-muted transition-colors hover:bg-ivory hover:text-ink"
-            >
-              <UserRound className="h-4 w-4" aria-hidden />
-            </Link>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label="Sign out"
-              title="Sign out"
-              onClick={() => void handleSignOut()}
-              className="text-muted hover:text-danger"
-            >
-              <LogOut className="h-4 w-4" aria-hidden />
-            </Button>
-          </div>
+          <div className="rounded-[4px] border border-line bg-paper p-2.5"><AuthStatus onNavigate={onNavigate} /></div>
         )}
       </div>
     </aside>

@@ -30,15 +30,14 @@ from backend.schemas.courtroom import (
     CourtroomSessionCreate,
     CourtroomSessionResponse,
     CourtroomSpeechRequest,
+    CourtroomVoicePreferences,
 )
 from backend.services.courtroom_report import build_courtroom_report
 from backend.services.courtroom_qa import build_courtroom_qa
 from backend.services.courtroom_audit import add_courtroom_audit_event
-from backend.services.stt import (
-    get_stt_provider,
-    STTConfigurationError,
-    STTError,
-    STTRateLimitedError,
+from backend.services.courtroom_voice.provider import (
+    courtroom_voice_provider,
+    normalize_voice_config,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,28 +59,8 @@ async def _authorized_voice_session(case_id: UUID, session_id: UUID, user: User,
     return session
 
 
-async def _check_elevenlabs_free_plan(settings) -> None:
-    if not settings.elevenlabs_api_key:
-        raise HTTPException(status_code=503, detail="ElevenLabs is not configured. You can continue with typed arguments.")
-    try:
-        async with httpx.AsyncClient(timeout=settings.elevenlabs_timeout_seconds) as client:
-            response = await client.get(
-                "https://api.elevenlabs.io/v1/user/subscription",
-                headers={"xi-api-key": settings.elevenlabs_api_key},
-            )
-        response.raise_for_status()
-        subscription = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("ElevenLabs plan check failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="ElevenLabs account status could not be checked; voice requests were stopped.") from exc
-    tier = str(subscription.get("tier") or "").lower()
-    overage = subscription.get("max_credit_limit_extension")
-    if tier != "free" or overage not in (0, "0"):
-        raise HTTPException(status_code=402, detail="Voice is enabled only for an ElevenLabs Free plan with overage disabled.")
-
-
 @router.post("/{case_id}/courtroom/sessions/{session_id}/voice/transcribe")
-@limiter.limit("10/minute")
+@limiter.limit("20/minute")
 async def transcribe_courtroom_audio(
     request: Request,
     case_id: UUID,
@@ -94,14 +73,8 @@ async def transcribe_courtroom_audio(
     from backend.core.config import get_settings
     settings = get_settings()
     allowed_types = {
-        "audio/webm",
-        "audio/ogg",
-        "audio/wav",
-        "audio/x-wav",
-        "audio/mpeg",
-        "audio/mp4",
-        "audio/aac",
-        "audio/flac",
+        "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav",
+        "audio/mpeg", "audio/mp4", "audio/aac", "audio/flac",
     }
     content_type = (audio.content_type or "").split(";")[0].lower()
     if content_type and content_type not in allowed_types:
@@ -111,48 +84,29 @@ async def transcribe_courtroom_audio(
         )
     content = await audio.read(settings.whisper_max_audio_mb * 1024 * 1024 + 1)
     if not content:
-        raise HTTPException(
-            status_code=400,
-            detail="The recording was empty. Retry or type your argument.",
-        )
+        raise HTTPException(status_code=400, detail="The recording was empty. Retry or type your argument.")
     if len(content) > settings.whisper_max_audio_mb * 1024 * 1024:
-        raise HTTPException(
-            status_code=413,
-            detail="Recording exceeds 10 MB. Record a shorter argument or type it.",
+        raise HTTPException(status_code=413, detail="Recording exceeds 10 MB. Record a shorter argument or type it.")
+    try:
+        result = await courtroom_voice_provider.transcribe_audio(
+            content,
+            mime_type=content_type or audio.content_type or "audio/webm",
+            filename=audio.filename,
+            session_id=str(session_id),
         )
-    try:
-        provider = get_stt_provider(settings)
-    except STTConfigurationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
-    try:
-        result = await provider.transcribe(content, audio.filename, content_type or audio.content_type)
-    except STTConfigurationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
-    except STTRateLimitedError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
-    except STTError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
-    except (httpx.HTTPError, ValueError) as exc:
+    except Exception as exc:
         logger.warning("STT transcription failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502,
             detail="Speech-to-text could not transcribe the recording. Retry or type your argument.",
         ) from exc
-    if not result.transcript:
-        raise HTTPException(
-            status_code=422,
-            detail="No speech was recognized. Retry or type your argument.",
-        )
-    response: dict = {"transcript": result.transcript}
-    if result.language is not None:
-        response["language_code"] = result.language
-    if result.language_probability is not None:
-        response["language_probability"] = result.language_probability
-    return response
+    if not str(result.get("transcript") or "").strip():
+        raise HTTPException(status_code=422, detail="No speech was recognized. Retry or type your argument.")
+    return result
 
 
 @router.post("/{case_id}/courtroom/sessions/{session_id}/voice/synthesize")
-@limiter.limit("20/minute")
+@limiter.limit("40/minute")
 async def synthesize_courtroom_speech(
     request: Request,
     case_id: UUID,
@@ -161,58 +115,39 @@ async def synthesize_courtroom_speech(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _authorized_voice_session(case_id, session_id, user, db)
-    from backend.core.config import get_settings
-    settings = get_settings()
-    await _check_elevenlabs_free_plan(settings)
-    if settings.elevenlabs_tts_model != "eleven_multilingual_v2":
-        raise HTTPException(status_code=503, detail="Bilingual speech requires the ElevenLabs Multilingual v2 model.")
-    voice_ids = {
-        "lawyer": settings.elevenlabs_voice_lawyer_id,
-        "judge": settings.elevenlabs_voice_judge_id,
-        "witness": settings.elevenlabs_voice_witness_id,
-        "evaluator": settings.elevenlabs_voice_evaluator_id,
-    }
-    configured = [voice for voice in voice_ids.values() if voice]
-    if len(configured) != 4 or len(set(configured)) != 4:
-        raise HTTPException(status_code=503, detail="Configure four distinct ElevenLabs voice IDs for lawyer, judge, witness, and evaluator.")
-    voice_id = voice_ids[payload.voice_role]
+    session = await _authorized_voice_session(case_id, session_id, user, db)
+    cfg = normalize_voice_config(
+        payload.voice_preferences.model_dump()
+        if payload.voice_preferences is not None
+        else (session.voice_preferences or user.courtroom_voice_preferences)
+    )
     try:
-        async with httpx.AsyncClient(timeout=settings.elevenlabs_timeout_seconds) as client:
-            voice_response = await client.get(
-                f"https://api.elevenlabs.io/v1/voices/{voice_id}",
-                headers={"xi-api-key": settings.elevenlabs_api_key},
-            )
-            voice_response.raise_for_status()
-            voice_data = voice_response.json()
-            if not isinstance(voice_data, dict):
-                raise ValueError("ElevenLabs returned invalid voice metadata")
-            verified_languages = voice_data.get("verified_languages") or []
-            languages = {
-                str(item.get("language") or "").lower()
-                for item in verified_languages
-                if isinstance(item, dict)
-            }
-            if not {"en", "hi"}.issubset(languages):
-                raise HTTPException(
-                    status_code=422,
-                    detail="This role's ElevenLabs voice must be verified for both English and Hindi.",
-                )
-            response = await client.post(
-                f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
-                params={"output_format": "mp3_44100_128"},
-                headers={"xi-api-key": settings.elevenlabs_api_key, "Content-Type": "application/json"},
-                json={"text": payload.text.strip(), "model_id": settings.elevenlabs_tts_model},
-            )
-        response.raise_for_status()
-        if not response.content or not response.headers.get("content-type", "").startswith("audio/"):
-            raise ValueError("ElevenLabs returned an invalid audio response")
-        return {"audio_base64": base64.b64encode(response.content).decode("ascii"), "mime_type": response.headers.get("content-type", "audio/mpeg")}
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("ElevenLabs synthesis failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="ElevenLabs could not create audio for this reply. Read it as text or try again.") from exc
+        return await courtroom_voice_provider.generate_audio(
+            session_id=str(session_id),
+            text=payload.text.strip(),
+            voice_config=cfg,
+            role=payload.voice_role,
+            turn_id=payload.turn_id,
+            detected_language=None if payload.detected_language == "unknown" else payload.detected_language,
+        )
+    except Exception as exc:
+        logger.warning("Adaptive Indian speech synthesis failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Voice synthesis failed for this reply. Read it as text or retry.",
+        ) from exc
+
+
+@router.post("/{case_id}/courtroom/sessions/{session_id}/voice/interrupt")
+async def interrupt_courtroom_speech(
+    case_id: UUID,
+    session_id: UUID,
+    turn_id: str | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await _authorized_voice_session(case_id, session_id, user, db)
+    return await courtroom_voice_provider.interrupt_audio(str(session_id), turn_id=turn_id)
 
 
 async def _close_llm(llm: Any) -> None:
@@ -390,6 +325,22 @@ async def create_courtroom_session(
         "confidence_score": 1.0,
     }
 
+    voice_prefs = normalize_voice_config(
+        payload.voice_preferences.model_dump()
+        if payload.voice_preferences is not None
+        else user.courtroom_voice_preferences
+    )
+    session_cfg = {
+        "rounds_count": payload.rounds_count,
+        "round_seconds": payload.round_seconds,
+        "participants": payload.participants or {
+            "judge": True,
+            "opposing_counsel": True,
+            "witness": True,
+            "legal_research": True,
+            "court_clerk": True,
+        },
+    }
     session = CourtroomSession(
         id=uuid4(),
         case_id=case_id,
@@ -397,15 +348,21 @@ async def create_courtroom_session(
         position=payload.position,
         status="in_progress",
         rounds=[initial_round],
+        voice_preferences=voice_prefs,
+        session_config=session_cfg,
     )
+    user.courtroom_voice_preferences = voice_prefs
     try:
         db.add(session)
+        db.add(user)
         add_courtroom_audit_event(
             db, user_id=user.id, case_id=case_id, session_id=session.id,
             action="courtroom_session_created", status="success",
+            detail={"rounds_count": payload.rounds_count, "voice_gender": voice_prefs["voice_gender"], "accent": voice_prefs["accent"]},
         )
         await db.commit()
         await db.refresh(session)
+        await courtroom_voice_provider.start_session(str(session.id), voice_prefs)
     except SQLAlchemyError as exc:
         await db.rollback()
         logger.exception("Courtroom session creation failed.")
@@ -414,6 +371,28 @@ async def create_courtroom_session(
             detail="Unable to create the courtroom session. Please try again.",
         ) from exc
 
+    return session
+
+
+@router.patch(
+    "/{case_id}/courtroom/sessions/{session_id}/voice-preferences",
+    response_model=CourtroomSessionResponse,
+)
+async def update_session_voice_preferences(
+    case_id: UUID,
+    session_id: UUID,
+    payload: CourtroomVoicePreferences,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourtroomSession:
+    """Update voice preferences mid-hearing without restarting the courtroom session."""
+    session = await _authorized_voice_session(case_id, session_id, user, db)
+    norm = normalize_voice_config(payload.model_dump())
+    session.voice_preferences = norm
+    user.courtroom_voice_preferences = norm
+    await courtroom_voice_provider.update_session_config(str(session_id), norm)
+    await db.commit()
+    await db.refresh(session)
     return session
 
 
@@ -926,8 +905,12 @@ async def courtroom_live_voice_websocket(
             "legal_issues": case.legal_issues,
             "description": case.description,
             "session_id": str(session_id),
+            "user_id": str(user.id),
             "user_role": session.position,
+            "voice_preferences": normalize_voice_config(session.voice_preferences or user.courtroom_voice_preferences),
+            "session_config": session.session_config or {},
         }
+        await courtroom_voice_provider.start_session(str(session_id), case_data["voice_preferences"])
 
     # Fetch or initialize environment
     env = _active_courtroom_environments.get(str(session_id))

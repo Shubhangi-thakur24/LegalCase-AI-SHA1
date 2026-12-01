@@ -1,11 +1,20 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../store.jsx'
 import { PRESETS, CUSTOM_TEMPLATE, FICTIONAL_NOTICE } from '../data/presets.js'
+import { casesApi } from '@/api/cases'
+import { documentsApi } from '@/api/documents'
+import { courtroomApi } from '@/api/courtroom'
 import { StageHead } from '../components/Chrome.jsx'
 import { MarkArrow, MarkCheck } from '../components/Marks.jsx'
+import {
+  buildCreateCasePayload,
+  mapBackendCaseToSadar,
+  splitLines,
+} from '../lib/caseAdapter.js'
 
 const EMPTY_CUSTOM = {
   title: '',
+  caseNumber: '',
   petitioner: '',
   respondent: '',
   forum: '',
@@ -15,20 +24,22 @@ const EMPTY_CUSTOM = {
   documents: '',
 }
 
-function splitLines(v) {
-  return String(v || '')
-    .split(/\n+/)
-    .map((s) => s.replace(/^[-•*]\s*/, '').trim())
-    .filter(Boolean)
-}
-
-function CaseRecord({ c, action }) {
+function CaseRecord({ c, action, errorMsg }) {
+  if (!c) return null
   return (
     <>
       <div className="record-head">
-        <span className="eyebrow">On the file</span>
+        <span className="eyebrow">
+          On the file{c.caseNumber ? ` · ${c.caseNumber}` : ''}
+        </span>
         <div className="record-title">{c.title}</div>
         <div className="tiny mt-8">{c.forum}</div>
+        {errorMsg ? (
+          <div className="notice mt-16" style={{ fontSize: 12 }}>
+            <span>!</span>
+            <span>{errorMsg}</span>
+          </div>
+        ) : null}
         {action ? <div className="mt-16">{action}</div> : null}
       </div>
       <div className="record-body">
@@ -77,7 +88,7 @@ function CaseRecord({ c, action }) {
 
         {c.statutes?.length ? (
           <div className="record-section">
-            <span className="k">Statutes on the file</span>
+            <span className="k">Statutes &amp; issues on the file</span>
             <div className="chips">
               {c.statutes.map((s, i) => (
                 <span className="chip" key={i}>
@@ -90,11 +101,11 @@ function CaseRecord({ c, action }) {
 
         {c.documents?.length ? (
           <div className="record-section">
-            <span className="k">Documents</span>
+            <span className="k">Documents &amp; Exhibits</span>
             <div className="v">
               {c.documents.map((d, i) => (
-                <div key={i} style={{ display: 'flex', gap: 10, padding: '3px 0' }}>
-                  <span className="mono" style={{ color: 'var(--brass-dim)', minWidth: 30 }}>
+                <div key={d.id || i} style={{ display: 'flex', gap: 10, padding: '3px 0' }}>
+                  <span className="mono" style={{ color: 'var(--brass-dim)', minWidth: 38 }}>
                     {d.mark}
                   </span>
                   <span className="small" style={{ fontSize: 12 }}>
@@ -141,45 +152,160 @@ function CaseRecord({ c, action }) {
 }
 
 export default function Intake() {
-  const { dispatch } = useStore()
-  const [sel, setSel] = useState(PRESETS[0].id)
+  const { state, dispatch } = useStore()
+  const [sel, setSel] = useState(state.caseId ? `case:${state.caseId}` : PRESETS[0].id)
   const [custom, setCustom] = useState(EMPTY_CUSTOM)
+  const [files, setFiles] = useState([])
+  const [existingCases, setExistingCases] = useState([])
+  const [loadingCases, setLoadingCases] = useState(true)
+  const [loadedCaseDetail, setLoadedCaseDetail] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
 
-  const selected = PRESETS.find((p) => p.id === sel)
+  useEffect(() => {
+    let active = true
+    casesApi
+      .listAll()
+      .then((list) => {
+        if (!active) return
+        setExistingCases(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {
+        if (active) setExistingCases([])
+      })
+      .finally(() => {
+        if (active) setLoadingCases(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!sel.startsWith('case:')) {
+      setLoadedCaseDetail(null)
+      return
+    }
+    const id = sel.slice(5)
+    let active = true
+    Promise.all([
+      casesApi.get(id).catch(() => existingCases.find((x) => x.id === id) || null),
+      documentsApi.list(id).catch(() => []),
+      courtroomApi.listSessions(id).catch(() => []),
+    ]).then(([detail, docs, sessions]) => {
+      if (!active || !detail) return
+      setLoadedCaseDetail({
+        mapped: mapBackendCaseToSadar(detail, docs),
+        sessions,
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [sel, existingCases])
+
+  const selectedPreset = PRESETS.find((p) => p.id === sel)
   const isCustom = sel === 'custom'
+  const isBackendCase = sel.startsWith('case:')
 
   const customCase = useMemo(() => {
     const facts = splitLines(custom.facts)
     return {
       ...CUSTOM_TEMPLATE,
-      title: custom.title.trim() || (custom.petitioner.trim() && custom.respondent.trim()
-        ? `${custom.petitioner.trim()} v. ${custom.respondent.trim()}`
-        : 'Custom matter'),
+      caseNumber: custom.caseNumber.trim() || null,
+      title:
+        custom.title.trim() ||
+        (custom.petitioner.trim() && custom.respondent.trim()
+          ? `${custom.petitioner.trim()} v. ${custom.respondent.trim()}`
+          : 'Custom matter'),
       subject: facts[0] ? facts[0].slice(0, 240) : 'Custom matter entered at intake.',
-      forum: custom.forum.trim() || 'Forum as entered at intake',
-      jurisdiction: custom.forum.trim() || 'Jurisdiction as entered at intake',
-      bench: 'Hon\u2019ble Bench',
+      forum: custom.forum.trim() || 'High Court — Original Jurisdiction',
+      jurisdiction: custom.forum.trim() || 'Indian Court',
+      bench: "Hon'ble Bench",
       parties: {
-        petitioner: { name: custom.petitioner.trim() || 'Petitioner', role: '' },
-        respondent: { name: custom.respondent.trim() || 'Respondent', role: '' },
+        petitioner: { name: custom.petitioner.trim() || 'Petitioner', role: 'Petitioner' },
+        respondent: { name: custom.respondent.trim() || 'Respondent', role: 'Respondent' },
       },
       facts,
       relief: splitLines(custom.relief),
       statutes: splitLines(custom.statutes),
-      documents: splitLines(custom.documents).map((label, i) => ({ mark: `D-${i + 1}`, label })),
+      issues: splitLines(custom.statutes),
+      documents: [
+        ...splitLines(custom.documents).map((label, i) => ({ mark: `D-${i + 1}`, label })),
+        ...files.map((f, i) => ({ mark: `F-${i + 1}`, label: f.name })),
+      ],
       authorities: [],
       witnesses: [],
     }
-  }, [custom])
+  }, [custom, files])
 
-  const customValid = custom.facts.trim().length >= 40
+  const customValid = custom.facts.trim().length >= 25 && (custom.title.trim() || custom.petitioner.trim())
 
-  const takeBrief = () => {
-    if (isCustom) {
-      if (!customValid) return
-      dispatch({ type: 'SET_CASE', caseData: customCase, caseKind: 'custom' })
-    } else if (selected) {
-      dispatch({ type: 'SET_CASE', caseData: selected, caseKind: 'preset' })
+  const takeBrief = async () => {
+    setErrorMsg('')
+    if (isBackendCase && loadedCaseDetail?.mapped) {
+      dispatch({ type: 'SET_SESSION_HISTORY', sessions: loadedCaseDetail.sessions || [] })
+      dispatch({
+        type: 'SET_CASE',
+        caseId: loadedCaseDetail.mapped.caseId,
+        caseData: loadedCaseDetail.mapped,
+        caseKind: 'backend',
+        documents: loadedCaseDetail.mapped.documents,
+      })
+      return
+    }
+
+    const baseCase = isCustom ? customCase : selectedPreset
+    if (!baseCase) return
+    if (isCustom && !customValid) return
+
+    setSubmitting(true)
+    try {
+      const payload = buildCreateCasePayload(baseCase)
+      if (custom.caseNumber.trim() && isCustom) payload.caseNumber = custom.caseNumber.trim()
+      const created = await casesApi.create(payload)
+      const uploadedDocs = []
+      if (isCustom && files.length) {
+        for (const f of files) {
+          try {
+            const doc = await documentsApi.upload(created.id, f)
+            uploadedDocs.push(doc)
+          } catch {
+            /* preserve remaining uploads */
+          }
+        }
+      }
+      const mapped = mapBackendCaseToSadar(created, uploadedDocs)
+      const finalCase = {
+        ...baseCase,
+        ...mapped,
+        witnesses: baseCase.witnesses || [],
+        authorities: baseCase.authorities || [],
+        statutes: baseCase.statutes?.length ? baseCase.statutes : mapped.statutes,
+        documents: mapped.documents?.length ? mapped.documents : baseCase.documents,
+      }
+      dispatch({
+        type: 'SET_CASE',
+        caseId: created.id,
+        caseData: finalCase,
+        caseKind: isCustom ? 'custom' : 'preset',
+        documents: finalCase.documents,
+      })
+    } catch (err) {
+      setErrorMsg(
+        err?.message
+          ? `Saved locally for rehearsal (${err.message}).`
+          : 'Backend case sync unavailable — continuing with local chamber record.',
+      )
+      dispatch({
+        type: 'SET_CASE',
+        caseId: null,
+        caseData: baseCase,
+        caseKind: isCustom ? 'custom' : 'preset',
+        documents: baseCase.documents || [],
+      })
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -189,23 +315,60 @@ export default function Intake() {
         n={1}
         kicker="Stage one"
         title="What is on the file?"
-        note="Choose a matter from the docket or set out your own. Everything downstream — the agents, the Bench, the witness — reads only what you put on the record here."
+        note="Select an existing LegalCase matter, pick a prepared chamber brief, or file a new matter with supporting documents."
       >
-        <p className="lede mt-16" style={{ maxWidth: '62ch' }}>
-          Three matters are drawn from the ordinary business of Indian courts: a writ against a
-          restraint on publication, an interim application against a bank guarantee, and a title
-          suit with an injunction application.
+        <p className="lede mt-16" style={{ maxWidth: '64ch' }}>
+          Your uploaded documents, pleadings, and statutory provisions remain accessible in the left
+          chamber panel throughout the hearing.
         </p>
       </StageHead>
 
       <div className="intake-grid">
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-            <span className="eyebrow">The docket</span>
-            <span className="tiny">{PRESETS.length} matters · 1 custom</span>
+            <span className="eyebrow">
+              The docket
+              {existingCases.length ? ` · ${existingCases.length} case files` : ''}
+            </span>
+            <span className="tiny">
+              {loadingCases ? 'Loading docket…' : `${existingCases.length} active · ${PRESETS.length} briefs · 1 custom`}
+            </span>
           </div>
 
           <div className="preset-list">
+            {existingCases.slice(0, 6).map((c, i) => {
+              const key = `case:${c.id}`
+              return (
+                <button
+                  key={c.id}
+                  className={`preset${sel === key ? ' active' : ''}`}
+                  onClick={() => setSel(key)}
+                >
+                  <span className="preset-num">C{i + 1}</span>
+                  <span className="preset-main">
+                    <span className="preset-tag">
+                      {c.caseNumber ? `${c.caseNumber} · ` : ''}
+                      {c.caseType || 'Case File'}
+                    </span>
+                    <span className="preset-label">{c.title}</span>
+                    <span className="preset-blurb">
+                      {c.description || 'Existing matter from your LegalCase workspace.'}
+                    </span>
+                    <span className="preset-meta">
+                      <span>{c.court || 'Court on record'}</span>
+                      <span>{c.documentCount ?? 0} documents</span>
+                      <span>{c.status || 'Active'}</span>
+                    </span>
+                  </span>
+                  {sel === key ? (
+                    <MarkCheck className="preset-mark" />
+                  ) : (
+                    <MarkArrow className="preset-mark" />
+                  )}
+                </button>
+              )
+            })}
+
             {PRESETS.map((p, i) => (
               <button
                 key={p.id}
@@ -235,13 +398,13 @@ export default function Intake() {
               className={`preset${isCustom ? ' active' : ''}`}
               onClick={() => setSel('custom')}
             >
-              <span className="preset-num">04</span>
+              <span className="preset-num">+</span>
               <span className="preset-main">
-                <span className="preset-tag">Custom</span>
-                <span className="preset-label">Set out your own matter</span>
+                <span className="preset-tag">Manual Intake</span>
+                <span className="preset-label">Create a new courtroom matter</span>
                 <span className="preset-blurb">
-                  Enter the facts, the forum, the relief and the provisions. The five agents will
-                  build their analysis from nothing but your record.
+                  Enter parties, case number, facts, provisions, and upload case documents into the
+                  live courtroom record.
                 </span>
               </span>
               {isCustom ? <MarkCheck className="preset-mark" /> : <MarkArrow className="preset-mark" />}
@@ -258,9 +421,32 @@ export default function Intake() {
             <div className="panel pad">
               <div className="panel-head">
                 <h3>New matter</h3>
-                <span className="tiny">{customValid ? 'Ready' : 'Facts required'}</span>
+                <span className="tiny">{customValid ? 'Ready' : 'Title & facts required'}</span>
               </div>
               <div className="form-grid">
+                <div className="two-col">
+                  <div className="field">
+                    <label htmlFor="c-title">Case title</label>
+                    <input
+                      id="c-title"
+                      className="input"
+                      placeholder="e.g. Sharma Exports v. Metro Bank"
+                      value={custom.title}
+                      onChange={(e) => setCustom({ ...custom, title: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="c-num">Case number (optional)</label>
+                    <input
+                      id="c-num"
+                      className="input"
+                      placeholder="e.g. W.P.(C) 4120/2025"
+                      value={custom.caseNumber}
+                      onChange={(e) => setCustom({ ...custom, caseNumber: e.target.value })}
+                    />
+                  </div>
+                </div>
+
                 <div className="two-col">
                   <div className="field">
                     <label htmlFor="p-name">Petitioner / plaintiff</label>
@@ -296,18 +482,27 @@ export default function Intake() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="facts">Facts of the matter</label>
+                  <label htmlFor="facts">Facts &amp; narrative</label>
                   <textarea
                     id="facts"
                     className="textarea"
-                    style={{ minHeight: 140 }}
-                    placeholder="One fact per line. Give dates, documents and the act complained of."
+                    style={{ minHeight: 120 }}
+                    placeholder="One fact per line. Give dates, notices, orders, and events."
                     value={custom.facts}
                     onChange={(e) => setCustom({ ...custom, facts: e.target.value })}
                   />
-                  <span className="hint">
-                    {custom.facts.trim().length} characters · the agents read this line by line
-                  </span>
+                  <span className="hint">{custom.facts.trim().length} characters</span>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="statutes">Statutes, issues &amp; provisions</label>
+                  <textarea
+                    id="statutes"
+                    className="textarea"
+                    placeholder="One provision per line, e.g. Negotiable Instruments Act — Section 138"
+                    value={custom.statutes}
+                    onChange={(e) => setCustom({ ...custom, statutes: e.target.value })}
+                  />
                 </div>
 
                 <div className="field">
@@ -322,40 +517,43 @@ export default function Intake() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="statutes">Statutes &amp; provisions</label>
-                  <textarea
-                    id="statutes"
-                    className="textarea"
-                    placeholder="One provision per line, e.g. Constitution of India — Art. 21"
-                    value={custom.statutes}
-                    onChange={(e) => setCustom({ ...custom, statutes: e.target.value })}
+                  <label htmlFor="case-files">Upload case documents (PDF / TXT / DOCX)</label>
+                  <input
+                    id="case-files"
+                    type="file"
+                    multiple
+                    accept=".pdf,.txt,.md,.doc,.docx"
+                    className="input"
+                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
                   />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="documents">Documents on record</label>
-                  <textarea
-                    id="documents"
-                    className="textarea"
-                    style={{ minHeight: 70 }}
-                    placeholder="One document per line."
-                    value={custom.documents}
-                    onChange={(e) => setCustom({ ...custom, documents: e.target.value })}
-                  />
+                  {files.length ? (
+                    <span className="hint">{files.length} file(s) queued for case workspace</span>
+                  ) : null}
                 </div>
               </div>
 
-              <button className="btn mt-24" style={{ width: '100%' }} onClick={takeBrief} disabled={!customValid}>
-                Take the brief
+              <button
+                className="btn mt-24"
+                style={{ width: '100%' }}
+                onClick={takeBrief}
+                disabled={!customValid || submitting}
+              >
+                {submitting ? 'Filing matter…' : 'Take the brief'}
                 <MarkArrow className="ic" />
               </button>
             </div>
           ) : (
             <CaseRecord
-              c={selected}
+              c={isBackendCase ? loadedCaseDetail?.mapped : selectedPreset}
+              errorMsg={errorMsg}
               action={
-                <button className="btn" style={{ width: '100%' }} onClick={takeBrief}>
-                  Take the brief
+                <button
+                  className="btn"
+                  style={{ width: '100%' }}
+                  onClick={takeBrief}
+                  disabled={submitting || (isBackendCase && !loadedCaseDetail?.mapped)}
+                >
+                  {submitting ? 'Preparing chamber record…' : 'Take the brief'}
                   <MarkArrow className="ic" />
                 </button>
               }

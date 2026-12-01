@@ -32,6 +32,7 @@ export function toAuthUser(raw: Record<string, unknown>): AuthUser {
   return {
     id: String(raw.id ?? ""),
     email: String(raw.email ?? ""),
+    pendingEmail: (raw.pending_email as string | undefined) ?? undefined,
     fullName: String(raw.full_name ?? raw.fullName ?? ""),
     role,
     rawRole: roleStr,

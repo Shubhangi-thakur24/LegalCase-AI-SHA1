@@ -16,9 +16,15 @@ services:
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
-      - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - KODEKEY_API_KEY=${KODEKEY_API_KEY:-}
+      - KODEKEY_BASE_URL=${KODEKEY_BASE_URL:-https://api.ai.kodekloud.com/v1}
+      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-haiku-5-5}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-45}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
       - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:3000}
       - AUTH_DELIVERY_PREVIEW_ENABLED=${AUTH_DELIVERY_PREVIEW_ENABLED:-true}

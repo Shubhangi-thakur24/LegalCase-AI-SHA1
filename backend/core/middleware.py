@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import datetime, timezone
 from contextvars import ContextVar
 from typing import Callable
 from uuid import UUID
@@ -94,6 +95,32 @@ class StructuredLoggingMiddleware(BaseHTTPMiddleware):
                 request_id,
             )
             raise
+
+
+class APIMetricsMiddleware(BaseHTTPMiddleware):
+    """Persist low-sensitivity API timing/status metrics without request payloads."""
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        if not request.url.path.startswith("/api/") or request.url.path.startswith("/api/v1/health"):
+            return await call_next(request)
+        started = time.perf_counter()
+        response = None
+        try:
+            response = await call_next(request)
+            return response
+        finally:
+            try:
+                from backend.database.models.api_request_metric import APIRequestMetric
+                from backend.database.session import SessionLocal
+                route = getattr(request.scope.get("route"), "path", "<unmatched>")[:200]
+                async with SessionLocal() as db:
+                    db.add(APIRequestMetric(route=route, method=request.method[:10],
+                        status_code=response.status_code if response else 500,
+                        duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                        request_id=getattr(request.state, "request_id", "-")[:64],
+                        created_at=datetime.now(timezone.utc)))
+                    await db.commit()
+            except Exception as exc:
+                logger.warning("API metrics write failed (%s)", type(exc).__name__)
 
 
 class AuthenticationMiddleware(BaseHTTPMiddleware):

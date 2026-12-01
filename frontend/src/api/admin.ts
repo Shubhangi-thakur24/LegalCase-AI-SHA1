@@ -48,6 +48,11 @@ export interface AdminAnalyticsResponse {
   customerAnalytics: AdminCustomerAnalytics;
 }
 
+export interface AdminTrendPoint {
+  date: string; registrations: number; cases: number; documents: number; activity: number;
+}
+export interface ApiPerformance { days: number; sample_count: number; request_volume: number; success_count: number; error_count: number; average_latency_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; daily: Array<{ date: string; requests: number; average_latency_ms: number }>; status_codes: Array<{ status: number; count: number }>; services: Array<{ route: string; requests: number; errors: number; error_rate: number }> }
+
 export interface CustomerItem {
   id: string;
   email: string;
@@ -83,6 +88,8 @@ export interface ApiHealthItem {
 export const adminApi = {
   overview: () => request<AdminOverview>("/admin/overview"),
   analytics: () => request<AdminAnalyticsResponse>("/admin/analytics"),
+  trends: (days: 7 | 30 | 90) => request<{ days: number; items: AdminTrendPoint[] }>(`/admin/analytics/trends?days=${days}`),
+  performance: (days: 7 | 30 | 90) => request<ApiPerformance>(`/admin/analytics/performance?days=${days}`),
   customers: (params: { search?: string; role?: string; professionalRole?: string; isActive?: boolean; limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.search?.trim()) qs.set("search", params.search.trim());

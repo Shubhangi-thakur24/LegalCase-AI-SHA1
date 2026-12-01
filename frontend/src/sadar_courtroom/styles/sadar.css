@@ -377,9 +377,42 @@
 
 /* ------------------------------------------------------------------- main */
 
+.sadar-root.in-court-shell {
+  position: fixed;
+  top: 64px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 0;
+  height: calc(100vh - 64px);
+  max-height: calc(100vh - 64px);
+  z-index: 25;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sadar-root.in-court-shell .app {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sadar-root.in-court-shell .appbar {
+  position: static;
+  flex: none;
+  height: 44px;
+  padding: 0 clamp(14px, 2vw, 24px);
+}
+
 .sadar-root .main.in-court {
-  padding-top: 14px;
-  padding-bottom: 40px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px clamp(14px, 2vw, 24px) 10px;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .sadar-root .main.in-court .stage-head {
@@ -1522,14 +1555,206 @@
 
 /* --------------------------------------------------------------- courtroom */
 
+.sadar-root .court-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 8px;
+}
+
+.sadar-root .turn-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--brass);
+  background: rgba(169, 139, 91, 0.14);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.sadar-root .turn-banner.speaking {
+  border-color: var(--seal);
+  background: rgba(138, 43, 27, 0.1);
+  color: var(--seal);
+}
+
+.sadar-root .turn-banner.paused {
+  border-color: var(--rule-strong);
+  background: var(--paper-200);
+  color: rgba(43, 27, 18, 0.72);
+}
+
 .sadar-root .court {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  grid-template-columns: minmax(230px, 265px) minmax(0, 1fr) minmax(340px, 395px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   border: 1px solid var(--ink-900);
   background: var(--ink-900);
-  min-height: 540px;
-  height: clamp(540px, calc(100vh - 252px), 880px);
+  overflow: hidden;
+  position: relative;
+}
+
+.sadar-root .case-panel,
+.sadar-root .stage-wrap,
+.sadar-root .side-panel {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sadar-root .case-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-100);
+  border-right: 1px solid rgba(43, 27, 18, 0.16);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sadar-root .case-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+
+.sadar-root .case-block {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.sadar-root .case-block:last-child {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.sadar-root .doc-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-top: 4px;
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.45);
+  font-size: 11.5px;
+  color: var(--ink-900);
+  cursor: pointer;
+}
+
+.sadar-root .doc-row:hover {
+  border-color: var(--brass);
+  background: var(--paper-200);
+}
+
+.sadar-root .chat-bubble {
+  max-width: 94%;
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.62);
+  border-radius: 4px;
+  animation: rise 0.25s ease both;
+}
+
+.sadar-root .chat-bubble.user {
+  margin-left: auto;
+  background: rgba(43, 27, 18, 0.92);
+  color: var(--paper-100);
+  border-color: var(--ink-900);
+}
+
+.sadar-root .chat-bubble.user .t-text,
+.sadar-root .chat-bubble.user .t-who .name,
+.sadar-root .chat-bubble.user .t-who .stamp {
+  color: var(--paper-100);
+}
+
+.sadar-root .chat-bubble.judge {
+  border-left: 3px solid var(--seal);
+}
+
+.sadar-root .chat-bubble.opposing_counsel,
+.sadar-root .chat-bubble.opposing {
+  border-left: 3px solid var(--brass-dim);
+}
+
+.sadar-root .chat-bubble.legal_research {
+  border-left: 3px solid #3f624d;
+}
+
+.sadar-root .chat-bubble.witness {
+  border-left: 3px solid var(--ink-800);
+}
+
+.sadar-root .badge-mini {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  padding: 1px 5px;
+  border: 1px solid var(--rule-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+
+.sadar-root .court-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 0 0;
+}
+
+.sadar-root .chambers-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(460px, 100%);
+  background: var(--paper-100);
+  border-left: 2px solid var(--ink-900);
+  box-shadow: -12px 0 36px rgba(20, 12, 8, 0.35);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sadar-root .doc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 12, 8, 0.65);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.sadar-root .doc-modal {
+  width: min(820px, 100%);
+  max-height: 86vh;
+  background: var(--paper-100);
+  border: 1px solid var(--ink-900);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .sadar-root .stage-wrap {
@@ -1652,6 +1877,7 @@
 
 .sadar-root .shots {
   display: flex;
+  flex-wrap: wrap;
   gap: 0;
   border: 1px solid rgba(246, 239, 228, 0.2);
   background: rgba(20, 12, 8, 0.5);
@@ -1659,9 +1885,9 @@
 }
 
 .sadar-root .shots button {
-  padding: 7px 11px;
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  padding: 5px 8px;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   font-weight: 600;
   color: rgba(246, 239, 228, 0.6);
@@ -2399,11 +2625,23 @@
 
 @media (max-width: 1180px) {
 
-  .sadar-root .court {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(380px, 52vh) minmax(360px, 1fr);
+  .sadar-root.in-court-shell {
     height: auto;
     max-height: none;
+    overflow: visible;
+  }
+
+  .sadar-root .court {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(380px, 52vh) minmax(360px, 1fr);
+    height: auto;
+    max-height: none;
+  }
+
+  .sadar-root .case-panel {
+    border-right: 0;
+    border-bottom: 1px solid rgba(43, 27, 18, 0.16);
+    max-height: 280px;
   }
 
   .sadar-root .side-panel {

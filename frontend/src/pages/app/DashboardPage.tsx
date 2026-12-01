@@ -3,17 +3,13 @@ import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
-  BarChart3,
   BookOpen,
   ChevronRight,
   Clock3,
-  FileCheck2,
-  FilePlus2,
   FileSearch,
   FileText,
   FolderOpen,
   Landmark,
-  Library,
   MessageSquareText,
   PenTool,
   Plus,
@@ -31,8 +27,10 @@ import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useResource } from "@/hooks/useResource";
 import { resolveCaseSubroute } from "@/components/layout/navigation";
+import { SERVICE_REGISTRY } from "@/components/layout/serviceRegistry";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { DashboardLoading } from "@/components/dashboard/DashboardLoading";
+import { LegalNewsSection } from "@/components/dashboard/LegalNewsSection";
 import { CaseStatus } from "@/components/legal/Badges";
 import { ActivityList } from "@/components/legal/Lists";
 import { ButtonLink } from "@/components/ui/Button";
@@ -160,10 +158,10 @@ export default function DashboardPage() {
   ];
 
   const shortcuts = [
-    { label: "Legal Drafting", detail: "Editor & templates", to: "/drafting", Icon: FilePlus2 },
-    { label: "Case Analysis", detail: "Issues, risk & precedents", to: caseAnalysisTo, Icon: BarChart3 },
-    { label: "Legal Research", detail: "AI & statutory lookup", to: "/research", Icon: Library },
-    { label: "Document Management", detail: "All uploaded case files", to: "/documents", Icon: FileCheck2 },
+    { ...SERVICE_REGISTRY.find((service) => service.id === "editor")!, label: "Legal Drafting", detail: "Editor & templates" },
+    { ...SERVICE_REGISTRY.find((service) => service.id === "case_analysis")!, to: caseAnalysisTo, label: "Case Analysis", detail: "Issues, risk & precedents" },
+    { ...SERVICE_REGISTRY.find((service) => service.id === "research")!, label: "Legal Research", detail: "AI & statutory lookup" },
+    { ...SERVICE_REGISTRY.find((service) => service.id === "documents")!, label: "Document Management", detail: "All uploaded case files" },
   ];
 
   const initiallyLoading = dataServiceConnected && cases.status === "loading" && cases.data === undefined;
@@ -763,6 +761,7 @@ export default function DashboardPage() {
               ))}
             </div>
           </section>
+          <LegalNewsSection />
         </div>
       )}
     </ContentContainer>

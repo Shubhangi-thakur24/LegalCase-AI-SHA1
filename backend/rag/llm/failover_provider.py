@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import logging
 import time
+import uuid
 from typing import Any, AsyncIterator
 
 logger = logging.getLogger(__name__)
@@ -37,44 +38,9 @@ class FailoverLLM:
     def _mark_primary_rate_limited(self, reason: str) -> None:
         self._primary_disabled_until = time.time() + self.cooldown_seconds
         logger.warning(
-            "Primary LLM marked on cooldown for %ds due to token/quota limit: %s",
-            self.cooldown_seconds,
-            reason,
+            "Primary LLM marked on cooldown.",
+            extra={"cooldown_seconds": self.cooldown_seconds, "failure_type": reason},
         )
-
-    @staticmethod
-    def _is_failover_trigger(exc: Exception) -> bool:
-        """Identify token limit, rate limit, quota, context window, or provider outages."""
-        err_str = str(exc).lower()
-        triggers = (
-            "429",
-            "422",
-            "rate limit",
-            "rate_limit",
-            "token limit",
-            "tokens per minute",
-            "tpm",
-            "quota",
-            "exhausted",
-            "budget",
-            "exceededbudget",
-            "over budget",
-            "insufficient_quota",
-            "credit",
-            "payment",
-            "402",
-            "401",
-            "403",
-            "context_length_exceeded",
-            "maximum context length",
-            "500",
-            "503",
-            "502",
-            "unavailable",
-            "connection refused",
-            "timeout",
-        )
-        return any(t in err_str for t in triggers)
 
     async def generate_with_messages(
         self,
@@ -85,27 +51,45 @@ class FailoverLLM:
         response_format: dict[str, Any] | None = None,
     ) -> str:
         if not self._is_primary_on_cooldown():
+            started = time.perf_counter()
             try:
-                return await self.primary.generate_with_messages(
+                answer = await self.primary.generate_with_messages(
                     messages,
                     max_tokens=max_tokens,
                     temperature=temperature,
                     response_format=response_format,
                 )
+                if not isinstance(answer, str) or not answer.strip():
+                    raise RuntimeError("The primary provider returned an empty response.")
+                logger.info("LLM completion succeeded.", extra={
+                    "provider": type(self.primary).__name__, "model": getattr(self.primary, "model", None),
+                    "fallback_used": False, "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                })
+                return answer
             except Exception as exc:
-                if self._is_failover_trigger(exc):
-                    self._mark_primary_rate_limited(str(exc))
-                else:
-                    logger.warning("Primary LLM non-quota error: %s. Engaging Gemini fallback.", exc)
-                    self._mark_primary_rate_limited(str(exc))
+                self._mark_primary_rate_limited(type(exc).__name__)
 
         logger.info("Routing LLM request to fallback provider (%s)", getattr(self.fallback, "model", "gemini"))
-        return await self.fallback.generate_with_messages(
-            messages,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            response_format=response_format,
-        )
+        request_id = uuid.uuid4().hex
+        started = time.perf_counter()
+        try:
+            answer = await self.fallback.generate_with_messages(
+                messages, max_tokens=max_tokens, temperature=temperature,
+                response_format=response_format,
+            )
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("The fallback provider returned an empty response.")
+            logger.info("LLM completion succeeded.", extra={
+                "provider": type(self.fallback).__name__, "model": getattr(self.fallback, "model", None),
+                "fallback_used": True, "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+            })
+            return answer
+        except Exception as exc:
+            logger.error("LLM providers unavailable.", extra={
+                "request_id": request_id, "primary_failure": "provider_error",
+                "fallback_failure": type(exc).__name__,
+            })
+            raise RuntimeError(f"LLM providers unavailable. Reference: {request_id}") from None
 
     async def stream_with_messages(
         self,
@@ -116,38 +100,55 @@ class FailoverLLM:
     ) -> AsyncIterator[str]:
         """Stream token deltas from primary or failover directly to fallback."""
         streamed_any = False
+        started = time.perf_counter()
         if not self._is_primary_on_cooldown() and hasattr(self.primary, "stream_with_messages"):
             try:
                 async for chunk in self.primary.stream_with_messages(
                     messages, max_tokens=max_tokens, temperature=temperature
                 ):
-                    streamed_any = True
-                    yield chunk
+                    if chunk:
+                        streamed_any = True
+                        yield chunk
                 if streamed_any:
+                    logger.info("LLM stream completed.", extra={
+                        "provider": type(self.primary).__name__, "model": getattr(self.primary, "model", None),
+                        "fallback_used": False, "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                    })
                     return
             except Exception as exc:
-                if self._is_failover_trigger(exc):
-                    self._mark_primary_rate_limited(str(exc))
-                else:
-                    logger.warning("Primary LLM streaming error: %s. Engaging fallback.", exc)
-                    self._mark_primary_rate_limited(str(exc))
+                self._mark_primary_rate_limited(type(exc).__name__)
                 if streamed_any:
-                    # Tokens were already emitted; do not repeat from scratch via fallback
-                    logger.warning("Primary LLM aborted mid-stream; preserving streamed content.")
-                    return
+                    raise RuntimeError("Primary LLM stream ended after partial output.") from exc
 
         logger.info("Routing streaming LLM request to fallback provider (%s)", getattr(self.fallback, "model", "gemini"))
         if hasattr(self.fallback, "stream_with_messages"):
-            async for chunk in self.fallback.stream_with_messages(
-                messages, max_tokens=max_tokens, temperature=temperature
-            ):
-                yield chunk
+            fallback_started = time.perf_counter()
+            fallback_streamed = False
+            try:
+                async for chunk in self.fallback.stream_with_messages(
+                    messages, max_tokens=max_tokens, temperature=temperature
+                ):
+                    fallback_streamed = bool(chunk) or fallback_streamed
+                    yield chunk
+                if not fallback_streamed:
+                    raise RuntimeError("The fallback provider returned an empty stream.")
+                logger.info("LLM stream completed.", extra={
+                    "provider": type(self.fallback).__name__, "model": getattr(self.fallback, "model", None),
+                    "fallback_used": True, "latency_ms": round((time.perf_counter() - fallback_started) * 1000, 2),
+                })
+            except Exception as exc:
+                request_id = uuid.uuid4().hex
+                logger.error("LLM streaming providers unavailable.", extra={
+                    "request_id": request_id, "fallback_failure": type(exc).__name__,
+                })
+                raise RuntimeError(f"LLM providers unavailable. Reference: {request_id}") from None
         elif hasattr(self.fallback, "generate_with_messages"):
             full_text = await self.fallback.generate_with_messages(
                 messages, max_tokens=max_tokens, temperature=temperature
             )
-            if full_text:
-                yield full_text
+            if not isinstance(full_text, str) or not full_text.strip():
+                raise RuntimeError("The fallback provider returned an empty response.")
+            yield full_text
 
     async def generate(self, prompt: str) -> str:
         return await self.generate_with_messages([{"role": "user", "content": prompt}])

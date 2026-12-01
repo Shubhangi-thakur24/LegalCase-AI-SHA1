@@ -30,8 +30,8 @@ def _drive(coro):
         return exc.value
 
 
-def test_kodekey_limit_shifts_immediately_to_gemini_without_sleep(monkeypatch):
-    """Rate-limit / quota HTTP errors break retries immediately and fail over to Gemini."""
+def test_kodekey_rate_limit_retries_then_fails_over(monkeypatch):
+    """Bounded retries are attempted before switching providers on rate limits."""
     sleep_calls = []
 
     async def fake_sleep(s):
@@ -65,7 +65,7 @@ def test_kodekey_limit_shifts_immediately_to_gemini_without_sleep(monkeypatch):
     failover = FailoverLLM(primary=primary, fallback=StubGemini(), cooldown_seconds=0.0)
     out = _drive(failover.generate_with_messages([{"role": "user", "content": "Test"}]))
     assert out == "Live Gemini response"
-    assert sleep_calls == [], f"Expected zero retry sleep on quota error, got {sleep_calls}"
+    assert len(sleep_calls) == primary.max_retries, f"Expected bounded backoff, got {sleep_calls}"
 
 
 def test_no_synthetic_fallback_in_case_chat_and_case_analyzer():
