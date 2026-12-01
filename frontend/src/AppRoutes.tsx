@@ -122,6 +122,7 @@ export default function AppRoutes() {
           <Route path="team" element={<CaseTeamPage />} />
           <Route path="timeline" element={<CaseTimelinePage />} />
           <Route path="editor" element={<LegalEditorPage />} />
+          <Route path="editor/:documentId" element={<LegalEditorPage />} />
           <Route path="documents/:documentId" element={<DocumentViewerPage />} />
           <Route path="chat" element={<CaseChatPage />} />
           <Route path="analysis" element={<CaseAnalysisPage />} />
@@ -136,7 +137,9 @@ export default function AppRoutes() {
         <Route path="/research-workspace" element={<LegalResearchWorkspacePage />} />
         <Route path="/research-archive" element={<ResearchPage />} />
         <Route path="/library" element={<LegalLibraryPage />} />
-        <Route path="/drafting" element={<LegalEditorPage />} />
+        <Route path="/drafting" element={<LegalEditorPage initialView="recent" />} />
+        <Route path="/drafting/all" element={<LegalEditorPage initialView="all" />} />
+        <Route path="/drafting/doc/:documentId" element={<LegalEditorPage />} />
         <Route path="/legal-content" element={<LegalContentExplorerPage />} />
         <Route path="/legal-content/read/:sourceId/:documentId" element={<LegalDocumentReaderPage />} />
         <Route path="/laws/:actId/:section" element={<LegalStatuteSectionPage />} />

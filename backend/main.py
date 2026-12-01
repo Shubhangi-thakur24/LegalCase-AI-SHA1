@@ -37,7 +37,7 @@ from backend.api.important_facts import (
 from backend.api.knowledge_graph_build import router as kg_build_router
 from backend.api.knowledge_graph_web import router as kg_web_router
 from backend.api.legal_research import router as legal_research_router
-from backend.api.legal_editor import router as legal_editor_router
+from backend.api.legal_editor import router as legal_editor_router, workspace_router as legal_editor_workspace_router
 from backend.api.ner import router as ner_router
 from backend.api.precedents import router as precedents_router
 from backend.api.similar_cases import router as similar_cases_router
@@ -328,6 +328,7 @@ app.include_router(cases_router)
 app.include_router(case_chat_router)
 app.include_router(chat_stream_router)
 app.include_router(legal_editor_router)
+app.include_router(legal_editor_workspace_router)
 app.include_router(courtroom_router)
 app.include_router(courtroom_voice_router)
 app.include_router(documents_router)

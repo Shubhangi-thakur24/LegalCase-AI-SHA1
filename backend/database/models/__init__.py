@@ -5,6 +5,7 @@ from backend.database.models.case import Case
 from backend.database.models.case_access import CaseAccess
 from backend.database.models.courtroom import CourtroomSession
 from backend.database.models.document import Document, DocumentChunk
+from backend.database.models.legal_document import LegalDocument, LegalDocumentShare
 from backend.database.models.legal_source import LegalSourceImport, LegalSourceSetting
 from backend.database.models.library_catalog import LibraryCatalogDocument
 from backend.database.models.library_upload import LibraryUpload
@@ -35,6 +36,8 @@ __all__ = [
     "Document",
     "DocumentChunk",
     "Highlight",
+    "LegalDocument",
+    "LegalDocumentShare",
     "LegalSourceImport",
     "LegalSourceSetting",
     "LibraryBookmark",
