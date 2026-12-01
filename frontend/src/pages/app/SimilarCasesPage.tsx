@@ -1,10 +1,13 @@
-import { ExternalLink } from "lucide-react";
+import { useState } from "react";
+import { ExternalLink, FileText } from "lucide-react";
+import { resolveLegalDocumentUrl } from "@/api/library";
 import { similarCasesApi } from "@/api/similarCases";
+import { IntegratedLegalReaderModal } from "@/components/research/IntegratedLegalReaderModal";
 import { useResource } from "@/hooks/useResource";
 import { formatDate } from "@/utils/format";
 import { useCase } from "@/components/layout/CaseWorkspaceLayout";
 import { EmptyState, ResourceBoundary } from "@/components/ui/States";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { LegalProvisionBadge, Pill, PrivacyBadge } from "@/components/legal/Badges";
 
 /**
@@ -23,6 +26,23 @@ function RelevanceValue({ value }: { value: number | string | null | undefined }
 export default function SimilarCasesPage() {
   const detail = useCase();
   const resource = useResource((signal) => similarCasesApi.list(detail.id, signal), [detail.id], { subject: "similar cases" });
+  const [readerDocId, setReaderDocId] = useState<string | null>(null);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [resolveError, setResolveError] = useState<string | null>(null);
+
+  const openSimilarCase = async (id: string, title: string, url?: string | null) => {
+    if (!url || resolvingId) return;
+    setResolvingId(id);
+    setResolveError(null);
+    try {
+      const resolved = await resolveLegalDocumentUrl(url, title);
+      setReaderDocId(resolved.doc_id);
+    } catch (err) {
+      setResolveError(err instanceof Error ? err.message : "Could not retrieve original document.");
+    } finally {
+      setResolvingId(null);
+    }
+  };
 
   return (
     <div>
@@ -140,17 +160,29 @@ export default function SimilarCasesPage() {
                           <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">Source</p>
                           <p className="mt-1 text-[12.5px] text-muted">{item.source || "Not provided"}</p>
                           {item.url && (
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              aria-label={`View source ${item.source} in a new tab`}
-                              className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink transition-colors hover:text-brass"
-                            >
-                              View source
-                              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                              <span className="sr-only">(opens in a new tab)</span>
-                            </a>
+                            <div className="mt-2 flex flex-wrap items-center gap-3">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                loading={resolvingId === item.id}
+                                onClick={() => void openSimilarCase(item.id, item.title, item.url)}
+                                leadingIcon={<FileText className="h-3.5 w-3.5" />}
+                              >
+                                Read Original Document
+                              </Button>
+                              <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`View source ${item.source} in a new tab`}
+                                className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink transition-colors hover:text-brass"
+                              >
+                                Open Original Source
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                                <span className="sr-only">(opens in a new tab)</span>
+                              </a>
+                            </div>
                           )}
                         </div>
                       )}
@@ -162,6 +194,14 @@ export default function SimilarCasesPage() {
           )}
         </ResourceBoundary>
       </div>
+      {resolveError && (
+        <p role="alert" className="mt-3 text-sm text-rose-700">{resolveError}</p>
+      )}
+      <IntegratedLegalReaderModal
+        docId={readerDocId}
+        activeCaseId={detail.id}
+        onClose={() => setReaderDocId(null)}
+      />
     </div>
   );
 }

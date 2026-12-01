@@ -23,26 +23,46 @@ AGENT_VOICE_PROFILES: dict[str, dict[str, Any]] = {
     "opposing_counsel": {"label": "Opposing Counsel", "pitch": 1.04, "rate": 1.0},
     "witness": {"label": "Witness", "pitch": 1.12, "rate": 0.96},
     "legal_research": {"label": "Legal Researcher", "pitch": 0.98, "rate": 1.02},
+    "court_clerk": {"label": "Court Clerk", "pitch": 0.96, "rate": 0.98},
+    "evaluator": {"label": "Justice Tula", "pitch": 0.90, "rate": 0.94},
 }
 
 
 class CourtroomLiveVoiceAgent:
-    """Streams courtroom turns through KodeKey and exposes each participant's live activity."""
+    """Streams deterministic judge-orchestrated courtroom turns over WebSocket."""
 
     def __init__(
         self,
         case_context: dict[str, Any],
-        environment: CourtroomEnvironment,
+        environment: CourtroomEnvironment | None = None,
         start_with_init: bool = True,
+        model: str | None = None,
+        voice: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.case_context = case_context
-        self.environment = environment
+        self.environment = environment or CourtroomEnvironment(
+            case_data=case_context,
+            user_role=str(case_context.get("user_role") or "petitioner"),
+        )
         self.start_with_init = start_with_init
+        self.model = model
+        self.voice = voice
+        self.api_key = api_key
         from backend.rag.llm.llm_factory import LLMFactory
 
         self.llm = LLMFactory.create()
         if self.llm is None:
             raise RuntimeError("No LLM provider is configured to start the live courtroom agent.")
+
+    def _select_next_speakers(self, user_text: str) -> list[str]:
+        """Judge-controlled deterministic speaker selection based on hearing stage and query."""
+        lower = user_text.lower()
+        if any(tok in lower for tok in ("witness", "cross-examine", "cross examine", "testify", "deposition")):
+            return ["witness", "judge"]
+        if any(tok in lower for tok in ("clarify", "permission", "my lord", "your honour", "your honor")) and len(user_text.split()) < 18:
+            return ["judge"]
+        return ["opposing_counsel", "judge"]
 
     def _build_system_instruction(self) -> str:
         docket = self.environment.docket
@@ -259,6 +279,31 @@ class CourtroomLiveVoiceAgent:
                 temperature=0.35,
             )
 
+        active_generation_id = 0
+
+        async def _emit_speaker_turn(role_name: str, user_text_for_turn: str, reply: str, hearing_state: str, gen_id: int) -> None:
+            if gen_id != active_generation_id:
+                return
+            turn_id = self.environment.next_turn(role_name, hearing_state, f"{role_name} speaking")
+            await websocket.send_json({"type": "speaker.turn_started", "turn_id": turn_id, "speaker": role_name, "hearing_state": hearing_state})
+            await websocket.send_json({"type": "courtroom.focus_changed", "speaker": role_name, "turn_id": turn_id})
+            self.environment.append_transcript(role_name, reply)
+            await websocket.send_json({"type": "output_transcription", "text": reply, "speaker": role_name, "turn_id": turn_id})
+            if on_turn_completed is not None:
+                await on_turn_completed(role_name, user_text_for_turn, reply)
+            await websocket.send_json({
+                "type": "turn_complete",
+                "turn_id": turn_id,
+                "speaker": role_name,
+                "hearing_state": hearing_state,
+                "voice_profile": AGENT_VOICE_PROFILES.get(role_name, AGENT_VOICE_PROFILES["judge"]),
+                "user_text": user_text_for_turn,
+                "agent_text": reply,
+                "environment": self.environment.to_dict(),
+            })
+            await websocket.send_json({"type": "speaker.turn_completed", "turn_id": turn_id, "speaker": role_name})
+            await websocket.send_json({"type": "agent_status", "agent_id": role_name, "state": "complete"})
+
         try:
             while True:
                 raw_msg = await websocket.receive_text()
@@ -274,17 +319,85 @@ class CourtroomLiveVoiceAgent:
                     await websocket.send_json(
                         {"type": "environment_state", "environment": self.environment.to_dict()}
                     )
-                elif msg_type == "text" and payload.get("text"):
+                elif msg_type == "confirm_ready":
+                    active_generation_id += 1
+                    gen_id = active_generation_id
+                    self.environment.hearing_state = "CEREMONIAL_AFFIRMATION"
+                    msg_text = (
+                        "Before we commence, you may take an optional simulated affirmation to speak truthfully "
+                        "and rely only upon facts within your knowledge and materials available in this hearing. "
+                        "You may choose a Gita-inspired affirmation, a neutral affirmation, or skip."
+                    )
+                    await _emit_speaker_turn("judge", "Ready to proceed, My Lord.", msg_text, "CEREMONIAL_AFFIRMATION", gen_id)
+                    await websocket.send_json({"type": "input_ready"})
+                elif msg_type == "confirm_affirmation":
+                    active_generation_id += 1
+                    gen_id = active_generation_id
+                    mode = str(payload.get("mode") or "neutral").lower()
+                    note = (
+                        "Affirmation (Gita-inspired simulation): I will speak truthfully and present facts honestly."
+                        if mode == "gita"
+                        else "Affirmation skipped by counsel."
+                        if mode == "skip"
+                        else "Neutral affirmation recorded for this educational simulation."
+                    )
+                    self.environment.log_clerk_event("hearing.affirmation", note, "user")
+                    open_msg = (
+                        "The hearing is now formally open for this educational simulation. "
+                        "Learned Counsel for the "
+                        f"{self.environment.user_role.title()}, please present your opening submission for Round 1."
+                    )
+                    await _emit_speaker_turn("judge", note, open_msg, "HEARING_OPEN", gen_id)
+                    self.environment.active_speaker = "user"
+                    await websocket.send_json({"type": "input_ready"})
+                elif msg_type == "pause":
+                    await websocket.send_json({"type": "hearing.paused", "environment": self.environment.pause_hearing()})
+                elif msg_type == "resume":
+                    await websocket.send_json({"type": "hearing.resumed", "environment": self.environment.resume_hearing()})
+                    await websocket.send_json({"type": "input_ready"})
+                elif msg_type == "interrupt":
+                    active_generation_id += 1
+                    self.environment.log_clerk_event("speaker.interrupted", "Active speaker interrupted by counsel.")
+                    await websocket.send_json({"type": "turn_interrupted", "turn_id": self.environment.turn_id})
+                    await websocket.send_json({"type": "input_ready"})
+                elif msg_type == "objection":
+                    active_generation_id += 1
+                    gen_id = active_generation_id
+                    ground = str(payload.get("ground") or "relevance").strip()
+                    note = str(payload.get("text") or f"Counsel raises objection on ground of {ground}.").strip()
+                    self.environment.hearing_state = "OBJECTION_PENDING"
+                    self.environment.append_transcript("user", note)
+                    await websocket.send_json({"type": "objection.raised", "ground": ground, "party": self.environment.user_role})
+                    await websocket.send_json({"type": "agent_status", "agent_id": "judge", "state": "working"})
+                    ruling_prompt = (
+                        f"Counsel for {self.environment.user_role} has raised an objection on the ground of '{ground}': {note}. "
+                        "As Presiding Justice Nyaya under Indian procedural law (BSA 2023 / BNSS / CPC), rule 'SUSTAINED', 'OVERRULED', or 'NOTED' "
+                        "and give a 2-sentence reasoned simulated ruling."
+                    )
+                    reply = await _run_built_in_agent("judge", ruling_prompt, {})
+                    ruling_val = "SUSTAINED" if "sustained" in reply.lower() else "OVERRULED" if "overruled" in reply.lower() else "NOTED"
+                    obj = self.environment.record_objection(
+                        party=self.environment.user_role,
+                        ground=ground,
+                        ruling=ruling_val,
+                        rationale=reply[:300],
+                    )
+                    await websocket.send_json({"type": "objection.ruled", "objection": obj.to_dict()})
+                    await _emit_speaker_turn("judge", note, reply, "JUDGE_RULING", gen_id)
+                    self.environment.active_speaker = "user"
+                    await websocket.send_json({"type": "input_ready"})
+                elif msg_type in ("text", "audio.input.final") and payload.get("text"):
                     user_text = str(payload["text"]).strip()
                     if not user_text:
                         continue
+                    if self.environment.paused:
+                        self.environment.resume_hearing()
+                    active_generation_id += 1
+                    gen_id = active_generation_id
                     self.environment.append_transcript("user", user_text)
                     await websocket.send_json({"type": "input_transcription", "text": user_text})
 
-                    agents_to_run = ["opposing_counsel", "witness", "judge", "legal_research"]
-                    for role_name in agents_to_run:
-                        await websocket.send_json({"type": "agent_status", "agent_id": role_name, "state": "working"})
-
+                    speakers = self._select_next_speakers(user_text)
                     tool_ctx = await execute_courtroom_tool(
                         name="search_precedent_cases",
                         args={"query": user_text[:200]},
@@ -298,28 +411,30 @@ class CourtroomLiveVoiceAgent:
                             {"tool": "search_precedent_cases", "round": self.environment.current_round},
                         )
 
-                    # The bench, opposing counsel, witness, and researcher reason at once.
-                    results = await asyncio.gather(
-                        *(_run_built_in_agent(role_name, user_text, tool_ctx) for role_name in agents_to_run),
-                        return_exceptions=True,
-                    )
-                    for role_name, result in zip(agents_to_run, results):
-                        reply = str(result).strip() if not isinstance(result, Exception) else "I could not complete this response. Please retry your submission."
-                        self.environment.active_speaker = role_name
-                        self.environment.append_transcript(role_name, reply)
-                        await websocket.send_json({"type": "output_transcription", "text": reply, "speaker": role_name})
-                        if on_turn_completed is not None:
-                            await on_turn_completed(role_name, user_text if role_name == agents_to_run[0] else "", reply)
-                        await websocket.send_json({
-                            "type": "turn_complete",
-                            "speaker": role_name,
-                            "voice_profile": AGENT_VOICE_PROFILES.get(role_name, AGENT_VOICE_PROFILES["judge"]),
-                            "user_text": user_text if role_name == agents_to_run[0] else "",
-                            "agent_text": reply,
-                            "environment": self.environment.to_dict(),
-                        })
-                        await websocket.send_json({"type": "agent_status", "agent_id": role_name, "state": "complete"})
-                    self.environment.active_speaker = "user"
-                    await websocket.send_json({"type": "input_ready"})
+                    for idx, role_name in enumerate(speakers):
+                        if gen_id != active_generation_id:
+                            break
+                        await websocket.send_json({"type": "agent_status", "agent_id": role_name, "state": "working"})
+                        try:
+                            reply = await _run_built_in_agent(role_name, user_text, tool_ctx)
+                        except Exception:
+                            reply = "I could not complete this response. Please retry your submission."
+                        if gen_id != active_generation_id:
+                            break
+                        state_map = {
+                            "opposing_counsel": "DEFENCE_ARGUMENT" if self.environment.ai_opposing_role == "respondent" else "PETITIONER_ARGUMENT",
+                            "witness": "CROSS_EXAMINATION",
+                            "judge": "JUDICIAL_QUESTION",
+                        }
+                        await _emit_speaker_turn(
+                            role_name,
+                            user_text if idx == 0 else "",
+                            str(reply).strip(),
+                            state_map.get(role_name, "JUDICIAL_QUESTION"),
+                            gen_id,
+                        )
+                    if gen_id == active_generation_id:
+                        self.environment.active_speaker = "user"
+                        await websocket.send_json({"type": "input_ready"})
         except WebSocketDisconnect:
             logger.info("Client disconnected from KodeKey courtroom WebSocket.")

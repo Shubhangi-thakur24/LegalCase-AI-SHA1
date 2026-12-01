@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, Copy, ExternalLink, History, Scale, Search, Sparkles, X } from "lucide-react";
+import { BookOpen, BookmarkPlus, Check, Copy, ExternalLink, FileText, FolderPlus, History, Scale, Search, Sparkles, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { casesApi } from "@/api/cases";
-import { researchApi } from "@/api/research";
+import { researchApi, type LiveLegalSearchResult } from "@/api/research";
+import { addDocumentToCase, resolveLegalDocumentUrl, saveDocumentToLegalLibrary } from "@/api/library";
+import { IntegratedLegalReaderModal, type ReaderInitialTab } from "@/components/research/IntegratedLegalReaderModal";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { searchApi, type SearchMode, type SearchResponse, type SearchResultSource } from "@/api/search";
 import { useResource } from "@/hooks/useResource";
@@ -202,6 +204,14 @@ export default function LegalResearchWorkspacePage() {
   const [page, setPage] = useState(Number(params.get("page")) || 1);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [recentSearches, setRecentSearches] = useState<Array<{ query: string; time: string; mode?: string }>>([]);
+  const [sourceFilter, setSourceFilter] = useState<"all" | "supreme_court" | "high_court" | "bare_act" | "judgment">("all");
+  const [readerDocId, setReaderDocId] = useState<string | null>(null);
+  const [readerTab, setReaderTab] = useState<ReaderInitialTab>("document");
+  const [resolvingUrl, setResolvingUrl] = useState<string | null>(null);
+  const [savedDocIds, setSavedDocIds] = useState<Record<string, boolean>>({});
+  const [addedCaseDocIds, setAddedCaseDocIds] = useState<Record<string, boolean>>({});
+  const [addingCaseDocId, setAddingCaseDocId] = useState<string | null>(null);
+  const [resolvedOverrides, setResolvedOverrides] = useState<Record<string, Partial<LiveLegalSearchResult>>>({});
 
   const [advancedFilters, setAdvancedFilters] = useState<Record<string, string>>({});
 
@@ -349,28 +359,8 @@ export default function LegalResearchWorkspacePage() {
         }
       />
 
-      {!draftCaseId && (
-        <form role="search" onSubmit={handleSubmit} className="mt-6 paper-sheet p-4 sm:p-5">
-          <label htmlFor="global-legal-search" className="mb-2 block text-sm font-semibold text-ink">Search legal materials</label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              id="global-legal-search"
-              type="search"
-              maxLength={4000}
-              value={draftQuery}
-              onChange={(event) => setDraftQuery(event.target.value)}
-              placeholder="Search statutes, judgments, citations, or legal topics"
-              className="min-h-12 min-w-0 flex-1 rounded border border-line bg-paper px-4 text-base text-ink placeholder:text-muted focus:border-navy focus:outline-none"
-            />
-            <Button type="submit" disabled={!draftQuery.trim()} leadingIcon={<Search className="h-4 w-4" aria-hidden />}>
-              Search legal sources
-            </Button>
-          </div>
-        </form>
-      )}
-
       {/* Case scope */}
-      <section className="mt-6 paper-sheet p-4 sm:p-5">
+      <section className={cn("mt-6 paper-sheet p-4 sm:p-5", !submittedQuery && "mx-auto max-w-3xl")}>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">Search within this case</p>
@@ -420,8 +410,17 @@ export default function LegalResearchWorkspacePage() {
       </section>
 
       <>
-          {/* Search form */}
-          <form role="search" onSubmit={handleSubmit} className="mt-6 paper-sheet p-4 sm:p-5">
+          {/* Search form — centered initially, sticky top once searching */}
+          <form
+            role="search"
+            onSubmit={handleSubmit}
+            className={cn(
+              "transition-all duration-200",
+              submittedQuery
+                ? "sticky top-0 z-20 -mx-4 mt-4 border-y border-line bg-ivory/95 px-4 py-3 shadow-sm backdrop-blur-md sm:-mx-6 sm:px-6"
+                : "mx-auto mt-6 max-w-3xl paper-sheet p-5 sm:p-6"
+            )}
+          >
             <div className="mt-3 flex items-center gap-3 border border-line bg-paper px-4 py-1 transition-colors focus-within:border-navy">
               <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />
               <input
@@ -589,15 +588,32 @@ export default function LegalResearchWorkspacePage() {
               <p className="text-[11.5px] text-muted">
                 {draftQuery.length} characters · {modeConfig.label}
               </p>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!draftQuery.trim() || !canSearch}
-                loading={search.status === "loading"}
-                leadingIcon={<Search className="h-3.5 w-3.5" aria-hidden />}
-              >
-                Search
-              </Button>
+              <div className="flex items-center gap-2">
+                {(search.status === "loading" || publicSearch.status === "loading") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setSubmittedQuery("");
+                      const next = new URLSearchParams(params);
+                      next.delete("q");
+                      setParams(next);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!draftQuery.trim() || !canSearch}
+                  loading={search.status === "loading" || publicSearch.status === "loading"}
+                  leadingIcon={<Search className="h-3.5 w-3.5" aria-hidden />}
+                >
+                  Search
+                </Button>
+              </div>
             </div>
           </form>
 
@@ -872,8 +888,29 @@ export default function LegalResearchWorkspacePage() {
         </>
 
       {publicSearch.status === "loading" && submittedQuery && (
-        <div role="status" aria-live="polite" className="mt-8 paper-sheet p-5 text-sm text-muted">
-          Searching the authorized case index and relevant public legal sources…
+        <div role="status" aria-live="polite" className="mt-6 space-y-4">
+          <div className="paper-sheet p-4 sm:p-5">
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-brass">Live Research Progress</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {[
+                { label: "Authorized case index", done: !draftCaseId || search.status === "success" },
+                { label: "Indian legal sources & citations", done: false },
+                { label: "Grounded legal synthesis", done: false },
+              ].map((stage) => (
+                <div key={stage.label} className="flex items-center gap-2 rounded border border-line bg-paper px-3 py-2 text-[12px]">
+                  <span className={cn("h-2 w-2 rounded-full", stage.done ? "bg-brass" : "animate-pulse bg-navy")} />
+                  <span className={stage.done ? "text-ink font-medium" : "text-muted"}>{stage.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="paper-sheet animate-pulse p-5 space-y-2.5">
+              <div className="h-3 w-28 rounded bg-line/70" />
+              <div className="h-5 w-3/4 rounded bg-line/80" />
+              <div className="h-3.5 w-full rounded bg-line/50" />
+            </div>
+          ))}
         </div>
       )}
       {publicSearch.status === "error" && (
@@ -900,39 +937,248 @@ export default function LegalResearchWorkspacePage() {
             <h2 className="font-serif text-2xl text-ink">Live legal sources</h2>
             <p className="text-sm text-muted">{publicSearch.data.total ?? 0} results for “{publicSearch.data.query ?? submittedQuery}”</p>
           </div>
-          {(publicSearch.data.results?.length ?? 0) === 0 ? (
-            <EmptyState title="No public sources matched" description="Try a broader legal phrase, case name, provision, or citation." />
-          ) : (
-            <ol className="space-y-3">
-              {(publicSearch.data.results ?? []).map((item) => {
-                const sourceLabel = item.sourceKind === "ecourts_case" ? "eCourts case"
-                  : item.sourceKind === "ecourts_statute" ? "eCourts legislation"
-                    : item.sourceKind === "verified_catalog" ? "Verified catalog" : "Live web result";
-                const link = item.officialReferenceUrl || item.sourceUrl;
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter public legal sources">
+            {([
+              ["all", "All sources"],
+              ["supreme_court", "Supreme Court"],
+              ["high_court", "High Courts"],
+              ["bare_act", "Bare Acts"],
+              ["judgment", "Case Judgments"],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSourceFilter(key)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-[12px] font-medium transition",
+                  sourceFilter === key ? "border-navy bg-navy text-ivory" : "border-line bg-paper text-ink hover:border-brass"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const filteredPublic = (publicSearch.data.results ?? []).filter((item) => {
+              if (sourceFilter === "all") return true;
+              const hay = `${item.courtOrAuthority ?? ""} ${item.category ?? ""} ${item.sourceKind ?? ""} ${item.title ?? ""}`.toLowerCase();
+              if (sourceFilter === "supreme_court") return hay.includes("supreme court");
+              if (sourceFilter === "high_court") return hay.includes("high court");
+              if (sourceFilter === "bare_act") return hay.includes("act") || hay.includes("statute") || hay.includes("section");
+              return hay.includes("case") || hay.includes("judgment") || hay.includes("v.") || hay.includes("vs");
+            });
+            return filteredPublic.length === 0 ? (
+              <EmptyState title="No public sources matched" description="Try another source filter or a broader legal phrase, case name, provision, or citation." />
+            ) : (
+            <ol className="space-y-4">
+              {filteredPublic.map((rawItem) => {
+                const override = resolvedOverrides[rawItem.docId] || {};
+                const item = { ...rawItem, ...override };
+                const link = item.resolvedDocumentUrl || item.officialReferenceUrl || item.sourceUrl;
+                const readable = Boolean(item.hasReadableDocument && item.docId);
+                const srcClass = item.sourceClassification || "UNVERIFIED";
+                const retStatus = item.retrievalStatus || "DISCOVERED";
+                const classLabel =
+                  srcClass === "OFFICIAL_PRIMARY" ? "Official Primary"
+                  : srcClass === "AUTHORIZED_REPOSITORY" ? "Authorized Repository"
+                  : srcClass === "SECONDARY_SOURCE" ? "Secondary Source"
+                  : "Unverified";
+                const statusTone =
+                  retStatus === "VERIFIED" ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                  : retStatus === "PARTIALLY_EXTRACTED" ? "border-amber-300 bg-amber-50 text-amber-900"
+                  : retStatus === "UNAVAILABLE" || retStatus === "FAILED" ? "border-rose-300 bg-rose-50 text-rose-900"
+                  : "border-line bg-ivory text-walnut";
+
+                const openReader = (tab: ReaderInitialTab) => {
+                  setReaderTab(tab);
+                  setReaderDocId(item.docId);
+                };
+
+                const handleResolveNow = async (openAfter = true, tab: ReaderInitialTab = "document") => {
+                  if (!item.sourceUrl || resolvingUrl) return;
+                  setResolvingUrl(item.sourceUrl);
+                  try {
+                    const resolved = await resolveLegalDocumentUrl(item.sourceUrl, item.title);
+                    setResolvedOverrides((prev) => ({
+                      ...prev,
+                      [rawItem.docId]: {
+                        docId: resolved.doc_id,
+                        courtOrAuthority: resolved.court || item.courtOrAuthority,
+                        citationOrNumber: resolved.citation || resolved.case_number || item.citationOrNumber,
+                        judgmentDate: resolved.judgment_date || item.judgmentDate,
+                        resolvedDocumentUrl: resolved.resolved_document_url,
+                        sourceClassification: resolved.source_classification,
+                        retrievalStatus: resolved.retrieval_status,
+                        availabilityMessage: resolved.availability_message,
+                        pageCount: resolved.page_count,
+                        hasReadableDocument: resolved.has_readable_document,
+                        hasOriginalFile: resolved.has_original_file,
+                        excerpt: resolved.full_text?.slice(0, 700) || item.excerpt,
+                      },
+                    }));
+                    if (openAfter && resolved.has_readable_document) {
+                      setReaderTab(tab);
+                      setReaderDocId(resolved.doc_id);
+                    }
+                  } finally {
+                    setResolvingUrl(null);
+                  }
+                };
+
+                const handleSaveAndOpenLibrary = async () => {
+                  if (!item.docId) return;
+                  if (readable) {
+                    await saveDocumentToLegalLibrary(item.docId, { category: item.category }).catch(() => undefined);
+                    setSavedDocIds((prev) => ({ ...prev, [item.docId]: true }));
+                    navigate(`/library?docId=${encodeURIComponent(item.docId)}`);
+                  } else if (item.sourceUrl) {
+                    const resolved = await resolveLegalDocumentUrl(item.sourceUrl, item.title);
+                    await saveDocumentToLegalLibrary(resolved.doc_id, { category: resolved.category });
+                    navigate(`/library?docId=${encodeURIComponent(resolved.doc_id)}`);
+                  }
+                };
+
+                const handleAddToCase = async () => {
+                  if (!draftCaseId || !item.docId || addingCaseDocId) return;
+                  setAddingCaseDocId(item.docId);
+                  try {
+                    let targetDocId = item.docId;
+                    if (!readable && item.sourceUrl) {
+                      const resolved = await resolveLegalDocumentUrl(item.sourceUrl, item.title);
+                      targetDocId = resolved.doc_id;
+                    }
+                    await addDocumentToCase(targetDocId, draftCaseId);
+                    setAddedCaseDocIds((prev) => ({ ...prev, [item.docId]: true, [targetDocId]: true }));
+                  } finally {
+                    setAddingCaseDocId(null);
+                  }
+                };
+
                 return (
                   <li key={item.docId} className="paper-sheet p-4 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <span className="inline-flex border border-line bg-ivory px-2 py-1 text-xs font-semibold text-walnut">{sourceLabel}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex border border-line bg-ivory px-2 py-0.5 text-[11px] font-semibold text-walnut">
+                            {classLabel}
+                          </span>
+                          <span className={cn("inline-flex border px-2 py-0.5 text-[11px] font-semibold", statusTone)}>
+                            {retStatus === "UNAVAILABLE"
+                              ? "Original document content is not available from the connected source."
+                              : (item.availabilityMessage || retStatus.replace(/_/g, " "))}
+                          </span>
+                          {item.pageCount ? (
+                            <span className="text-[11px] text-muted">{item.pageCount} pages</span>
+                          ) : null}
+                          {item.sourceDomain && (
+                            <span className="text-[11px] text-muted">{item.sourceDomain}</span>
+                          )}
+                          {item.retrievalTimestamp && (
+                            <span className="text-[11px] text-muted">Retrieved {formatDate(item.retrievalTimestamp)}</span>
+                          )}
+                        </div>
                         <h3 className="mt-2 font-serif text-xl leading-snug text-ink">{item.title}</h3>
-                        <p className="mt-1 text-sm text-muted">{[item.courtOrAuthority, item.citationOrNumber].filter(Boolean).join(" · ")}</p>
+                        <p className="mt-1 text-sm text-muted">
+                          {[item.courtOrAuthority, item.citationOrNumber || item.caseNumber, item.judgmentDate]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
                       </div>
-                      {item.verificationStatus && <span className="text-xs text-muted">{item.verificationStatus.replace(/_/g, " ")}</span>}
                     </div>
-                    {item.excerpt && <p className="mt-3 max-w-4xl whitespace-pre-line font-serif text-[15px] leading-relaxed text-ink/90">{item.excerpt}</p>}
-                    {link && (
-                      <a href={link} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-navy underline hover:text-walnut">
-                        <ExternalLink className="h-4 w-4" aria-hidden />
-                        {item.officialReferenceUrl ? "Open official source" : "Open source"}
-                      </a>
+                    {item.excerpt && retStatus !== "UNAVAILABLE" && (
+                      <p className="mt-3 max-w-4xl whitespace-pre-line font-serif text-[15px] leading-relaxed text-ink/90">
+                        {item.excerpt}
+                      </p>
                     )}
+                    <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                      {link && (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-navy hover:border-brass"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                          Open Original Source
+                        </a>
+                      )}
+                      {readable ? (
+                        <Button type="button" size="sm" onClick={() => openReader("document")} leadingIcon={<FileText className="h-3.5 w-3.5" />}>
+                          Read Original Document
+                        </Button>
+                      ) : item.sourceUrl && retStatus === "DISCOVERED" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={resolvingUrl === item.sourceUrl}
+                          onClick={() => void handleResolveNow(true, "document")}
+                          leadingIcon={<FileText className="h-3.5 w-3.5" />}
+                        >
+                          Retrieve Original Document
+                        </Button>
+                      ) : null}
+                      {readable && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveAndOpenLibrary()}
+                            className="inline-flex items-center gap-1.5 rounded border border-brass/50 bg-ivory px-3 py-1.5 text-xs font-semibold text-walnut hover:bg-brass/15"
+                          >
+                            {savedDocIds[item.docId] ? <BookOpen className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                            Save to Legal Library
+                          </button>
+                          {draftCaseId && (
+                            <button
+                              type="button"
+                              disabled={addingCaseDocId === item.docId || addedCaseDocIds[item.docId]}
+                              onClick={() => void handleAddToCase()}
+                              className={cn(
+                                "inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold",
+                                addedCaseDocIds[item.docId]
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                                  : "border-navy/30 bg-navy/10 text-navy hover:bg-navy/20"
+                              )}
+                            >
+                              {addedCaseDocIds[item.docId] ? <Check className="h-3.5 w-3.5" /> : <FolderPlus className="h-3.5 w-3.5" />}
+                              {addedCaseDocIds[item.docId] ? "Added to Case" : addingCaseDocId === item.docId ? "Adding…" : "Add to Case"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openReader("summary")}
+                            className="inline-flex items-center gap-1.5 rounded border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-brass"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-brass" />
+                            Generate AI Analysis
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openReader("qa")}
+                            className="inline-flex items-center gap-1.5 rounded border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-brass"
+                          >
+                            <Scale className="h-3.5 w-3.5 text-navy" />
+                            Ask About Document
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </li>
                 );
               })}
             </ol>
-          )}
+            );
+          })()}
         </section>
       )}
+      <IntegratedLegalReaderModal
+        docId={readerDocId}
+        initialTab={readerTab}
+        activeCaseId={draftCaseId || null}
+        onClose={() => setReaderDocId(null)}
+        onSavedToLibrary={(id) => setSavedDocIds((prev) => ({ ...prev, [id]: true }))}
+        onAddedToCase={(id) => setAddedCaseDocIds((prev) => ({ ...prev, [id]: true }))}
+      />
     </ContentContainer>
   );
 }

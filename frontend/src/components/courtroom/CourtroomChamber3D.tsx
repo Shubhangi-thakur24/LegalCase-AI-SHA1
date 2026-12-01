@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Mic, MicOff, Radio, Volume2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Gavel, Mic, MicOff, Pause, Play, Radio, Square, Volume2 } from "lucide-react";
 import { Chamber, type ChamberShot } from "./chamber";
 import { tokenStorage } from "@/services/tokenStorage";
 import { cn } from "@/utils/cn";
@@ -86,6 +86,17 @@ export function CourtroomChamber3D({
   const [liveTranscript, setLiveTranscript] = useState<string>("");
   const [liveSpeaker, setLiveSpeaker] = useState<string>("judge");
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [hearingPaused, setHearingPaused] = useState(false);
+  const [hearingState, setHearingState] = useState<string>("COURT_OPENING");
+  const [objectionOpen, setObjectionOpen] = useState(false);
+
+  const sendSocketControl = (payload: Record<string, unknown>) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  };
 
   // Initialize 3D Chamber
   useEffect(() => {
@@ -318,6 +329,16 @@ export function CourtroomChamber3D({
           onLiveTurnCompleted?.(msg.user_text || "", msg.agent_text || "");
         } else if (msg.type === "environment_state" && msg.environment?.active_speaker) {
           chamberRef.current?.setSpeaker(mapSpeakerToChamber(msg.environment.active_speaker));
+          if (msg.environment.hearing_state) setHearingState(String(msg.environment.hearing_state));
+        } else if (msg.type === "hearing.paused") {
+          setHearingPaused(true);
+        } else if (msg.type === "hearing.resumed") {
+          setHearingPaused(false);
+        } else if (msg.type === "turn_interrupted") {
+          window.speechSynthesis?.cancel();
+          setLiveTranscript("Turn interrupted. Ready for your submission.");
+        } else if (msg.type === "objection.ruled" && msg.objection) {
+          setLiveTranscript(`Objection (${msg.objection.ground}): ${msg.objection.ruling}`);
         } else if (msg.type === "error") {
           setLiveError(msg.message || "Live voice session error.");
         }
@@ -482,8 +503,64 @@ export function CourtroomChamber3D({
               {micActive ? <MicOff className="h-3.5 w-3.5" aria-hidden /> : <Mic className="h-3.5 w-3.5" aria-hidden />}
               {micActive ? "Mic On" : "Mic"}
             </button>
+            {liveStatus === "connected" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.speechSynthesis?.cancel();
+                    sendSocketControl({ type: "interrupt" });
+                  }}
+                  title="Interrupt current speaker and stop audio"
+                  className="inline-flex items-center gap-1 rounded-[3px] border border-ivory/20 bg-ink/80 px-2 py-1 text-[11px] font-semibold text-ivory/85 hover:border-brass-light"
+                >
+                  <Square className="h-3 w-3" aria-hidden />
+                  Stop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sendSocketControl({ type: hearingPaused ? "resume" : "pause" })}
+                  title={hearingPaused ? "Resume hearing" : "Pause hearing"}
+                  className="inline-flex items-center gap-1 rounded-[3px] border border-ivory/20 bg-ink/80 px-2 py-1 text-[11px] font-semibold text-ivory/85 hover:border-brass-light"
+                >
+                  {hearingPaused ? <Play className="h-3 w-3" aria-hidden /> : <Pause className="h-3 w-3" aria-hidden />}
+                  {hearingPaused ? "Resume" : "Pause"}
+                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setObjectionOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-[3px] border border-warning/50 bg-warning/20 px-2 py-1 text-[11px] font-semibold text-ivory hover:bg-warning/30"
+                  >
+                    <Gavel className="h-3 w-3" aria-hidden />
+                    Object
+                  </button>
+                  {objectionOpen && (
+                    <div className="absolute right-0 top-full z-30 mt-1 w-48 rounded border border-brass/40 bg-ink/95 p-1 shadow-xl">
+                      {["Relevance (BSA s.4)", "Hearsay (BSA s.55)", "Leading Question (BSA s.146)", "Lack of Foundation (BSA s.63)", "Procedural Objection"].map((ground) => (
+                        <button
+                          key={ground}
+                          type="button"
+                          onClick={() => {
+                            window.speechSynthesis?.cancel();
+                            sendSocketControl({ type: "objection", ground, text: `Objection, My Lord: ${ground}.` });
+                            setObjectionOpen(false);
+                          }}
+                          className="block w-full rounded px-2.5 py-1.5 text-left text-[11px] text-ivory hover:bg-walnut-deep"
+                        >
+                          {ground}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
+        <span className="rounded bg-ink/75 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brass-light">
+          {hearingPaused ? "PAUSED" : hearingState.replace(/_/g, " ")}
+        </span>
         </div>
 
         <div className="absolute right-3 top-[104px] h-[68px] w-[92px] overflow-hidden rounded border border-ivory/30 bg-ink/80 shadow-lg sm:top-[72px] sm:h-[82px] sm:w-[116px]">

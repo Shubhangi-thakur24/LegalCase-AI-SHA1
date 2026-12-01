@@ -108,21 +108,35 @@ class GoogleSearchConnector(SearchConnector):
 
         def _run_sync() -> tuple[list[SearchResult], list[str]]:
             client = genai.Client(api_key=api_key)
-            model_name = getattr(get_settings(), "gemini_model", None) or "gemini-2.5-flash"
+            configured_model = getattr(get_settings(), "gemini_model", None) or "gemini-2.5-flash"
+            model_name = "gemini-2.5-flash" if configured_model == "gemini-flash-latest" else configured_model
             prompt = (
                 "Search Indian legal authorities (Supreme Court of India, High Courts, "
                 "India Code, Indian Kanoon, Constitution of India, BNS/BNSS/BSA, IPC/CrPC/IEA) "
                 f"for: {query}\n"
                 "Provide a concise grounded summary citing the retrieved sources."
             )
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.1,
-                ),
-            )
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        tools=[types.Tool(google_search=types.GoogleSearch())],
+                        temperature=0.1,
+                    ),
+                )
+            except Exception as exc:
+                if model_name != "gemini-2.5-flash" and ("404" in str(exc) or "NOT_FOUND" in str(exc)):
+                    response = client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            tools=[types.Tool(google_search=types.GoogleSearch())],
+                            temperature=0.1,
+                        ),
+                    )
+                else:
+                    raise
 
             candidates = getattr(response, "candidates", None) or []
             if not candidates:

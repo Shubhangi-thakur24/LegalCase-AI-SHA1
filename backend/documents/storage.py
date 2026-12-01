@@ -385,3 +385,83 @@ def verify_signed_download_token(
     except Exception:
         return False
 
+
+def _resolved_dir() -> Path:
+    d = STORAGE_DIR / "resolved_legal"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def store_resolved_document_bytes(
+    doc_key: str,
+    extension: str,
+    content: bytes,
+    content_type: str = "application/pdf",
+) -> str:
+    """Persist original downloaded legal document bytes locally or in Supabase Storage when configured."""
+    if not content:
+        raise ValueError("Resolved document content is empty.")
+    safe_key = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in doc_key)[:120] or uuid.uuid4().hex
+    ext = extension if extension.startswith(".") else f".{extension}"
+    if ext.lower() not in {".pdf", ".html", ".htm", ".txt"}:
+        ext = ".bin"
+
+    settings = get_settings()
+    supabase_url = (getattr(settings, "supabase_url", None) or "").rstrip("/")
+    service_key = getattr(settings, "supabase_service_role_key", None) or ""
+    bucket = getattr(settings, "s3_bucket_name", None) or "legalcase-documents"
+    if supabase_url and service_key and getattr(settings, "storage_backend", "local") == "supabase":
+        try:
+            import httpx
+            object_key = f"resolved_legal/{safe_key}{ext}"
+            resp = httpx.post(
+                f"{supabase_url}/storage/v1/object/{bucket}/{object_key}",
+                headers={
+                    "Authorization": f"Bearer {service_key}",
+                    "apikey": service_key,
+                    "Content-Type": content_type,
+                    "x-upsert": "true",
+                },
+                content=content,
+                timeout=30,
+            )
+            if resp.status_code < 300:
+                return f"supabase://{bucket}/{object_key}"
+            logger.warning("Supabase Storage upload returned %s; using local storage fallback.", resp.status_code)
+        except Exception as exc:
+            logger.warning("Supabase Storage upload failed (%s); using local storage fallback.", type(exc).__name__)
+
+    target = _resolved_dir() / f"{safe_key}{ext}"
+    check_storage_containment(target, STORAGE_DIR)
+    descriptor, temp_name = tempfile.mkstemp(dir=target.parent, prefix=".resolved-")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+        os.replace(temp_name, target)
+    finally:
+        Path(temp_name).unlink(missing_ok=True)
+    return str(target)
+
+
+def read_resolved_document_bytes(storage_path: str) -> bytes:
+    """Read raw bytes of a resolved public/library document from Supabase Storage or local storage."""
+    if storage_path.startswith("supabase://"):
+        bucket, _, key = storage_path[len("supabase://"):].partition("/")
+        settings = get_settings()
+        supabase_url = (getattr(settings, "supabase_url", None) or "").rstrip("/")
+        service_key = getattr(settings, "supabase_service_role_key", None) or ""
+        if not supabase_url or not service_key:
+            raise FileNotFoundError("Supabase Storage credentials are unavailable.")
+        import httpx
+        resp = httpx.get(
+            f"{supabase_url}/storage/v1/object/{bucket}/{key}",
+            headers={"Authorization": f"Bearer {service_key}", "apikey": service_key},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.content
+    resolved = check_storage_containment(storage_path, STORAGE_DIR)
+    if not resolved.is_file():
+        raise FileNotFoundError("Resolved document file not found in storage.")
+    return read_document_bytes(resolved)
+

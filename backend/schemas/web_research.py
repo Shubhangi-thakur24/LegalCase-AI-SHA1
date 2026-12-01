@@ -263,6 +263,17 @@ class RecommendedArticle(BaseModel):
     official_reference_url: Optional[str] = None
     authority_type: Literal["statute", "supreme_court", "high_court", "gazette", "ecourts_order"] = "statute"
     old_law_mapping: Optional[str] = None
+    doc_id: Optional[str] = None
+    source_classification: Optional[str] = None
+    retrieval_status: Optional[str] = None
+    availability_message: Optional[str] = None
+    page_count: Optional[int] = None
+    mime_type: Optional[str] = None
+    resolved_document_url: Optional[str] = None
+    reader_url: Optional[str] = None
+    file_url: Optional[str] = None
+    has_readable_document: bool = False
+    has_original_file: bool = False
 
     @field_validator("url", "official_reference_url")
     @classmethod
@@ -280,6 +291,17 @@ class SaveResearchDocumentRequest(BaseModel):
     official_reference_url: Optional[str] = Field(default=None, max_length=2000)
     authority_type: Literal["statute", "supreme_court", "high_court", "gazette", "ecourts_order"] = "statute"
     old_law_mapping: Optional[str] = None
+    doc_id: Optional[str] = None
+    source_classification: Optional[str] = None
+    retrieval_status: Optional[str] = None
+    availability_message: Optional[str] = None
+    page_count: Optional[int] = None
+    mime_type: Optional[str] = None
+    resolved_document_url: Optional[str] = None
+    reader_url: Optional[str] = None
+    file_url: Optional[str] = None
+    has_readable_document: bool = False
+    has_original_file: bool = False
 
     @field_validator("official_reference_url")
     @classmethod
@@ -327,6 +349,17 @@ class WebResearchSource(BaseModel):
     official_reference_url: Optional[str] = Field(default=None, max_length=2000)
     authority_type: Literal["statute", "supreme_court", "high_court", "gazette", "ecourts_order"] = "statute"
     old_law_mapping: Optional[str] = None
+    doc_id: Optional[str] = None
+    source_classification: Optional[str] = None
+    retrieval_status: Optional[str] = None
+    availability_message: Optional[str] = None
+    page_count: Optional[int] = None
+    mime_type: Optional[str] = None
+    resolved_document_url: Optional[str] = None
+    reader_url: Optional[str] = None
+    file_url: Optional[str] = None
+    has_readable_document: bool = False
+    has_original_file: bool = False
 
     @field_validator("url", "official_reference_url")
     @classmethod

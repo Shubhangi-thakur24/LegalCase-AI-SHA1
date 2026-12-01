@@ -81,14 +81,30 @@ export interface LiveLegalSearchResult {
   category: string;
   courtOrAuthority?: string | null;
   citationOrNumber?: string | null;
+  caseNumber?: string | null;
+  judgmentDate?: string | null;
+  bench?: string | null;
   sourceUrl?: string | null;
+  resolvedDocumentUrl?: string | null;
   officialReferenceUrl?: string | null;
+  sourceDomain?: string | null;
+  sourceClassification?: "OFFICIAL_PRIMARY" | "AUTHORIZED_REPOSITORY" | "SECONDARY_SOURCE" | "UNVERIFIED" | string;
+  retrievalStatus?: "DISCOVERED" | "RESOLVING" | "DOWNLOADING" | "EXTRACTING" | "OCR_PROCESSING" | "VERIFIED" | "PARTIALLY_EXTRACTED" | "UNAVAILABLE" | "FAILED" | string;
+  availabilityMessage?: string | null;
   verificationStatus: string;
   completenessStatus: string;
+  mimeType?: string | null;
+  pageCount?: number | null;
+  hasReadableDocument?: boolean;
+  hasOriginalFile?: boolean;
+  readerUrl?: string | null;
+  fileUrl?: string | null;
   excerpt?: string | null;
   sourceKind: string;
   fullText?: string | null;
   score?: number | null;
+  retrievalTimestamp?: string | null;
+  processingErrors?: string[];
 }
 
 export interface LiveLegalSearchResponse {
@@ -147,7 +163,7 @@ export const researchApi = {
   searchLive(query: string, caseId?: string, signal?: AbortSignal): Promise<LiveLegalSearchResponse> {
     return request(withQuery("/library/research/query", { q: query, case_id: caseId, limit: 20, include_web: true }), {
       signal,
-      timeoutMs: 60_000,
+      timeoutMs: 90_000,
     });
   },
 

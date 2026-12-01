@@ -51,7 +51,7 @@ services:
     environment:
       - ENVIRONMENT=staging
       - RUN_MIGRATIONS=true
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-staginguser}:${POSTGRES_PASSWORD:-stagingpass}@legalcase-postgres:5432/${POSTGRES_DB:-legaldb_staging}
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
       - COOKIE_SECURE=false
@@ -72,8 +72,6 @@ services:
       - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-staging@legalcase.local}
       - SMTP_USE_TLS=${SMTP_USE_TLS:-false}
     depends_on:
-      legalcase-postgres:
-        condition: service_healthy
       legalcase-redis:
         condition: service_healthy
       legalcase-qdrant:
@@ -115,6 +113,8 @@ services:
   legalcase-postgres:
     container_name: legalcase-ai-db-staging
     image: postgres:15-alpine
+    profiles:
+      - local-db
     restart: unless-stopped
     expose:
       - "5432"

@@ -132,60 +132,125 @@ class WebResearchOrchestrator(BaseAgent):
             local_passages = retrieved[0]
 
         if web_hits:
+            from backend.services.document_resolution import DocumentResolutionService
+
+            resolver = DocumentResolutionService()
+            sem = asyncio.Semaphore(4)
+            db = getattr(context, "db", None)
+            research_svc = getattr(context, "legal_research_service", None)
+            qdrant_store = getattr(getattr(research_svc, "vector_retriever", None), "qdrant_store", None)
+            embedding_svc = getattr(getattr(research_svc, "vector_retriever", None), "embedding_service", None)
+            keyword_search = getattr(getattr(research_svc, "vector_retriever", None), "keyword_search", None)
+
             async def fetch_hit(hit: SearchResult) -> dict[str, Any] | None:
                 self._emit("source_discovered", {
                     "url": hit.url,
                     "title": hit.title,
                     "source": hit.source,
                 })
-                try:
-                    fetched = await self._registry.fetch(hit.source, hit.url)
-                    if not fetched.access_failed and fetched.content:
-                        item = {
-                            "title": fetched.title or hit.title,
-                            "url": hit.url,
-                            "text": fetched.content[:2000],
-                            "snippet": hit.snippet,
-                            "source": hit.source,
-                            "retrieval_timestamp": fetched.retrieval_timestamp,
-                            "status_code": fetched.status_code,
-                            "publication_date": fetched.publication_date,
-                            "search_score": (hit.raw or {}).get("score"),
-                        }
-                        self._emit("source_retrieval_succeeded", {
-                            "url": hit.url,
-                        })
-                        return item
-                    elif hit.snippet:
-                        item = {
-                            "title": hit.title,
-                            "url": hit.url,
-                            "text": hit.snippet[:2000],
-                            "snippet": hit.snippet,
-                            "source": hit.source,
-                            "retrieval_timestamp": hit.retrieval_timestamp,
-                            "status_code": 200,
-                            "publication_date": hit.publication_date,
-                            "search_score": (hit.raw or {}).get("score"),
-                        }
-                        self._emit("source_retrieval_succeeded", {
-                            "url": hit.url,
-                        })
-                        return item
-                    else:
+                async with sem:
+                    try:
+                        resolved = await resolver.resolve_and_extract(
+                            hit.url,
+                            title=hit.title,
+                            snippet=hit.snippet,
+                        )
+                        if resolved.retrieval_status in {"VERIFIED", "PARTIALLY_EXTRACTED"} and resolved.full_text.strip():
+                            if db is not None:
+                                try:
+                                    await resolver.persist_document(
+                                        db,
+                                        resolved,
+                                        qdrant_store=qdrant_store,
+                                        embedding_service=embedding_svc,
+                                        keyword_search=keyword_search,
+                                    )
+                                except Exception as persist_exc:
+                                    logger.warning("Could not persist resolved document %s: %s", hit.url, persist_exc)
+
+                            item = {
+                                "title": resolved.title or hit.title,
+                                "url": resolved.original_url,
+                                "resolved_document_url": resolved.resolved_document_url,
+                                "text": resolved.full_text[:16000],
+                                "snippet": hit.snippet,
+                                "source": hit.source,
+                                "retrieval_timestamp": resolved.retrieval_timestamp,
+                                "status_code": resolved.http_status or 200,
+                                "publication_date": resolved.judgment_date or hit.publication_date,
+                                "search_score": (hit.raw or {}).get("score"),
+                                "doc_id": resolved.doc_id,
+                                "source_classification": resolved.source_classification,
+                                "retrieval_status": resolved.retrieval_status,
+                                "availability_message": resolved.availability_message,
+                                "page_count": resolved.page_count,
+                                "mime_type": resolved.mime_type,
+                                "court": resolved.court,
+                                "citation_number": resolved.citation or resolved.case_number,
+                                "reader_url": f"/api/v1/library/documents/{resolved.doc_id}",
+                                "file_url": f"/api/v1/library/documents/{resolved.doc_id}/file" if resolved.storage_path else None,
+                            }
+                            self._emit("source_retrieval_succeeded", {"url": hit.url, "doc_id": resolved.doc_id})
+                            return item
+
+                        # Fallback to connector fetch (e.g. mocked tests or API-only connectors)
+                        fetched = await self._registry.fetch(hit.source, hit.url)
+                        if not fetched.access_failed and fetched.content and len(fetched.content.strip()) > 120:
+                            item = {
+                                "title": fetched.title or hit.title,
+                                "url": hit.url,
+                                "resolved_document_url": hit.url,
+                                "text": fetched.content[:12000],
+                                "snippet": hit.snippet,
+                                "source": hit.source,
+                                "retrieval_timestamp": fetched.retrieval_timestamp,
+                                "status_code": fetched.status_code,
+                                "publication_date": fetched.publication_date,
+                                "search_score": (hit.raw or {}).get("score"),
+                                "doc_id": resolved.doc_id,
+                                "source_classification": resolved.source_classification,
+                                "retrieval_status": "PARTIALLY_EXTRACTED",
+                                "availability_message": "Extracted via connector text fallback.",
+                            }
+                            self._emit("source_retrieval_succeeded", {"url": hit.url})
+                            return item
+                        elif hit.snippet:
+                            item = {
+                                "title": hit.title,
+                                "url": hit.url,
+                                "resolved_document_url": None,
+                                "text": hit.snippet[:1200],
+                                "snippet": hit.snippet,
+                                "source": hit.source,
+                                "retrieval_timestamp": hit.retrieval_timestamp,
+                                "status_code": resolved.http_status,
+                                "publication_date": hit.publication_date,
+                                "search_score": (hit.raw or {}).get("score"),
+                                "doc_id": resolved.doc_id,
+                                "source_classification": resolved.source_classification,
+                                "retrieval_status": "UNAVAILABLE",
+                                "availability_message": resolved.availability_message,
+                                "is_snippet_only": True,
+                            }
+                            self._emit("source_retrieval_failed", {
+                                "url": hit.url,
+                                "reason": resolved.availability_message,
+                            })
+                            return item
+                        else:
+                            self._emit("source_retrieval_failed", {
+                                "url": hit.url,
+                                "reason": resolved.availability_message or fetched.failure_reason or "no content",
+                            })
+                            warnings.append(
+                                f"Could not retrieve {hit.url}: {resolved.availability_message or fetched.failure_reason or 'no content'}"
+                            )
+                    except Exception as exc:  # noqa: BLE001
                         self._emit("source_retrieval_failed", {
                             "url": hit.url,
-                            "reason": fetched.failure_reason or "no content",
+                            "error": type(exc).__name__,
                         })
-                        warnings.append(
-                            f"Could not retrieve {hit.url}: {fetched.failure_reason or 'no content'}"
-                        )
-                except Exception as exc:  # noqa: BLE001
-                    self._emit("source_retrieval_failed", {
-                        "url": hit.url,
-                        "error": type(exc).__name__,
-                    })
-                    warnings.append(f"Failed to retrieve {hit.url}.")
+                        warnings.append(f"Failed to retrieve {hit.url}.")
                 return None
 
             web_results = [item for item in await asyncio.gather(
@@ -247,9 +312,14 @@ class WebResearchOrchestrator(BaseAgent):
                     (v for v in validated_citations if v.get("url") == item.get("url")),
                     None,
                 )
-                v_status = val_match.get("verification_status", "unverified") if val_match else "unverified"
-                s_status = val_match.get("support_status", "not_evaluated") if val_match else "not_evaluated"
-                v_reason = val_match.get("reason", "Citation reported.") if val_match else "Citation reported."
+                if item.get("is_snippet_only") or item.get("retrieval_status") == "UNAVAILABLE":
+                    v_status = "unverified"
+                    s_status = "insufficient"
+                    v_reason = item.get("availability_message") or "Original document unavailable; only search snippet retrieved."
+                else:
+                    v_status = val_match.get("verification_status", "unverified") if val_match else "unverified"
+                    s_status = val_match.get("support_status", "not_evaluated") if val_match else "not_evaluated"
+                    v_reason = val_match.get("reason", "Citation reported.") if val_match else "Citation reported."
             else:
                 v_status = "verified"
                 s_status = "supported"
@@ -284,7 +354,8 @@ class WebResearchOrchestrator(BaseAgent):
                 source_ref=label,
                 passage=item.get("text"),
                 source_type=src_type,
-                document_id=doc_id,
+                document_id=doc_id or item.get("doc_id"),
+                doc_id=item.get("doc_id"),
                 page_number=pg_num,
                 source_url=item.get("url"),
                 retrieval_method=item.get("source_label"),
@@ -296,6 +367,16 @@ class WebResearchOrchestrator(BaseAgent):
                 authority_class=_authority_class(item.get("url")) if is_web else "case_record",
                 publication_date=item.get("publication_date"),
                 search_score=item.get("search_score"),
+                source_classification=item.get("source_classification"),
+                retrieval_status=item.get("retrieval_status"),
+                availability_message=item.get("availability_message"),
+                page_count=item.get("page_count"),
+                mime_type=item.get("mime_type"),
+                resolved_document_url=item.get("resolved_document_url"),
+                reader_url=item.get("reader_url"),
+                file_url=item.get("file_url"),
+                court=item.get("court"),
+                citation_number=item.get("citation_number"),
             ))
         # Synthesize answer using the existing LLM provider.
         self._emit("synthesis_started", {"items": len(fused["items"])})

@@ -50,6 +50,7 @@ from backend.api.history import router as history_router
 from backend.api.knowledge_graph import router as kg_cases_router
 from backend.api.scholarly import router as scholarly_router
 from backend.api.personal_library import router as personal_library_router
+from backend.api.library_documents import router as library_documents_router
 from backend.api.library_content import router as library_content_router
 from backend.api.library_research import router as library_research_router
 
@@ -348,6 +349,7 @@ app.include_router(scholarly_router)
 app.include_router(kg_build_router)
 app.include_router(kg_web_router)
 app.include_router(personal_library_router)
+app.include_router(library_documents_router)
 app.include_router(library_content_router)
 app.include_router(library_research_router)
 app.include_router(library_media_router)

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { casesApi } from "@/api/cases";
@@ -51,6 +51,35 @@ export default function CaseWorkspaceLayout() {
   const { t } = useTranslation();
   const { setCaseTitle } = useShell();
   const { setActiveMatter } = useActiveMatter();
+  const moreMenuRef = useRef<HTMLDetailsElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => {
+    setMoreOpen(false);
+    if (moreMenuRef.current) moreMenuRef.current.open = false;
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+        moreMenuRef.current.open = false;
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        if (moreMenuRef.current) moreMenuRef.current.open = false;
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
   const resource = useResource((signal) => casesApi.get(caseId, signal), [caseId], { subject: "this case" });
   const title = resource.data?.title ?? null;
   const loadedCaseId = resource.data?.id ?? null;
@@ -131,7 +160,11 @@ export default function CaseWorkspaceLayout() {
                     {t(tab.label)}
                   </NavLink>
                 ))}
-                <details className="group relative shrink-0">
+                <details
+                  ref={moreMenuRef}
+                  onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+                  className="group relative shrink-0"
+                >
                   <summary className="cursor-pointer list-none border-b-2 border-transparent pb-3 text-[13px] font-semibold text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass">
                     {t("tab_more_sections")} <span aria-hidden="true">⌄</span>
                   </summary>

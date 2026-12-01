@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Gavel, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FileUp, Gavel, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { casesApi } from "@/api/cases";
+import { documentsApi } from "@/api/documents";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { courtroomApi } from "@/api/courtroom";
 import type { CaseSummary } from "@/api/types";
@@ -47,12 +48,86 @@ export default function NewCourtroomSimulationPage() {
   const [createError, setCreateError] = useState<UserFacingError | null>(null);
   const [creating, setCreating] = useState(false);
   const [creationUncertain, setCreationUncertain] = useState(false);
+  const [entryMode, setEntryMode] = useState<"existing" | "manual">("existing");
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualType, setManualType] = useState("Criminal / Writ");
+  const [manualCourt, setManualCourt] = useState("High Court of Judicature");
+  const [manualPetitioner, setManualPetitioner] = useState("");
+  const [manualRespondent, setManualRespondent] = useState("");
+  const [manualSummary, setManualSummary] = useState("");
+  const [manualIssues, setManualIssues] = useState("");
+  const [manualProvisions, setManualProvisions] = useState("");
+  const [manualLanguage, setManualLanguage] = useState<"en" | "hi" | "mixed">("en");
+  const [manualFile, setManualFile] = useState<File | null>(null);
+  const [courtTier, setCourtTier] = useState<"district" | "high_court" | "supreme_court" | "custom">("high_court");
+  const [roundMinutes, setRoundMinutes] = useState<number>(3);
+  const [micCheck, setMicCheck] = useState<"idle" | "granted" | "denied">("idle");
+  const [camCheck, setCamCheck] = useState<"idle" | "granted" | "denied">("idle");
+  const [agentsConfig, setAgentsConfig] = useState({
+    judge: true,
+    petitioner: true,
+    respondent: true,
+    witness: true,
+    clerk: true,
+  });
+
+  const testMicrophone = async () => {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      setMicCheck("granted");
+    } catch {
+      setMicCheck("denied");
+    }
+  };
+
+  const testCamera = async () => {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: true });
+      s.getTracks().forEach((t) => t.stop());
+      setCamCheck("granted");
+    } catch {
+      setCamCheck("denied");
+    }
+  };
   const submissionLocked = useRef(false);
 
   const availableCases = cases.data ?? [];
   useEffect(() => setCaseId(activeCaseId || ""), [activeCaseId]);
   const selectedCase = availableCases.find((item) => item.id === caseId);
   const filteredCases = availableCases.filter((item) => `${item.title} ${item.caseNumber ?? ""} ${item.caseType ?? ""} ${item.courtName ?? item.court ?? ""}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+
+  const createManualSession = async () => {
+    if (!manualTitle.trim() || !manualSummary.trim() || !position || submissionLocked.current) return;
+    submissionLocked.current = true;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const createdCase = await casesApi.create({
+        title: manualTitle.trim(),
+        caseType: manualType.trim() || "General",
+        court: manualCourt.trim() || "High Court of Judicature",
+        description: manualSummary.trim(),
+        facts: [manualSummary.trim(), manualProvisions.trim() ? `Applicable Provisions: ${manualProvisions.trim()}` : ""].filter(Boolean).join("\n\n"),
+        legalIssues: manualIssues.trim() || undefined,
+        language: manualLanguage,
+        parties: [
+          ...(manualPetitioner.trim() ? [{ role: "Petitioner", name: manualPetitioner.trim() }] : []),
+          ...(manualRespondent.trim() ? [{ role: "Respondent", name: manualRespondent.trim() }] : []),
+        ],
+      });
+      if (manualFile) {
+        await documentsApi.upload(createdCase.id, manualFile).catch(() => {});
+      }
+      setActiveMatter(createdCase.id);
+      const session = await courtroomApi.createSession(createdCase.id, { position });
+      navigate(`/cases/${encodeURIComponent(session.caseId)}/courtroom?sessionId=${encodeURIComponent(session.id)}`);
+    } catch (error) {
+      setCreateError(describeError(error, "the manual courtroom case"));
+      submissionLocked.current = false;
+      setCreating(false);
+    }
+  };
 
   const createSession = async () => {
     if (!selectedCase || !position || submissionLocked.current || creationUncertain) return;
@@ -86,6 +161,141 @@ export default function NewCourtroomSimulationPage() {
         backTo={{ to: "/courtroom", label: "Courtroom dashboard" }}
       />
 
+      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Case entry workflow">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={entryMode === "existing"}
+          onClick={() => { setEntryMode("existing"); setCreateError(null); }}
+          className={`rounded-[4px] border px-4 py-2 text-xs font-semibold transition ${entryMode === "existing" ? "border-brass bg-navy text-ivory" : "border-line bg-paper text-ink hover:border-brass"}`}
+        >
+          Start from existing case
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={entryMode === "manual"}
+          onClick={() => { setEntryMode("manual"); if (!position) setPosition("petitioner"); setCreateError(null); }}
+          className={`rounded-[4px] border px-4 py-2 text-xs font-semibold transition ${entryMode === "manual" ? "border-brass bg-navy text-ivory" : "border-line bg-paper text-ink hover:border-brass"}`}
+        >
+          Create courtroom case manually
+        </button>
+      </div>
+
+      {entryMode === "manual" ? (
+        <section className="mt-6 rounded-[4px] border border-line bg-paper p-5 shadow-sm sm:p-6 space-y-5">
+          <SectionTitle title="Manual Courtroom Case" description="Enter case details, upload supporting PDF/DOCX documents, and configure AI courtroom participants." />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-muted">Case title *
+              <input className="field-input mt-1" value={manualTitle} onChange={(e) => setManualTitle(e.target.value)} placeholder="e.g. Sharma v. State of Delhi" />
+            </label>
+            <label className="block text-xs font-medium text-muted">Case type
+              <input className="field-input mt-1" value={manualType} onChange={(e) => setManualType(e.target.value)} placeholder="Criminal / Civil / Writ" />
+            </label>
+            <label className="block text-xs font-medium text-muted">Court jurisdiction
+              <input className="field-input mt-1" value={manualCourt} onChange={(e) => setManualCourt(e.target.value)} placeholder="Supreme Court / High Court" />
+            </label>
+            <label className="block text-xs font-medium text-muted">Language preference
+              <select className="field-input mt-1" value={manualLanguage} onChange={(e) => setManualLanguage(e.target.value as "en" | "hi" | "mixed")}>
+                <option value="en">English</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="mixed">Hinglish</option>
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-muted">Petitioner / Plaintiff
+              <input className="field-input mt-1" value={manualPetitioner} onChange={(e) => setManualPetitioner(e.target.value)} placeholder="Name of petitioner" />
+            </label>
+            <label className="block text-xs font-medium text-muted">Respondent / Defendant
+              <input className="field-input mt-1" value={manualRespondent} onChange={(e) => setManualRespondent(e.target.value)} placeholder="Name of respondent" />
+            </label>
+          </div>
+          <label className="block text-xs font-medium text-muted">Case summary &amp; facts *
+            <textarea rows={4} className="field-input mt-1" value={manualSummary} onChange={(e) => setManualSummary(e.target.value)} placeholder="Summarize key facts, timeline, and dispute..." />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-muted">Main legal issues
+              <input className="field-input mt-1" value={manualIssues} onChange={(e) => setManualIssues(e.target.value)} placeholder="e.g. Maintainability under Art. 226, Bail" />
+            </label>
+            <label className="block text-xs font-medium text-muted">Applicable legal provisions
+              <input className="field-input mt-1" value={manualProvisions} onChange={(e) => setManualProvisions(e.target.value)} placeholder="e.g. BNS s.318, BNSS s.482, Art. 21" />
+            </label>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-muted">Your role in hearing</p>
+              <div className="mt-2 flex gap-2">
+                {(["petitioner", "respondent"] as const).map((r) => (
+                  <button key={r} type="button" onClick={() => setPosition(r)} className={`rounded border px-3 py-1.5 text-xs font-semibold capitalize ${position === r ? "border-brass bg-ivory text-walnut" : "border-line bg-paper text-muted"}`}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="block text-xs font-medium text-muted">Supporting document (PDF / DOCX)
+              <span className="mt-1 flex items-center gap-2">
+                <FileUp className="h-4 w-4 text-brass" aria-hidden />
+                <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => setManualFile(e.target.files?.[0] ?? null)} className="text-xs text-ink" />
+              </span>
+            </label>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-muted">AI Courtroom Participants</p>
+            <div className="mt-2 flex flex-wrap gap-3 text-xs">
+              {([
+                ["judge", "AI Judge (Nyaya)"],
+                ["petitioner", "Petitioner Counsel"],
+                ["respondent", "Defence Counsel (Vakil)"],
+                ["witness", "AI Witness (Sakshi)"],
+                ["clerk", "AI Court Clerk"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="inline-flex items-center gap-1.5 rounded border border-line bg-ivory px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={agentsConfig[key]}
+                    disabled={key === "judge"}
+                    onChange={(e) => setAgentsConfig((prev) => ({ ...prev, [key]: e.target.checked }))}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 rounded border border-line bg-ivory p-3.5 text-xs">
+            <label className="block font-medium text-muted">Courtroom tier
+              <select className="field-input mt-1" value={courtTier} onChange={(e) => setCourtTier(e.target.value as typeof courtTier)}>
+                <option value="district">District Court</option>
+                <option value="high_court">High Court</option>
+                <option value="supreme_court">Supreme Court</option>
+                <option value="custom">Custom Educational Courtroom</option>
+              </select>
+            </label>
+            <label className="block font-medium text-muted">Round duration
+              <select className="field-input mt-1" value={roundMinutes} onChange={(e) => setRoundMinutes(Number(e.target.value))}>
+                <option value={2}>2 minutes / round</option>
+                <option value={3}>3 minutes / round (Default)</option>
+                <option value={5}>5 minutes / round</option>
+                <option value={10}>10 minutes / round</option>
+                <option value={15}>15 minutes / round</option>
+              </select>
+            </label>
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
+              <Button type="button" size="sm" variant="secondary" onClick={() => void testMicrophone()}>
+                {micCheck === "granted" ? "Microphone Ready ✓" : micCheck === "denied" ? "Mic Denied (Text Mode OK)" : "Enable & Test Microphone"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void testCamera()}>
+                {camCheck === "granted" ? "Camera Ready ✓" : camCheck === "denied" ? "Camera Denied (Audio-Only)" : "Enable Optional Camera"}
+              </Button>
+            </div>
+          </div>
+          {createError && <ErrorState error={createError} compact />}
+          <div className="flex justify-end border-t border-line pt-4">
+            <Button size="sm" onClick={() => void createManualSession()} disabled={!manualTitle.trim() || !manualSummary.trim() || !position || creating} loading={creating} leadingIcon={!creating ? <Gavel className="h-3.5 w-3.5" aria-hidden /> : undefined}>
+              Launch Courtroom Hearing
+            </Button>
+          </div>
+        </section>
+      ) : (
+      <>
       <nav className="mt-6" aria-label="Simulation setup steps">
         <ol className="grid grid-cols-3 border-y border-line">
           {STEPS.map((label, index) => {
@@ -158,6 +368,8 @@ export default function NewCourtroomSimulationPage() {
           {step < 2 ? <Button size="sm" onClick={() => setStep((current) => (current + 1) as WizardStep)} disabled={step === 0 ? !selectedCase : !position} leadingIcon={<ArrowRight className="h-3.5 w-3.5" aria-hidden />}>Continue</Button> : <Button size="sm" onClick={() => void createSession()} disabled={!selectedCase || !position || creating || creationUncertain} loading={creating} leadingIcon={!creating ? <Gavel className="h-3.5 w-3.5" aria-hidden /> : undefined}>Create Simulation</Button>}
         </div>
       </section>
+      </>
+      )}
     </ContentContainer>
   );
 }

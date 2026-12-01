@@ -13,7 +13,7 @@ services:
     environment:
       - ENVIRONMENT=development
       - RUN_MIGRATIONS=true
-      - DATABASE_URL=postgresql+asyncpg://legaluser:legalpass@legalcase-postgres:5432/legaldb
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
       - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
@@ -34,8 +34,6 @@ services:
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-}
     depends_on:
-      legalcase-postgres:
-        condition: service_healthy
       legalcase-redis:
         condition: service_healthy
       legalcase-qdrant:
@@ -71,6 +69,8 @@ services:
   legalcase-postgres:
     container_name: legalcase-ai-db
     image: postgres:15-alpine
+    profiles:
+      - local-db
     environment:
       - POSTGRES_DB=legaldb
       - POSTGRES_USER=legaluser

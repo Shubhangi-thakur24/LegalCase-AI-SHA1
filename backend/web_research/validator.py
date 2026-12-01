@@ -57,6 +57,12 @@ class CitationValidator:
 
         # Official source detection by host.
         official = self._is_official_host(url)
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or "").lower()
+        low_authority = any(
+            host == d or host.endswith("." + d)
+            for d in ("wikipedia.org", "translate.google.com", "quora.com", "youtube.com", "facebook.com", "twitter.com", "x.com")
+        )
 
         # Passage support: does the retrieved content contain key terms
         # from the claim? This is a heuristic, not proof.
@@ -69,6 +75,8 @@ class CitationValidator:
         reason_parts: list[str] = []
         if official:
             reason_parts.append("official source")
+        elif low_authority:
+            reason_parts.append("non-authoritative web source")
         else:
             reason_parts.append("third-party source")
 
@@ -86,7 +94,11 @@ class CitationValidator:
             reason_parts.append(date_status)
 
         support_status = "supported" if supports else "insufficient"
-        verification_status = "verified" if fetch_result.status_code == 200 and supports else "unverified"
+        verification_status = (
+            "verified"
+            if fetch_result.status_code == 200 and supports and not low_authority
+            else "unverified"
+        )
 
         return {
             "verification_status": verification_status,

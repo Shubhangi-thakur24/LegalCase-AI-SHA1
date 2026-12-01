@@ -125,16 +125,25 @@ function defaultForStatus(status: number): string {
 
 /* ------------------------------------------------------------ refresh cycle */
 
+export function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 let refreshInFlight: Promise<string | null> | null = null;
 
-async function requestRefresh(): Promise<string | null> {
+export async function requestRefresh(): Promise<string | null> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
+        const csrf = readCookie("csrf_token");
+        const headers: Record<string, string> = { Accept: "application/json" };
+        if (csrf) headers["X-CSRF-Token"] = csrf;
         const response = await fetch(`${BASE_URL}/auth/refresh`, {
           method: "POST",
           credentials: "include",
-          headers: { Accept: "application/json" },
+          headers,
         });
         if (!response.ok) {
           tokenStorage.clear();
@@ -189,7 +198,7 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
   }
 
   // A single silent refresh attempt, then the original request is replayed once.
-  if (response.status === 401 && auth && path !== "/auth/refresh") {
+  if (response.status === 401 && auth && path !== "/auth/refresh" && readCookie("csrf_token")) {
     const refreshed = await requestRefresh();
     if (refreshed) {
       return apiRequest<TResponse>(path, { ...options, auth: true });

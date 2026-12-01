@@ -42,6 +42,17 @@ class Citation(BaseModel):
     authority_class: Optional[str] = None
     publication_date: Optional[str] = None
     search_score: Optional[float] = None
+    doc_id: Optional[str] = None
+    source_classification: Optional[str] = None
+    retrieval_status: Optional[str] = None
+    availability_message: Optional[str] = None
+    page_count: Optional[int] = None
+    mime_type: Optional[str] = None
+    resolved_document_url: Optional[str] = None
+    reader_url: Optional[str] = None
+    file_url: Optional[str] = None
+    court: Optional[str] = None
+    citation_number: Optional[str] = None
 
 
 class EvidenceItem(BaseModel):

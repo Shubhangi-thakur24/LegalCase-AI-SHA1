@@ -118,8 +118,15 @@ export async function getEnhancedCaseAnalysis(
       setCachedAnalysis(caseDetail.id, enhanced);
       return enhanced;
     }
-  } catch {
-    // If backend 404s or is still pending, construct grounded pending analysis
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? err.message : "Case analysis could not be started.";
+    const fallback = buildEnhancedLegalAnalysis(caseDetail, {
+      status: "failed",
+      outcome: detail,
+      warnings: [detail],
+    });
+    setCachedAnalysis(caseDetail.id, fallback);
+    return fallback;
   }
 
   const generated = buildEnhancedLegalAnalysis(caseDetail);

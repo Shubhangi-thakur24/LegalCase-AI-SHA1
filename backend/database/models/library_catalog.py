@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, String, Text, func
+from sqlalchemy import DateTime, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +41,18 @@ class LibraryCatalogDocument(Base):
         String(50), default="COMPLETE_FULL_TEXT", nullable=False
     )
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    case_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    bench: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    original_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    resolved_document_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    source_classification: Mapped[str] = mapped_column(String(40), default="UNVERIFIED", nullable=False)
+    retrieval_status: Mapped[str] = mapped_column(String(40), default="DISCOVERED", nullable=False)
+    mime_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    storage_path: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retrieval_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processing_errors: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     metadata_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     full_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 

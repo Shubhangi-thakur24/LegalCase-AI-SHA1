@@ -38,6 +38,13 @@ export interface LegalCatalogItem {
   copyright_license?: string | null;
   verification_status: string;
   completeness_status: string;
+  source_classification?: string | null;
+  retrieval_status?: string | null;
+  availability_message?: string | null;
+  has_readable_document?: boolean;
+  has_original_file?: boolean;
+  mime_type?: string | null;
+  page_count?: number | null;
   excerpt?: string;
   full_text?: string | null;
   metadata?: OpenLawMetadata;
@@ -79,6 +86,7 @@ export async function uploadPersonalLibraryDocument(
   if (title.trim()) form.append("title", title.trim());
   const res = await fetch(`${API_BASE}/api/v1/library/uploads`, {
     method: "POST",
+    credentials: "include",
     headers: authHeaders(),
     body: form,
   });
@@ -295,5 +303,169 @@ export async function fetchECourtsActSection(key: string, number: string): Promi
     headers: authHeaders({ Accept: "application/json" }),
   });
   if (!res.ok) throw new Error(`Could not load statutory section (${res.status})`);
+  return res.json();
+}
+
+export interface IntegratedLibraryDocument {
+  doc_id: string;
+  title: string;
+  category: string;
+  court?: string | null;
+  citation?: string | null;
+  case_number?: string | null;
+  judgment_date?: string | null;
+  bench?: string | null;
+  source_domain?: string | null;
+  original_url?: string | null;
+  resolved_document_url?: string | null;
+  source_classification: string;
+  retrieval_status: string;
+  availability_message?: string | null;
+  verification_status?: string | null;
+  completeness_status?: string | null;
+  mime_type?: string | null;
+  page_count?: number | null;
+  language?: string | null;
+  full_text: string;
+  pages_text: Array<{ page_number: number; text: string; method?: string }>;
+  provisions?: string[];
+  extraction_method?: string | null;
+  ocr_used?: boolean;
+  truncated?: boolean;
+  has_readable_document: boolean;
+  has_original_file: boolean;
+  file_url?: string | null;
+  reader_url?: string | null;
+  saved_to_library: boolean;
+  saved_at?: string | null;
+  excerpt?: string | null;
+  processing_errors?: string[];
+}
+
+export interface DocumentAskResponse {
+  doc_id: string;
+  title?: string;
+  citation?: string | null;
+  source_url?: string | null;
+  grounded: boolean;
+  retrieval_status: string;
+  answer: string;
+  citations: Array<{
+    document: string;
+    doc_id: string;
+    page_number: number;
+    passage: string;
+    method: string;
+    citation_link?: string | null;
+  }>;
+  graph_context?: string[];
+}
+
+export async function fetchIntegratedLibraryDocument(docId: string): Promise<IntegratedLibraryDocument> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}`, {
+    headers: authHeaders({ Accept: "application/json" }),
+  });
+  if (!res.ok) throw new Error(`Could not load document (${res.status}).`);
+  return res.json();
+}
+
+export async function resolveLegalDocumentUrl(url: string, title?: string): Promise<IntegratedLibraryDocument> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/resolve`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+    body: JSON.stringify({ url, title }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Could not resolve document (${res.status}).`);
+  }
+  return res.json();
+}
+
+export async function saveDocumentToLegalLibrary(
+  docId: string,
+  payload?: { notes?: string; category?: string }
+): Promise<{ saved: boolean; doc_id: string; bookmark_id: string; title: string; reader_url: string }> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/save`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+    body: JSON.stringify(payload || {}),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Could not save to Legal Library (${res.status}).`);
+  }
+  return res.json();
+}
+
+export async function fetchSavedLibraryDocuments(): Promise<IntegratedLibraryDocument[]> {
+  const res = await fetch(`${API_BASE}/api/v1/library/saved`, {
+    headers: authHeaders({ Accept: "application/json" }),
+  });
+  if (!res.ok) return [];
+  return res.json();
+}
+
+export async function askLibraryDocumentQuestion(
+  docId: string,
+  question: string,
+  language = "en"
+): Promise<DocumentAskResponse> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/ask`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+    body: JSON.stringify({ question, language }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Document Q&A failed (${res.status}).`);
+  }
+  return res.json();
+}
+
+export async function summarizeLibraryDocument(
+  docId: string,
+  language = "en"
+): Promise<{ doc_id: string; title: string; retrieval_status: string; summary: string }> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/summarize`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+    body: JSON.stringify({ language }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Summarization failed (${res.status}).`);
+  }
+  return res.json();
+}
+
+export async function fetchLibraryDocumentFileBlob(fileUrl: string): Promise<{ blob: Blob; contentType: string }> {
+  const url = fileUrl.startsWith("http") ? fileUrl : `${API_BASE}${fileUrl}`;
+  const res = await fetch(url, { headers: authHeaders(), credentials: "include" });
+  if (!res.ok) throw new Error(`Could not fetch original file (${res.status}).`);
+  const contentType = res.headers.get("content-type") || "application/octet-stream";
+  return { blob: await res.blob(), contentType };
+}
+
+export async function addDocumentToCase(
+  docId: string,
+  caseId: string
+): Promise<{
+  added: boolean;
+  duplicate: boolean;
+  document_id: string;
+  case_id: string;
+  title: string;
+  chunks_indexed?: number;
+}> {
+  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/add-to-case`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+    body: JSON.stringify({ case_id: caseId }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Could not attach document to case (${res.status}).`);
+  }
   return res.json();
 }

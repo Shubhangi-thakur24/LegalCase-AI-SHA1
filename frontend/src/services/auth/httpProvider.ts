@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, endpoints } from "../apiClient";
+import { ApiError, apiRequest, endpoints, readCookie, requestRefresh } from "../apiClient";
 import type { AuthUser } from "@/types/auth";
 import type {
   AuthProvider,
@@ -97,7 +97,12 @@ export const httpAuthProvider: AuthProvider = {
   },
 
   async getSession(signal) {
-    if (!tokenStorage.get()) return httpAuthProvider.refreshSession();
+    if (!tokenStorage.get()) {
+      if (!readCookie("csrf_token")) {
+        throw new ApiError("No active session", { status: 401, code: "invalid_credentials" });
+      }
+      return httpAuthProvider.refreshSession();
+    }
     const data = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
     return toAuthUser(data);
   },
@@ -108,12 +113,10 @@ export const httpAuthProvider: AuthProvider = {
   },
 
   async refreshSession() {
-    const data = await apiRequest<Record<string, unknown>>(endpoints.refresh, {
-      method: "POST",
-      auth: false,
-    });
-    const token = (data.access_token as string | undefined);
-    if (token) tokenStorage.set(token);
+    const token = await requestRefresh();
+    if (!token) {
+      throw new ApiError("Session expired", { status: 401, code: "invalid_credentials" });
+    }
     const me = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET" });
     return toAuthUser(me);
   },

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from typing import Any, List, Optional
@@ -124,22 +125,28 @@ async def upload_library_document(
         )
         if not extracted.text.strip():
             raise ValueError("No readable text was found in this file.")
-        metadata = extracted.metadata or {}
-        display_title = (title or "").strip() or (metadata.get("title") or "").strip() or stored.original_filename.rsplit(".", 1)[0]
+        clean_text = extracted.text.replace("\x00", "")
+        raw_metadata = extracted.metadata or {}
+        clean_metadata = json.loads(json.dumps(raw_metadata, default=str).replace("\\u0000", ""))
+        display_title = (
+            (title or "").strip()
+            or str(clean_metadata.get("title") or "").strip()
+            or stored.original_filename.rsplit(".", 1)[0]
+        ).replace("\x00", "")
         item = LibraryUpload(
             user_id=user.id,
-            title=display_title[:500],
+            title=display_title[:500] or "Untitled Document",
             category=category,
-            filename=stored.original_filename,
-            mime_type=stored.content_type,
+            filename=stored.original_filename.replace("\x00", "")[:255],
+            mime_type=(stored.content_type or "application/octet-stream")[:100],
             file_size=stored.size_bytes,
-            storage_path=str(stored.storage_path),
-            full_text=extracted.text,
+            storage_path=str(stored.storage_path)[:1000],
+            full_text=clean_text,
             page_count=extracted.page_count,
             processing_metadata={
                 "extraction_method": extracted.extraction_method,
                 "truncated": extracted.truncated,
-                "metadata": metadata,
+                "metadata": clean_metadata,
             },
         )
         db.add(item)

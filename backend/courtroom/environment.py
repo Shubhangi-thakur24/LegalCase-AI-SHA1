@@ -73,20 +73,26 @@ class CourtroomObjection:
 
 @dataclass
 class CourtroomEnvironment:
-    """Mutable real-time 3-round courtroom state controlled by Gemini Live tool calls and WebSocket turns."""
+    """Mutable real-time 3-round courtroom state controlled by deterministic judge orchestration."""
 
     case_data: dict[str, Any]
-    session_id: UUID
+    session_id: UUID = field(default_factory=uuid4)
     user_role: str = "petitioner"
     current_round: int = 1
     max_rounds: int = 3
     stage: str = "ROUND_1_OPENING"
+    hearing_state: str = "INITIALIZING"
     active_speaker: str = "judge"
     bench_mood: str = "attentive_and_probing"
+    is_initialized: bool = False
+    paused: bool = False
+    turn_id: int = 0
+    language: str = "en"
     participants: list[CourtroomParticipant] = field(default_factory=list)
     exhibits: list[CourtroomExhibit] = field(default_factory=list)
     objections_log: list[CourtroomObjection] = field(default_factory=list)
     bench_notes: list[str] = field(default_factory=list)
+    clerk_events: list[dict[str, Any]] = field(default_factory=list)
     live_transcript: list[dict[str, Any]] = field(default_factory=list)
     final_evaluation: dict[str, Any] | None = None
     docket: CourtroomDocket = field(init=False)
@@ -116,6 +122,7 @@ class CourtroomEnvironment:
                     agent_id="opposing_counsel",
                 ),
                 CourtroomParticipant(role="witness", name="Sakshi (Witness)", agent_id="witness"),
+                CourtroomParticipant(role="court_clerk", name="Court Clerk", agent_id="court_clerk"),
                 CourtroomParticipant(role="evaluator", name="Justice Tula", agent_id="hearing_evaluator"),
             ]
 
@@ -123,16 +130,51 @@ class CourtroomEnvironment:
     def ai_opposing_role(self) -> str:
         return "respondent" if self.user_role.lower() == "petitioner" else "petitioner"
 
+    def log_clerk_event(self, event_type: str, detail: str, speaker: str | None = None) -> dict[str, Any]:
+        evt = {
+            "id": str(uuid4()),
+            "turn_id": self.turn_id,
+            "round": self.current_round,
+            "hearing_state": self.hearing_state,
+            "event_type": event_type,
+            "speaker": speaker or self.active_speaker,
+            "detail": detail,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self.clerk_events.append(evt)
+        return evt
+
     def initialize(self) -> dict[str, Any]:
         self.current_round = 1
         self.stage = "ROUND_1_OPENING"
+        self.hearing_state = "COURT_OPENING"
         self.active_speaker = "judge"
+        self.is_initialized = True
         if not self.bench_notes:
             self.bench_notes.append(
                 f"Matter called out: {self.docket.title} ({self.docket.case_number}). "
                 f"Learned Counsel for {self.user_role.title()} may open arguments for Round 1."
             )
+        self.log_clerk_event("hearing.initialized", f"Hearing initialized for {self.docket.title}", "judge")
         return self.to_dict()
+
+    def pause_hearing(self) -> dict[str, Any]:
+        self.paused = True
+        self.log_clerk_event("hearing.paused", "Hearing paused by counsel/bench.")
+        return self.to_dict()
+
+    def resume_hearing(self) -> dict[str, Any]:
+        self.paused = False
+        self.log_clerk_event("hearing.resumed", "Hearing resumed.")
+        return self.to_dict()
+
+    def next_turn(self, speaker: str, hearing_state: str, reason: str = "") -> int:
+        self.turn_id += 1
+        self.active_speaker = speaker
+        self.hearing_state = hearing_state
+        if reason:
+            self.log_clerk_event("speaker.turn_started", reason, speaker)
+        return self.turn_id
 
     def set_stage(self, stage: str) -> str:
         normalized = str(stage or "ORAL_ARGUMENTS").strip().upper()
@@ -243,8 +285,13 @@ class CourtroomEnvironment:
             "current_round": self.current_round,
             "max_rounds": self.max_rounds,
             "stage": self.stage,
+            "hearing_state": self.hearing_state,
             "active_speaker": self.active_speaker,
             "bench_mood": self.bench_mood,
+            "is_initialized": self.is_initialized,
+            "paused": self.paused,
+            "turn_id": self.turn_id,
+            "clerk_events": self.clerk_events[-15:],
             "participants": [
                 {
                     "role": p.role,

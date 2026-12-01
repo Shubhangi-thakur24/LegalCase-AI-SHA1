@@ -198,6 +198,10 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
   const [researchBusy, setResearchBusy] = useState(false);
   const [researchFailure, setResearchFailure] = useState<UserFacingError | null>(null);
   const [researchOpen, setResearchOpen] = useState(false);
+  const [transcriptSearch, setTranscriptSearch] = useState("");
+  const [speakerFilter, setSpeakerFilter] = useState<string>("all");
+  const [autoFollow, setAutoFollow] = useState(true);
+  const transcriptBoxRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState<"argue" | "conclude" | null>(null);
   const [failure, setFailure] = useState<UserFacingError | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -208,6 +212,24 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
   const yourTurn = live && awaiting === "user";
   const roundNumber = Math.max(1, Math.min(3, Math.ceil(Math.max(1, session.rounds.length) / 2)));
   const roundFocus = ROUND_FOCUS[roundNumber - 1] ?? ROUND_FOCUS[0];
+
+  useEffect(() => {
+    if (!autoFollow || !transcriptBoxRef.current) return;
+    transcriptBoxRef.current.scrollTop = transcriptBoxRef.current.scrollHeight;
+  }, [session.rounds.length, autoFollow]);
+
+  const exportTranscript = () => {
+    const lines = session.rounds.map((r, i) =>
+      `[${i + 1}] ${SPEAKER[r.speaker]?.label ?? r.speaker} (${r.stage || "Hearing"}):\n${r.content}\n`
+    );
+    const blob = new Blob([`${caseDetail.title || "Courtroom Simulation"} — Educational Hearing Transcript\n\n${lines.join("\n")}`], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `courtroom-transcript-${session.id.slice(0, 8)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     setRemainingSeconds(ROUND_SECONDS);
@@ -560,8 +582,50 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
 
         <SpeechPreferences auto={autoSpeak} muted={muted} onAutoChange={setAutoSpeak} onMuteChange={setMuted} />
 
-        {/* Transcript */}
-        <div className="space-y-5 p-4 sm:p-6">
+        {/* Transcript Toolbar + Bounded Single-Screen Viewport */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ivory/10 bg-navy/40 px-4 py-2 text-[11px] sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={transcriptSearch}
+              onChange={(e) => setTranscriptSearch(e.target.value)}
+              placeholder="Search transcript…"
+              aria-label="Search hearing transcript"
+              className="w-40 rounded border border-ivory/20 bg-ink/60 px-2.5 py-1 text-[11px] text-ivory placeholder:text-ivory/45 focus:border-brass focus:outline-none"
+            />
+            <select
+              value={speakerFilter}
+              onChange={(e) => setSpeakerFilter(e.target.value)}
+              aria-label="Filter transcript by speaker"
+              className="rounded border border-ivory/20 bg-ink/60 px-2 py-1 text-[11px] text-ivory"
+            >
+              <option value="all">All speakers</option>
+              <option value="user">You (Counsel)</option>
+              <option value="judge">Judge Nyaya</option>
+              <option value="opposing_counsel">Opposing Counsel</option>
+              <option value="witness">Witness</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoFollow((v) => !v)}
+              className="rounded border border-ivory/20 px-2 py-1 text-[10.5px] text-ivory/80 hover:border-brass"
+            >
+              {autoFollow ? "Auto-follow: On" : "Auto-follow: Paused"}
+            </button>
+            <button
+              type="button"
+              onClick={exportTranscript}
+              disabled={session.rounds.length === 0}
+              className="rounded border border-brass/40 px-2 py-1 text-[10.5px] text-brass-light hover:bg-brass/15 disabled:opacity-40"
+            >
+              Export
+            </button>
+          </div>
+        </div>
+
+        <div ref={transcriptBoxRef} className="max-h-[340px] overflow-y-auto space-y-5 p-4 sm:p-6">
           {session.status === "completed" && session.evaluation && (
             <CourtroomEvaluationReport
               evaluation={session.evaluation as any}
@@ -578,9 +642,12 @@ function HearingRoom({ session, caseId, caseDetail, onUpdate }: { session: Court
             <p className="py-6 text-center font-serif text-[16px] text-ivory/75">No arguments yet. Open with your position and the evidence it rests on.</p>
           ) : (
             <ol className="space-y-5 text-ink">
-              {session.rounds.map((round, index) => (
-                <Round key={round.id ?? index} round={round} caseId={caseId} sessionId={session.id} autoSpeak={autoSpeak && index === session.rounds.length - 1} muted={muted} />
-              ))}
+              {session.rounds
+                .filter((round) => speakerFilter === "all" || round.speaker === speakerFilter)
+                .filter((round) => !transcriptSearch.trim() || round.content.toLowerCase().includes(transcriptSearch.trim().toLowerCase()))
+                .map((round, index) => (
+                  <Round key={round.id ?? index} round={round} caseId={caseId} sessionId={session.id} autoSpeak={autoSpeak && index === session.rounds.length - 1} muted={muted} />
+                ))}
             </ol>
           )}
         </div>

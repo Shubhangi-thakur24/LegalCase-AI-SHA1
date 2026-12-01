@@ -21,7 +21,7 @@ from backend.web_research.security import (
     safe_fetch,
 )
 
-_SCI_SEARCH = "https://main.sci.gov.in/supremecourt/jdisp/Jdispmain.php"
+_SCI_SEARCH = "https://www.sci.gov.in/?s="
 
 _DATE_META_ATTRS = (
     {"name": "citation_publication_date"},
@@ -62,7 +62,7 @@ class SupremeCourtConnector(SearchConnector):
     """Search Supreme Court of India judgments."""
 
     name = "supreme_court"
-    base_url = "https://main.sci.gov.in"
+    base_url = "https://www.sci.gov.in"
 
     def __init__(
         self,
@@ -86,11 +86,11 @@ class SupremeCourtConnector(SearchConnector):
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                params = {"query": query}
                 response = await client.get(
                     _SCI_SEARCH,
-                    params=params,
+                    params={"s": query},
                     headers=STANDARD_BROWSER_HEADERS,
+                    follow_redirects=True,
                 )
 
                 if response.status_code == 429:
@@ -116,13 +116,21 @@ class SupremeCourtConnector(SearchConnector):
             warnings.append("Supreme Court returned unparsable HTML.")
             return [], warnings
 
-        for link in soup.find_all("a", href=True)[: top_k * 3]:
-            href = link.get("href", "")
+        main_container = soup.find("main") or soup.find(id="main") or soup
+        for nav in main_container.find_all(["nav", "header", "footer"]):
+            nav.decompose()
+
+        for link in main_container.find_all("a", href=True)[: top_k * 5]:
+            href = link.get("href", "").strip()
             text = link.get_text(" ", strip=True)
-            if not text or not href:
+            if not text or not href or href.startswith("#") or href.startswith("javascript:"):
+                continue
+            if len(text) < 6 or any(skip in href.lower() for skip in ("/hi/", "/wp-login", "skipcontent", "screen-reader")):
+                continue
+            if not any(tok in href.lower() for tok in ("/document/", "/judgment", ".pdf", "s3waas.gov.in")):
                 continue
 
-            full_url = href if href.startswith("http") else f"https://main.sci.gov.in{href}"
+            full_url = href if href.startswith("http") else f"https://www.sci.gov.in{href if href.startswith('/') else '/' + href}"
 
             container = link.parent or link
             publication_date = _extract_publication_date(container)
@@ -154,7 +162,7 @@ class SupremeCourtConnector(SearchConnector):
                 response = await safe_fetch(
                     url,
                     client=client,
-                    allowed_hosts={"main.sci.gov.in", "sci.gov.in", "www.sci.gov.in"},
+                    allowed_hosts={"main.sci.gov.in", "sci.gov.in", "www.sci.gov.in", "cdnbbsr.s3waas.gov.in", "cdn.s3waas.gov.in", "api.sci.gov.in"},
                     timeout_seconds=self.timeout_seconds,
                     max_bytes=default_max_bytes(),
                 )
@@ -229,7 +237,7 @@ class SupremeCourtConnector(SearchConnector):
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 response = await client.get(
-                    "https://main.sci.gov.in",
+                    "https://www.sci.gov.in",
                     headers=STANDARD_BROWSER_HEADERS,
                 )
                 available = response.status_code < 500

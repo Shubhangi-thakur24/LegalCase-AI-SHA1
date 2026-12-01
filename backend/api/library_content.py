@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from functools import lru_cache
 import json
 import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.config import get_settings
 from backend.core.dependencies import get_current_user
 from backend.database.models import User
 from backend.database.models.library_catalog import LibraryCatalogDocument
@@ -35,6 +37,25 @@ router = APIRouter(
 
 
 def _catalog_item(record: LibraryCatalogDocument) -> Dict[str, Any]:
+    meta = record.metadata_json or {}
+    full_text = (record.full_text or "").strip()
+    source_classification = getattr(record, "source_classification", None) or (
+        "OFFICIAL_PRIMARY"
+        if record.verification_status == "VERIFIED_OFFICIAL"
+        else ("AUTHORIZED_REPOSITORY" if record.verification_status == "VERIFIED_AUTHORIZED" else "SECONDARY_SOURCE")
+    )
+    retrieval_status = getattr(record, "retrieval_status", None) or (
+        "VERIFIED"
+        if full_text and record.completeness_status == "COMPLETE_FULL_TEXT"
+        else ("PARTIALLY_EXTRACTED" if full_text else "UNAVAILABLE")
+    )
+    has_file = bool(getattr(record, "storage_path", None))
+    has_readable = bool(full_text) or (has_file and getattr(record, "mime_type", None) == "application/pdf")
+    availability_message = meta.get("availability_message") or (
+        "Original document content extracted and verified."
+        if has_readable
+        else "Original document content is not available from the connected source."
+    )
     return {
         "doc_id": record.doc_id,
         "title": record.title,
@@ -48,9 +69,16 @@ def _catalog_item(record: LibraryCatalogDocument) -> Dict[str, Any]:
         "copyright_license": record.copyright_license,
         "verification_status": record.verification_status,
         "completeness_status": record.completeness_status,
-        "excerpt": (record.full_text or "")[:360],
+        "source_classification": source_classification,
+        "retrieval_status": retrieval_status,
+        "availability_message": availability_message,
+        "has_readable_document": has_readable,
+        "has_original_file": has_file,
+        "mime_type": getattr(record, "mime_type", None),
+        "page_count": getattr(record, "page_count", None),
+        "excerpt": full_text[:360],
         "full_text": record.full_text,
-        "metadata": record.metadata_json or {},
+        "metadata": meta,
     }
 
 
@@ -287,22 +315,58 @@ async def ingest_document_batch(
     return content_ingestion_pipeline.ingest_batch(documents)
 
 
-def _ecourts_case_item(case: Any) -> Dict[str, Any]:
+def _unpack_ecourts_markdown(payload: Dict[str, Any]) -> tuple[str, bool]:
+    """Extract markdownContent and detect available orders across nested eCourts dict/list payloads."""
+    case_data = payload.get("courtCaseData") if isinstance(payload.get("courtCaseData"), dict) else payload
+    files_container = payload.get("files") or case_data.get("files") or []
+    file_items = (
+        files_container.get("files")
+        if isinstance(files_container, dict)
+        else (files_container if isinstance(files_container, list) else [])
+    )
+    fallback_docs = payload.get("documents") or case_data.get("documents") or []
+    orders = [
+        *(case_data.get("judgmentOrders") or payload.get("judgmentOrders") or []),
+        *(case_data.get("interimOrders") or payload.get("interimOrders") or []),
+    ]
+    parts = [
+        str(entry.get("markdownContent")).strip()
+        for entry in [*(file_items or []), *(fallback_docs or []), *orders]
+        if isinstance(entry, dict) and str(entry.get("markdownContent") or "").strip()
+    ]
+    has_orders = any(
+        isinstance(o, dict) and bool(o.get("orderUrl") or o.get("filename") or o.get("fileName"))
+        for o in orders
+    ) or bool(file_items)
+    return "\n\n".join(parts), has_orders
+
+
+def _ecourts_case_item(case: Any, *, category: str = "ecourts") -> Dict[str, Any]:
     title_parts = [p for p in [" vs ".join(filter(None, [", ".join(case.petitioners[:2]), ", ".join(case.respondents[:2])])), case.registration_number or case.case_type] if p]
     title = " — ".join(title_parts) if title_parts else (case.cnr or "Court Case Record")
     raw = case.raw_source or {}
-    documents = raw.get("files") or raw.get("documents") or raw.get("judgmentOrders") or []
-    body = "\n\n".join(
-        str(file.get("markdownContent")).strip()
-        for file in documents
-        if isinstance(file, dict) and str(file.get("markdownContent") or "").strip()
+    body, has_nested_orders = _unpack_ecourts_markdown(raw)
+    has_orders = bool(
+        has_nested_orders
+        or (getattr(case, "order_count", 0) or 0) > 0
+        or (getattr(case, "judgment_count", 0) or 0) > 0
+    )
+    retrieval_status = "VERIFIED" if body else ("DISCOVERED" if has_orders else "UNAVAILABLE")
+    availability_message = (
+        "Original court order content extracted via eCourtsIndia Partner API."
+        if body
+        else (
+            "Order document available; open reader to retrieve original PDF/text."
+            if has_orders
+            else "Original document content is not available from the connected source."
+        )
     )
     return {
         "doc_id": f"ecourts:case:{case.cnr or case.id}",
         "title": title[:500],
-        "category": "ecourts",
+        "category": category,
         "sub_category": case.case_type or "court_case",
-        "court_or_authority": case.court_name or "eCourts India",
+        "court_or_authority": case.court_name or "eCourts Partner Record",
         "citation_or_number": case.cnr or case.registration_number,
         "neutral_citation": case.cnr or case.registration_number,
         "publication_date": case.decision_date or case.filing_date or (str(case.filing_year) if case.filing_year else None),
@@ -313,7 +377,14 @@ def _ecourts_case_item(case: Any) -> Dict[str, Any]:
         "copyright_license": "eCourtsIndia partner source; see provider terms",
         "verification_status": "VERIFIED_AUTHORIZED",
         "completeness_status": "COMPLETE_FULL_TEXT" if body else "METADATA_ONLY",
-        "excerpt": body[:360],
+        "source_classification": "AUTHORIZED_REPOSITORY",
+        "retrieval_status": retrieval_status,
+        "availability_message": availability_message,
+        "has_readable_document": bool(body) or has_orders,
+        "has_original_file": False,
+        "mime_type": None,
+        "page_count": None,
+        "excerpt": body[:360] if body else availability_message,
         "full_text": body or None,
         "metadata": {
             "source_provider": "ecourts",
@@ -324,8 +395,104 @@ def _ecourts_case_item(case: Any) -> Dict[str, Any]:
             "judges": case.judges,
             "acts_referenced": case.acts_and_sections,
             "content_mode": "FULL_TEXT" if body else "METADATA_ONLY",
+            "availability_message": availability_message,
         },
     }
+
+
+_CATEGORY_ALIASES: Dict[str, str] = {
+    "high_court": "high_courts",
+    "district_court": "district_courts",
+    "statutes": "bare_acts",
+    "laws": "bare_acts",
+    "orders": "court_orders",
+    "ebooks": "law_books",
+    "research": "scholarly",
+    "research_papers": "scholarly",
+    "articles": "legal_articles",
+    "citations": "case_citations",
+}
+
+_ACT_SHORTCUTS: Dict[str, str] = {
+    "bns": "Bharatiya Nyaya Sanhita",
+    "bnss": "Bharatiya Nagarik Suraksha Sanhita",
+    "bsa": "Bharatiya Sakshya Adhiniyam",
+    "ipc": "Indian Penal Code",
+    "crpc": "Code of Criminal Procedure",
+    "evidence_act": "Indian Evidence Act",
+}
+
+_DEFAULT_CATEGORY_QUERIES: Dict[str, str] = {
+    "supreme_court": "Supreme Court of India judgment",
+    "high_courts": "High Court India judgment",
+    "district_courts": "District Court order",
+    "judgments": "Indian court judgment",
+    "court_orders": "court order judgment",
+    "bare_acts": "Indian Penal Code section",
+    "scholarly": "constitutional law",
+    "legal_articles": "Indian legal article analysis court judgment",
+    "case_citations": "AIR SCC Supreme Court citation",
+    "related_cases": "Supreme Court High Court precedent",
+    **_ACT_SHORTCUTS,
+}
+
+
+async def _search_catalog_inclusive(
+    db: AsyncSession,
+    query: Optional[str],
+    *,
+    category: Optional[str] = None,
+    categories: Optional[list[str]] = None,
+    subject: Optional[str] = None,
+    court: Optional[str] = None,
+    year: Optional[int] = None,
+    source_prefix: Optional[str] = None,
+    limit: int = 24,
+    offset: int = 0,
+) -> tuple[list[LibraryCatalogDocument], int]:
+    """Search persisted catalog documents (official, authorized, and reputable secondary)."""
+    stmt = select(LibraryCatalogDocument).where(
+        LibraryCatalogDocument.verification_status.in_(
+            (*VERIFIED_STATUSES, "VERIFIED_REPUTABLE_SECONDARY")
+        ),
+        LibraryCatalogDocument.source_url.is_not(None),
+        LibraryCatalogDocument.source_identifier.not_like("ebook:%"),
+        LibraryCatalogDocument.source_identifier.not_like("src_%"),
+    )
+    if source_prefix:
+        stmt = stmt.where(LibraryCatalogDocument.source_identifier.like(f"{source_prefix}%"))
+    if categories:
+        stmt = stmt.where(LibraryCatalogDocument.category.in_(categories))
+    elif category:
+        stmt = stmt.where(LibraryCatalogDocument.category == category)
+    if subject:
+        stmt = stmt.where(LibraryCatalogDocument.sub_category.ilike(subject.strip()))
+    if court:
+        stmt = stmt.where(LibraryCatalogDocument.court_or_authority.ilike(f"%{court.strip()}%"))
+    if year is not None:
+        stmt = stmt.where(LibraryCatalogDocument.publication_date == str(year))
+
+    cleaned_query = (query or "").strip()
+    if cleaned_query:
+        terms = re.findall(r"[\w]+", cleaned_query, flags=re.UNICODE)
+        if terms:
+            fields = (
+                LibraryCatalogDocument.title,
+                LibraryCatalogDocument.citation_or_number,
+                LibraryCatalogDocument.court_or_authority,
+                LibraryCatalogDocument.full_text,
+            )
+            stmt = stmt.where(
+                and_(*(or_(*(f.ilike(f"%{t}%", escape="\\") for f in fields)) for t in terms[:10]))
+            )
+
+    total = int((await db.execute(select(func.count()).select_from(stmt.order_by(None).subquery()))).scalar_one() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(LibraryCatalogDocument.updated_at.desc()).limit(limit).offset(offset)
+        )
+    ).scalars().all()
+    return list(rows), total
 
 
 async def _search_scholarly_live(query: str, subject: Optional[str], limit: int) -> tuple[list[Dict[str, Any]], list[str]]:
@@ -352,6 +519,11 @@ async def _search_scholarly_live(query: str, subject: Optional[str], limit: int)
             "copyright_license": "Publisher terms apply; full text not copied",
             "verification_status": "PUBLISHER_METADATA",
             "completeness_status": "METADATA_ONLY",
+            "source_classification": "SECONDARY_SOURCE",
+            "retrieval_status": "DISCOVERED" if hit.url else "UNAVAILABLE",
+            "availability_message": "Publisher record discovered; open reader to resolve source document.",
+            "has_readable_document": bool(hit.url),
+            "has_original_file": False,
             "excerpt": None,
             "full_text": None,
             "metadata": {"source_provider": "ijfmr", "content_mode": "METADATA_ONLY"},
@@ -366,6 +538,10 @@ async def _search_ecourts_live(
     court: Optional[str],
     limit: int,
     offset: int,
+    *,
+    db: Optional[AsyncSession] = None,
+    category: str = "ecourts",
+    resolve_top: bool = False,
 ) -> tuple[list[Dict[str, Any]], int, list[str]]:
     client = get_ecourts_client(request)
     if not client.config.is_available:
@@ -375,10 +551,153 @@ async def _search_ecourts_live(
     page_number = (offset // page_size) + 1
     try:
         res = await client.search_cases(query=effective_query, page_size=page_size, page_number=page_number)
-        return [_ecourts_case_item(c) for c in res.cases], int(res.total_results or len(res.cases)), []
+        resolved_by_cnr: dict[str, Dict[str, Any]] = {}
+        if resolve_top and res.cases:
+            from backend.services.document_resolution import DocumentResolutionService
+
+            resolver = DocumentResolutionService()
+            candidates = [c for c in res.cases if c.cnr and ((c.order_count or 0) > 0 or (c.judgment_count or 0) > 0)][:2]
+            if not candidates:
+                candidates = [c for c in res.cases if c.cnr][:1]
+            resolved_docs = await asyncio.gather(
+                *(resolver.resolve_ecourts_case(client, c.cnr) for c in candidates if c.cnr),
+                return_exceptions=True,
+            )
+            for c, resolved in zip(candidates, resolved_docs):
+                if isinstance(resolved, Exception) or resolved.retrieval_status not in {"VERIFIED", "PARTIALLY_EXTRACTED"}:
+                    continue
+                if db is not None:
+                    try:
+                        await resolver.persist_document(db, resolved)
+                    except Exception:
+                        pass
+                resolved_by_cnr[c.cnr] = {
+                    **_ecourts_case_item(c, category=category),
+                    "doc_id": resolved.doc_id,
+                    "title": resolved.title or c.cnr,
+                    "court_or_authority": resolved.court or c.court_name or "eCourts Partner Record",
+                    "case_number": resolved.case_number,
+                    "publication_date": resolved.judgment_date or c.decision_date,
+                    "retrieval_status": resolved.retrieval_status,
+                    "completeness_status": "COMPLETE_FULL_TEXT" if resolved.retrieval_status == "VERIFIED" else "PARTIAL_TEXT",
+                    "availability_message": resolved.availability_message,
+                    "has_readable_document": bool(resolved.full_text.strip()),
+                    "has_original_file": bool(resolved.storage_path),
+                    "mime_type": resolved.mime_type,
+                    "page_count": resolved.page_count,
+                    "excerpt": resolved.full_text[:360] if resolved.full_text else resolved.availability_message,
+                    "full_text": resolved.full_text or None,
+                }
+        items = [resolved_by_cnr.get(c.cnr or "") or _ecourts_case_item(c, category=category) for c in res.cases]
+        return items, int(res.total_results or len(items)), []
     except Exception as exc:
         logger.warning("Live eCourts library search failed: %s", exc)
         return [], 0, ["The eCourts live search failed. Try again later."]
+
+
+async def _enrich_from_web(
+    db: AsyncSession,
+    *,
+    query: str,
+    category: str,
+    limit: int,
+) -> list[Dict[str, Any]]:
+    """Use Tavily Search + DocumentResolutionService to populate live category results when DB is sparse."""
+    settings = get_settings()
+    if not (settings.web_search_enabled and settings.tavily_api_key):
+        return []
+    from backend.services.document_resolution import DocumentResolutionService
+    from backend.web_research.connectors.tavily_search import TavilySearchConnector
+
+    connector = TavilySearchConnector()
+    if not connector._resolve_api_key():
+        return []
+
+    domain_scoped = category in {"supreme_court", "high_courts", "bare_acts"} or category in _ACT_SHORTCUTS
+    raw_hits, _ = await connector.search(
+        query,
+        top_k=min(max(limit, 4), 8),
+        prioritize_official=domain_scoped,
+    )
+    if not raw_hits and domain_scoped:
+        raw_hits, _ = await connector.search(query, top_k=min(max(limit, 4), 8), prioritize_official=False)
+    if not raw_hits:
+        return []
+
+    resolver = DocumentResolutionService()
+    resolved_items: list[Dict[str, Any]] = []
+    # Resolve up to 2 top URLs inline so users get real verified text immediately without long waits
+    top_hits = raw_hits[:2]
+    resolved_list = await asyncio.gather(
+        *(resolver.resolve_and_extract(h.url, title=h.title, snippet=h.snippet) for h in top_hits if h.url),
+        return_exceptions=True,
+    )
+    resolved_by_url: dict[str, Any] = {}
+    for h, res in zip(top_hits, resolved_list):
+        if not isinstance(res, Exception):
+            try:
+                await resolver.persist_document(db, res)
+            except Exception as exc:
+                logger.warning("Persist enriched catalog doc failed for %s: %s", h.url, exc)
+            resolved_by_url[h.url] = res
+
+    for h in raw_hits[:limit]:
+        hit_domain = (urlparse(h.url).hostname or "").lower()
+        res = resolved_by_url.get(h.url)
+        if res is not None:
+            has_readable = bool(res.full_text.strip()) or (bool(res.storage_path) and res.mime_type == "application/pdf")
+            resolved_items.append({
+                "doc_id": res.doc_id,
+                "title": res.title or h.title,
+                "category": category,
+                "sub_category": res.resource_kind.lower(),
+                "court_or_authority": res.court or hit_domain or "External Legal Source",
+                "citation_or_number": res.citation or res.case_number,
+                "neutral_citation": res.citation or res.case_number,
+                "publication_date": res.judgment_date or h.publication_date,
+                "source_url": clean_official_reference_url(res.resolved_document_url or res.original_url) or h.url,
+                "source_classification": res.source_classification,
+                "retrieval_status": res.retrieval_status,
+                "availability_message": res.availability_message,
+                "verification_status": (
+                    "VERIFIED_OFFICIAL" if res.source_classification == "OFFICIAL_PRIMARY"
+                    else ("VERIFIED_AUTHORIZED" if res.source_classification == "AUTHORIZED_REPOSITORY" else "VERIFIED_REPUTABLE_SECONDARY")
+                ),
+                "completeness_status": "COMPLETE_FULL_TEXT" if res.retrieval_status == "VERIFIED" else ("PARTIAL_TEXT" if has_readable else "METADATA_ONLY"),
+                "has_readable_document": has_readable,
+                "has_original_file": bool(res.storage_path),
+                "mime_type": res.mime_type,
+                "page_count": res.page_count,
+                "excerpt": res.full_text[:360] if res.full_text else res.availability_message,
+                "full_text": res.full_text or None,
+                "metadata": {"source_provider": "tavily_resolved", "domain": hit_domain},
+            })
+        else:
+            from backend.web_research.security import classify_source_domain
+
+            cls = classify_source_domain(h.url)
+            resolved_items.append({
+                "doc_id": f"resolved:pending:{quote(h.url, safe='')}"[:250],
+                "title": h.title or hit_domain or h.url,
+                "category": category,
+                "sub_category": "discovered_source",
+                "court_or_authority": hit_domain or "External Legal Source",
+                "citation_or_number": None,
+                "neutral_citation": None,
+                "publication_date": h.publication_date,
+                "source_url": h.url,
+                "source_classification": cls,
+                "retrieval_status": "DISCOVERED",
+                "availability_message": "Original source discovered; click Read Original Document to retrieve and extract.",
+                "verification_status": "VERIFIED_OFFICIAL" if cls == "OFFICIAL_PRIMARY" else "VERIFIED_REPUTABLE_SECONDARY",
+                "completeness_status": "METADATA_ONLY",
+                "has_readable_document": True,
+                "has_original_file": False,
+                "excerpt": (h.snippet or "")[:360] or "Click Read Original Document to retrieve and extract the original document.",
+                "full_text": None,
+                "metadata": {"source_provider": "tavily_discovery", "domain": hit_domain, "source_url": h.url},
+            })
+    return resolved_items
 
 
 @router.get("/open-law/search")
@@ -399,36 +718,86 @@ async def search_open_law_materials(
     source_id = source.strip().lower()
     if source_id not in {"all", "open_india_law", "ijfmr", "ecourtsindia"}:
         raise HTTPException(status_code=400, detail="Unsupported library source filter.")
-    search_term = q if q is not None else query
-    normalized_category = {
-        "high_court": "high_courts",
-        "statutes": "bare_acts",
-        "laws": "bare_acts",
-        "ebooks": "law_books",
-        "research": "scholarly",
-    }.get((category or "").strip().lower(), (category or "").strip().lower())
+
+    raw_search = (q if q is not None else query) or ""
+    raw_cat = (category or "").strip().lower()
+    normalized_category = _CATEGORY_ALIASES.get(raw_cat, raw_cat)
 
     if source_id == "ijfmr":
         normalized_category = "scholarly"
-    elif source_id == "ecourtsindia":
+    elif source_id == "ecourtsindia" and not normalized_category:
         normalized_category = "ecourts"
 
-    if normalized_category == "ecourts":
-        if source_id == "open_india_law":
-            return {"total": 0, "items": [], "warnings": []}
-        items, total, warnings = await _search_ecourts_live(request, search_term, court, limit, offset)
-        return {"total": total, "items": items, "warnings": warnings}
+    # Expand statutory shortcuts (bns, bnss, bsa, ipc, crpc, evidence_act)
+    act_term = _ACT_SHORTCUTS.get(normalized_category)
+    db_category = "bare_acts" if act_term else normalized_category
+    effective_query = (
+        f"{act_term} {raw_search}".strip()
+        if act_term and raw_search.strip()
+        else (act_term or raw_search.strip())
+    )
 
-    categories_filter = ["law_books", "commentaries", "legal_history"] if normalized_category == "law_books" else None
-    if source_id == "ijfmr":
-        records, total = [], 0
-    else:
-        records, total = await search_verified_catalog(
+    if normalized_category in {"ecourts", "district_courts", "court_orders"} and source_id != "open_india_law":
+        ec_query = effective_query or _DEFAULT_CATEGORY_QUERIES.get(normalized_category, "court order")
+        ec_court = court or ("District Court" if normalized_category == "district_courts" else None)
+        ec_items, ec_total, warnings = await _search_ecourts_live(
+            request, ec_query, ec_court, limit, offset,
+            db=db, category=normalized_category, resolve_top=(offset == 0),
+        )
+        items: list[Dict[str, Any]] = list(ec_items)
+        if source_id == "all" and len(items) < 5:
+            cat_filter = ["court_orders", "judgments", "high_courts", "supreme_court"] if normalized_category == "court_orders" else None
+            db_recs, db_total = await _search_catalog_inclusive(
+                db, effective_query or None, categories=cat_filter, court=ec_court, limit=limit, offset=offset
+            )
+            seen_ids = {i["doc_id"] for i in items}
+            seen_urls = {i.get("source_url") for i in items if i.get("source_url")}
+            for rec in db_recs:
+                ci = _catalog_item(rec)
+                if ci["doc_id"] not in seen_ids:
+                    seen_ids.add(ci["doc_id"])
+                    if ci.get("source_url"):
+                        seen_urls.add(ci["source_url"])
+                    items.append(ci)
+            if offset == 0 and len(items) < 5:
+                try:
+                    web_items = await _enrich_from_web(
+                        db,
+                        query=ec_query,
+                        category=normalized_category,
+                        limit=max(4, limit - len(items)),
+                    )
+                    for wi in web_items:
+                        if wi.get("source_url") not in seen_urls and wi["doc_id"] not in seen_ids:
+                            seen_urls.add(wi["source_url"])
+                            seen_ids.add(wi["doc_id"])
+                            items.append(wi)
+                except Exception as exc:
+                    logger.warning("Fallback web enrichment for %s skipped: %s", normalized_category, exc)
+            ec_total = max(ec_total, db_total, len(items))
+        return {"total": ec_total, "items": items[:limit], "warnings": warnings}
+
+    categories_filter: Optional[list[str]] = None
+    if db_category == "law_books":
+        categories_filter = ["law_books", "commentaries", "legal_history"]
+    elif db_category == "judgments":
+        categories_filter = ["judgments", "supreme_court", "high_courts", "court_orders"]
+    elif db_category in {"legal_articles", "case_citations", "related_cases", "all", ""}:
+        categories_filter = None
+        db_category = "" if db_category == "all" else db_category
+
+    db_query = effective_query or None
+    records: list[LibraryCatalogDocument] = []
+    total = 0
+    if source_id != "ijfmr":
+        # Avoid filtering out everything when browsing synthetic UI tags without dedicated DB category rows
+        query_cat = db_category if db_category in {"supreme_court", "high_courts", "bare_acts", "scholarly", "judgments", "tribunals", "regulations"} else None
+        records, total = await _search_catalog_inclusive(
             db,
-            search_term,
+            db_query,
             categories=categories_filter,
-            category=None if categories_filter else (normalized_category or None),
-            sub_category=subject,
+            category=None if categories_filter else query_cat,
+            subject=subject,
             court=court,
             year=year,
             source_prefix="open_india_law:" if source_id == "open_india_law" else None,
@@ -436,84 +805,148 @@ async def search_open_law_materials(
             offset=offset,
         )
     items = [_catalog_item(record) for record in records]
+    known_urls = {item.get("source_url") for item in items if item.get("source_url")}
+    known_ids = {item.get("doc_id") for item in items}
     warnings: list[str] = []
 
-    if normalized_category == "scholarly" and (search_term or "").strip() and source_id == "ijfmr":
-        live_items, warnings = await _search_scholarly_live(search_term or "", subject, limit)
-        known_urls = {item.get("source_url") for item in items}
-        items.extend(item for item in live_items if item["source_url"] not in known_urls)
+    if source_id != "open_india_law" and offset == 0 and len(items) < 5:
+        live_query = effective_query or _DEFAULT_CATEGORY_QUERIES.get(normalized_category, "Supreme Court of India judgment")
 
-    # Enrich Bare Acts searches with live eCourts legislation if local matches are sparse
-    if normalized_category == "bare_acts" and (search_term or "").strip() and len(items) < 5:
-        client = get_ecourts_client(request)
-        if client.config.is_available:
+        if normalized_category == "scholarly":
+            live_items, s_warn = await _search_scholarly_live(live_query, subject, limit)
+            warnings.extend(s_warn)
+            for item in live_items:
+                if item["source_url"] not in known_urls and item["doc_id"] not in known_ids:
+                    known_urls.add(item["source_url"])
+                    known_ids.add(item["doc_id"])
+                    items.append(item)
+
+        if db_category == "bare_acts" or normalized_category in {"bare_acts", *_ACT_SHORTCUTS}:
+            client = get_ecourts_client(request)
+            if client.config.is_available:
+                try:
+                    acts_res = await client.search_legislation_raw(query=live_query)
+                    hits = (acts_res.get("data") or {}).get("hits") or []
+                    for hit in hits[: max(0, limit - len(items))]:
+                        key, num = hit.get("key"), hit.get("number")
+                        if not key or not num:
+                            continue
+                        doc_id = f"ecourts:act:{key}:{num}"
+                        if doc_id in known_ids:
+                            continue
+                        known_ids.add(doc_id)
+                        items.append({
+                            "doc_id": doc_id,
+                            "title": f"{hit.get('title', 'Act')} — Section {num}: {hit.get('heading', '')}".strip(": "),
+                            "category": normalized_category or "bare_acts",
+                            "sub_category": "central",
+                            "court_or_authority": "India Code / eCourts Legislation",
+                            "citation_or_number": f"Act {key}, Section {num}",
+                            "neutral_citation": f"Act {key}, Section {num}",
+                            "publication_date": str(key).split("/")[0] if "/" in str(key) else None,
+                            "source_url": clean_official_reference_url(hit.get("official_reference_url") or hit.get("url")),
+                            "copyright_license": "India Code via eCourtsIndia partner; see provider terms",
+                            "verification_status": "VERIFIED_AUTHORIZED",
+                            "completeness_status": "METADATA_ONLY",
+                            "source_classification": "AUTHORIZED_REPOSITORY",
+                            "retrieval_status": "DISCOVERED",
+                            "availability_message": "Statutory section discovered via India Code / eCourts; click Read Original Document to load full section text.",
+                            "has_readable_document": True,
+                            "has_original_file": False,
+                            "excerpt": f"Section {num} — {hit.get('heading', '')}".strip(" —"),
+                            "full_text": None,
+                            "metadata": {"source_provider": "ecourts_acts", "act_key": str(key), "section_number": str(num)},
+                        })
+                except Exception as exc:
+                    logger.warning("Live eCourts legislation search failed: %s", exc)
+                    warnings.append("India Code/eCourts legislation could not be reached.")
+
+        if normalized_category in {"", "all", "supreme_court", "high_courts", "judgments", "case_citations", "related_cases"} and len(items) < 5:
+            ec_court = court or ("Supreme Court" if normalized_category == "supreme_court" else ("High Court" if normalized_category == "high_courts" else None))
+            ec_items, _, ec_warn = await _search_ecourts_live(
+                request, live_query, ec_court, max(4, limit - len(items)), 0,
+                db=db, category=normalized_category or "judgments", resolve_top=True,
+            )
+            warnings.extend(ec_warn)
+            for item in ec_items:
+                if item["doc_id"] not in known_ids:
+                    known_ids.add(item["doc_id"])
+                    items.append(item)
+
+        if len(items) < 5 and source_id == "all":
             try:
-                acts_res = await client.search_legislation_raw(query=search_term.strip())
-                hits = (acts_res.get("data") or {}).get("hits") or []
-                for hit in hits[: max(0, limit - len(items))]:
-                    key, num = hit.get("key"), hit.get("number")
-                    if not key or not num:
-                        continue
-                    items.append({
-                        "doc_id": f"ecourts:act:{key}:{num}",
-                        "title": f"{hit.get('title', 'Act')} — Section {num}: {hit.get('heading', '')}".strip(": "),
-                        "category": "bare_acts",
-                        "sub_category": "central",
-                        "court_or_authority": "India Code / eCourts Legislation",
-                        "citation_or_number": f"Act {key}, Section {num}",
-                        "neutral_citation": f"Act {key}, Section {num}",
-                        "publication_date": str(key).split("/")[0] if "/" in str(key) else None,
-                        "source_url": clean_official_reference_url(hit.get("official_reference_url") or hit.get("url")),
-                        "copyright_license": "India Code via eCourtsIndia partner; see provider terms",
-                        "verification_status": "VERIFIED_AUTHORIZED",
-                        "completeness_status": "METADATA_ONLY",
-                        "excerpt": "",
-                        "full_text": None,
-                        "metadata": {
-                            "source_provider": "ecourts_acts",
-                            "act_key": str(key),
-                            "section_number": str(num),
-                            "content_mode": "METADATA_ONLY",
-                        },
-                    })
-                total = max(total, len(items))
+                web_items = await _enrich_from_web(
+                    db,
+                    query=live_query,
+                    category=normalized_category or "judgments",
+                    limit=max(4, limit - len(items)),
+                )
+                for item in web_items:
+                    if item.get("source_url") not in known_urls and item["doc_id"] not in known_ids:
+                        known_urls.add(item.get("source_url"))
+                        known_ids.add(item["doc_id"])
+                        items.append(item)
             except Exception as exc:
-                logger.warning("Live eCourts legislation search failed: %s", exc)
-                warnings.append("India Code/eCourts legislation could not be reached.")
-        else:
-            warnings.append("India Code/eCourts legislation search is not configured.")
+                logger.warning("Live catalog web enrichment skipped: %s", exc)
 
-    return {"total": total + max(0, len(items) - len(records)), "items": items, "warnings": warnings}
+    effective_total = max(total, len(items))
+    return {"total": effective_total, "items": items[:limit], "warnings": warnings}
 
 
 @router.get("/ecourts/case/{cnr}")
 async def get_ecourts_case_detail(
     cnr: str,
     request: Request,
+    db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Fetch full live eCourts case details for in-app reading."""
+    """Fetch full live eCourts case details and actual order PDF/markdown for in-app reading."""
     client = get_ecourts_client(request)
     if not client.config.is_available:
         raise HTTPException(status_code=503, detail="Live eCourts provider is unavailable.")
-    try:
-        raw = await client.get_case(cnr)
-        payload_data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
-        case_data = payload_data.get("courtCaseData") if isinstance(payload_data.get("courtCaseData"), dict) else payload_data
-        record = client.normalize_case(case_data)
-        item = _ecourts_case_item(record)
-        documents = payload_data.get("files") or payload_data.get("documents") or payload_data.get("judgmentOrders") or case_data.get("files") or case_data.get("judgmentOrders") or []
-        item["full_text"] = "\n\n".join(
-            str(doc.get("markdownContent")).strip()
-            for doc in documents
-            if isinstance(doc, dict) and str(doc.get("markdownContent") or "").strip()
-        ) or None
-        item["excerpt"] = (item["full_text"] or "")[:360]
-        item["completeness_status"] = "COMPLETE_FULL_TEXT" if item["full_text"] else "METADATA_ONLY"
-        item["metadata"]["content_mode"] = "FULL_TEXT" if item["full_text"] else "METADATA_ONLY"
-        return item
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Could not fetch eCourts case {cnr}: {exc}") from exc
+    from backend.services.document_resolution import DocumentResolutionService
+
+    resolver = DocumentResolutionService()
+    resolved = await resolver.resolve_ecourts_case(client, cnr)
+    if resolved.retrieval_status in {"VERIFIED", "PARTIALLY_EXTRACTED"}:
+        await resolver.persist_document(db, resolved)
+    has_readable = bool(resolved.full_text.strip()) or bool(resolved.storage_path)
+    return {
+        "doc_id": resolved.doc_id,
+        "title": resolved.title,
+        "category": "court_orders",
+        "sub_category": "court_order",
+        "court_or_authority": resolved.court or "eCourts Partner Record",
+        "citation_or_number": resolved.case_number or resolved.citation or cnr,
+        "neutral_citation": cnr,
+        "publication_date": resolved.judgment_date,
+        "source_url": resolved.original_url,
+        "verification_status": "VERIFIED_AUTHORIZED",
+        "completeness_status": (
+            "COMPLETE_FULL_TEXT"
+            if resolved.retrieval_status == "VERIFIED"
+            else ("PARTIAL_TEXT" if has_readable else "METADATA_ONLY")
+        ),
+        "source_classification": resolved.source_classification,
+        "retrieval_status": resolved.retrieval_status,
+        "availability_message": resolved.availability_message,
+        "has_readable_document": has_readable,
+        "has_original_file": bool(resolved.storage_path),
+        "mime_type": resolved.mime_type,
+        "page_count": resolved.page_count,
+        "excerpt": (resolved.full_text or resolved.availability_message)[:360],
+        "full_text": resolved.full_text or None,
+        "processing_errors": resolved.processing_errors,
+        "metadata": {
+            "source_provider": "ecourts",
+            "cnr": cnr,
+            "case_number": resolved.case_number,
+            "decision_date": resolved.judgment_date,
+            "judges": resolved.bench,
+            "acts_referenced": resolved.provisions,
+            "content_mode": "FULL_TEXT" if resolved.full_text else "METADATA_ONLY",
+        },
+    }
 
 
 @router.get("/ecourts/act/{key:path}/section/{number}")

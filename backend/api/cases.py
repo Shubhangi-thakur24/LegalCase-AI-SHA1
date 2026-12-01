@@ -462,6 +462,8 @@ async def chat_with_case(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Case chat is temporarily unavailable.",
         ) from exc
+
+    try:
         keyword_search = getattr(request.app.state, "keyword_search", None)
         if keyword_search is not None:
             indexed_chunks = getattr(keyword_search, "_chunks", {})
@@ -514,8 +516,8 @@ async def chat_with_case(
             top_k=payload.top_k,
             fallback_documents=fallback_docs,
             history=[h.model_dump() for h in conv_history] if conv_history else None,
-            mode="rag",
-            allow_external_tools=False,
+            mode=payload.mode if payload.mode in {"rag", "all"} else "rag",
+            allow_external_tools=case_security_level != "PRIVATE",
         )
         answer, results = ans_result.answer, ans_result.citations
         suggested_queries = list((getattr(ans_result, "metadata", None) or {}).get("suggested_queries") or [])

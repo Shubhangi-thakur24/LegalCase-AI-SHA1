@@ -2,33 +2,43 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BookOpen, FileText, UploadCloud } from "lucide-react";
 import {
-  fetchPersonalLibraryUpload,
   fetchPersonalLibraryUploads,
+  fetchSavedLibraryDocuments,
+  type IntegratedLibraryDocument,
   LegalCatalogItem,
   PersonalLibraryUpload,
+  resolveLegalDocumentUrl,
   searchOpenLawCatalog,
   uploadPersonalLibraryDocument,
 } from "../../api/library";
-import { researchApi } from "../../api/research";
+import { useActiveMatter } from "../../context/ActiveMatterContext";
 import { LegalCatalogBrowser } from "../../components/library/LegalCatalogBrowser";
-import { LegalDocumentReader } from "../../components/library/LegalDocumentReader";
+import { IntegratedLegalReaderModal } from "../../components/research/IntegratedLegalReaderModal";
+
+const PAGE_SIZE = 24;
 
 export const LegalLibraryPage: React.FC = () => {
+  const { activeCaseId } = useActiveMatter();
   const [params] = useSearchParams();
   const initialQuery = params.get("q") ?? "";
+  const initialDocId = params.get("docId");
   const [query, setQuery] = useState<string>(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState<string>(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<"all" | "open_india_law" | "ijfmr" | "ecourtsindia">("all");
   const [selectedCourt, setSelectedCourt] = useState<string>("");
   const [subject, setSubject] = useState("");
+  const [page, setPage] = useState<number>(1);
+  const [total, setTotal] = useState<number>(0);
   const [items, setItems] = useState<LegalCatalogItem[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeReaderItem, setActiveReaderItem] = useState<LegalCatalogItem | null>(null);
-  const [section, setSection] = useState<"my_library" | "catalog">("my_library");
+  const [resolvingDocId, setResolvingDocId] = useState<string | null>(null);
+  const [integratedDocId, setIntegratedDocId] = useState<string | null>(initialDocId);
+  const [section, setSection] = useState<"my_library" | "catalog">(initialQuery ? "catalog" : "my_library");
   const [myUploads, setMyUploads] = useState<PersonalLibraryUpload[]>([]);
+  const [savedDocs, setSavedDocs] = useState<IntegratedLibraryDocument[]>([]);
   const [uploadCategory, setUploadCategory] = useState<PersonalLibraryUpload["category"]>("research_paper");
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -45,49 +55,29 @@ export const LegalLibraryPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [res, live] = await Promise.all([
-        searchOpenLawCatalog(submittedQuery, {
+      const res = await searchOpenLawCatalog(submittedQuery, {
         category: selectedCategory,
         subject,
         source: selectedSource,
         court: selectedCourt || undefined,
-        limit: 24,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
         signal,
-        }),
-        submittedQuery.trim() && selectedSource === "all" && selectedCategory === "all"
-          ? researchApi.searchLive([submittedQuery, subject, selectedCourt].filter(Boolean).join(" "), undefined, signal).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      });
       if (signal?.aborted) return;
-      const liveItems: LegalCatalogItem[] = (live?.results || [])
-        .filter((item) => Boolean(item.sourceUrl))
-        .map((item) => ({
-          doc_id: item.docId,
-          title: item.title,
-          category: item.category,
-          court_or_authority: item.courtOrAuthority || "Live legal search",
-          citation_or_number: item.citationOrNumber,
-          source_url: item.sourceUrl,
-          official_reference_url: item.officialReferenceUrl,
-          verification_status: item.verificationStatus,
-          completeness_status: item.completenessStatus,
-          excerpt: item.excerpt || "",
-          full_text: item.fullText || null,
-          metadata: { source_provider: item.sourceKind },
-        }));
-      const seen = new Set(res.items.map((item) => item.source_url).filter(Boolean));
-      const uniqueLive = liveItems.filter((item) => !item.source_url || !seen.has(item.source_url));
-      setItems([...res.items, ...uniqueLive].slice(0, 40));
-      setWarnings([...res.warnings, ...(live?.warnings || [])]);
+      setItems(res.items);
+      setTotal(res.total);
+      setWarnings(res.warnings);
     } catch (cause) {
       if (signal?.aborted) return;
       setItems([]);
+      setTotal(0);
       setWarnings([]);
       setError(cause instanceof Error ? cause.message : "The legal library could not be reached.");
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [submittedQuery, selectedCategory, selectedCourt, selectedSource, subject]);
+  }, [submittedQuery, selectedCategory, selectedCourt, selectedSource, subject, page]);
 
   useEffect(() => {
     if (section !== "catalog") return;
@@ -99,7 +89,12 @@ export const LegalLibraryPage: React.FC = () => {
   const loadMyUploads = useCallback(async () => {
     setLibraryError(null);
     try {
-      setMyUploads(await fetchPersonalLibraryUploads());
+      const [uploads, saved] = await Promise.all([
+        fetchPersonalLibraryUploads(),
+        fetchSavedLibraryDocuments(),
+      ]);
+      setMyUploads(uploads);
+      setSavedDocs(saved);
     } catch (cause) {
       setLibraryError(cause instanceof Error ? cause.message : "My Library could not be loaded.");
     }
@@ -126,22 +121,33 @@ export const LegalLibraryPage: React.FC = () => {
 
   const openUploadedDocument = async (upload: PersonalLibraryUpload) => {
     setLibraryError(null);
-    try {
-      const document = await fetchPersonalLibraryUpload(upload.id);
-      setActiveReaderItem({
-        ...document,
-        category: document.category,
-        completeness_status: document.completeness_status || "COMPLETE_FULL_TEXT",
-        verification_status: document.verification_status || "USER_UPLOADED",
-        metadata: { source_provider: "user_upload" },
-      });
-    } catch (cause) {
-      setLibraryError(cause instanceof Error ? cause.message : "The document could not be opened.");
+    setIntegratedDocId(`user-upload:${upload.id}`);
+  };
+
+  const handleOpenCatalogItem = async (item: LegalCatalogItem) => {
+    if (
+      item.source_url
+      && (item.doc_id?.startsWith("resolved:pending:")
+        || (item.retrieval_status === "DISCOVERED" && !item.doc_id?.startsWith("ecourts:") && !item.doc_id?.startsWith("open_india_law:")))
+    ) {
+      setResolvingDocId(item.doc_id);
+      setError(null);
+      try {
+        const resolved = await resolveLegalDocumentUrl(item.source_url, item.title);
+        setIntegratedDocId(resolved.doc_id);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not retrieve original document.");
+      } finally {
+        setResolvingDocId(null);
+      }
+      return;
     }
+    setIntegratedDocId(item.doc_id);
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setPage(1);
     if (query === submittedQuery) void loadCatalog();
     else setSubmittedQuery(query);
   };
@@ -197,6 +203,42 @@ export const LegalLibraryPage: React.FC = () => {
           </div>
 
           {libraryError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{libraryError}</div>}
+
+          {savedDocs.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="font-serif text-base font-semibold text-ink">Saved from Legal Research ({savedDocs.length})</h3>
+              <div className="grid gap-4 md:grid-cols-2">
+                {savedDocs.map((doc) => (
+                  <button
+                    key={doc.doc_id}
+                    type="button"
+                    onClick={() => setIntegratedDocId(doc.doc_id)}
+                    className="group rounded-2xl border border-line bg-white p-5 text-left shadow-sm transition hover:border-brass hover:shadow-md"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="rounded-xl bg-ivory p-3 text-navy"><FileText className="h-5 w-5" /></span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-walnut">
+                            {(doc.source_classification || "UNVERIFIED").replace(/_/g, " ")}
+                          </span>
+                          <span className="rounded bg-ivory px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                            {(doc.retrieval_status || "VERIFIED").replace(/_/g, " ")}
+                          </span>
+                        </div>
+                        <h4 className="mt-1 line-clamp-2 font-serif text-lg font-semibold text-ink group-hover:text-courtroom">{doc.title}</h4>
+                        <p className="mt-1 truncate text-xs text-muted">
+                          {[doc.court, doc.citation || doc.case_number, doc.page_count ? `${doc.page_count} pages` : null].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                    </div>
+                    {doc.excerpt && <p className="mt-4 line-clamp-3 border-t border-line-soft pt-3 text-sm leading-relaxed text-slate-600">{doc.excerpt}</p>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {myUploads.length ? (
             <div className="grid gap-4 md:grid-cols-2">
               {myUploads.map((upload) => (
@@ -215,7 +257,7 @@ export const LegalLibraryPage: React.FC = () => {
                 </button>
               ))}
             </div>
-          ) : !libraryError ? (
+          ) : !libraryError && savedDocs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-line bg-paper p-10 text-center">
               <BookOpen className="mx-auto h-8 w-8 text-brass" />
               <h2 className="mt-3 font-serif text-lg font-semibold text-ink">Your reading library is empty</h2>
@@ -227,6 +269,9 @@ export const LegalLibraryPage: React.FC = () => {
 
       <LegalCatalogBrowser
         items={items}
+        total={total}
+        page={page}
+        pageSize={PAGE_SIZE}
         loading={loading}
         query={query}
         selectedCategory={selectedCategory}
@@ -235,8 +280,10 @@ export const LegalLibraryPage: React.FC = () => {
         subject={subject}
         error={error}
         warnings={warnings}
+        resolvingDocId={resolvingDocId}
         onQueryChange={setQuery}
         onCategoryChange={(category) => {
+          setPage(1);
           setSelectedCategory(category);
           if ((selectedSource === "ijfmr" && category !== "scholarly")
             || (selectedSource === "ecourtsindia" && category !== "ecourts")
@@ -245,24 +292,26 @@ export const LegalLibraryPage: React.FC = () => {
           }
         }}
         onSourceChange={(source) => {
+          setPage(1);
           setSelectedSource(source);
           if (source === "ijfmr") setSelectedCategory("scholarly");
           if (source === "ecourtsindia") setSelectedCategory("ecourts");
         }}
-        onCourtChange={setSelectedCourt}
-        onSubjectChange={setSubject}
+        onCourtChange={(c) => { setPage(1); setSelectedCourt(c); }}
+        onSubjectChange={(s) => { setPage(1); setSubject(s); }}
+        onPageChange={setPage}
         onSearchSubmit={handleSearchSubmit}
         onRetry={() => void loadCatalog()}
-        onOpenReader={setActiveReaderItem}
+        onOpenReader={(item) => void handleOpenCatalogItem(item)}
       />
       )}
 
-      {activeReaderItem && (
-        <LegalDocumentReader
-          item={activeReaderItem}
-          onClose={() => setActiveReaderItem(null)}
-        />
-      )}
+      <IntegratedLegalReaderModal
+        docId={integratedDocId}
+        activeCaseId={activeCaseId}
+        onClose={() => setIntegratedDocId(null)}
+        onSavedToLibrary={() => void loadMyUploads()}
+      />
     </div>
   );
 };

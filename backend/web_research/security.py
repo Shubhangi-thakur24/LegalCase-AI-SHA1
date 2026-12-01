@@ -42,13 +42,17 @@ OFFICIAL_GOV_DOMAINS = frozenset({
     "indiacode.gov.in",
     "indiacode.nic.in",
     "egazette.gov.in",
+    "egazette.nic.in",
     "legislative.gov.in",
     "lawcommissionofindia.nic.in",
     "doj.gov.in",
     "cdnbbsr.s3waas.gov.in",
+    "cdn.s3waas.gov.in",
     "sci.gov.in",
+    "api.sci.gov.in",
     "delhihighcourt.nic.in",
     "bombayhighcourt.nic.in",
+    "hcbombay.nic.in",
     "calcuttahighcourt.gov.in",
     "hcmadras.tn.gov.in",
     "highcourtchd.gov.in",
@@ -59,6 +63,13 @@ OFFICIAL_GOV_DOMAINS = frozenset({
     "highcourtofkerala.nic.in",
     "patnahighcourt.gov.in",
     "hcraj.nic.in",
+    "orissahighcourt.nic.in",
+    "tshc.gov.in",
+    "aphc.gov.in",
+    "jharkhandhighcourt.nic.in",
+    "hphighcourt.nic.in",
+    "jkhighcourt.nic.in",
+    "highcourtofuttarakhand.gov.in",
     "judgments.ecourts.gov.in",
     "ecourts.gov.in",
     "services.ecourts.gov.in",
@@ -70,16 +81,56 @@ OFFICIAL_GOV_DOMAINS = frozenset({
     "ili.ac.in",
 })
 
+AUTHORIZED_REPOSITORY_DOMAINS = frozenset({
+    "archive.org",
+    "openalex.org",
+    "crossref.org",
+    "doaj.org",
+    "vaquill.ai",
+})
+
+SECONDARY_LEGAL_DOMAINS = frozenset({
+    "indiankanoon.org",
+    "livelaw.in",
+    "barandbench.com",
+    "scconline.com",
+    "scc-online.com",
+    "manupatra.com",
+    "casemine.com",
+    "lawctopus.com",
+    "lawinsider.in",
+    "latestlaws.com",
+    "advocatekhoj.com",
+    "legalserviceindia.com",
+})
+
+
+def _host_matches(host: str | None, domains: frozenset[str]) -> bool:
+    if not host or not isinstance(host, str):
+        return False
+    host_clean = host.strip().lower().rstrip(".")
+    return any(host_clean == d or host_clean.endswith("." + d) for d in domains)
+
 
 def is_official_gov_host(host: str | None) -> bool:
     """Return True when the host belongs to an allowlisted official Indian government/judiciary domain."""
-    if not host or not isinstance(host, str):
-        return False
-    host_clean = host.strip().lower()
-    for domain in OFFICIAL_GOV_DOMAINS:
-        if host_clean == domain or host_clean.endswith("." + domain):
-            return True
-    return False
+    return _host_matches(host, OFFICIAL_GOV_DOMAINS)
+
+
+def classify_source_domain(url: str | None) -> str:
+    """Initial domain-based classification prior to document integrity verification."""
+    if not url or not isinstance(url, str):
+        return "UNVERIFIED"
+    host = (urlparse(url.strip()).hostname or "").lower()
+    if not host:
+        return "UNVERIFIED"
+    if _host_matches(host, OFFICIAL_GOV_DOMAINS):
+        return "OFFICIAL_PRIMARY"
+    if _host_matches(host, AUTHORIZED_REPOSITORY_DOMAINS):
+        return "AUTHORIZED_REPOSITORY"
+    if _host_matches(host, SECONDARY_LEGAL_DOMAINS):
+        return "SECONDARY_SOURCE"
+    return "UNVERIFIED"
 
 
 def clean_official_reference_url(url: str | None) -> str | None:
@@ -106,12 +157,20 @@ def clean_official_reference_url(url: str | None) -> str | None:
     return None
 
 _DEFAULT_TIMEOUT_SECONDS = 15
-_DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+_DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 5 MB for HTML pages
+_DEFAULT_DOC_MAX_BYTES = 50 * 1024 * 1024  # 50 MB for official judgment PDFs
 _ALLOWED_CONTENT_TYPES = (
     "text/html",
     "application/json",
     "text/plain",
     "application/xhtml+xml",
+)
+_ALLOWED_DOC_CONTENT_TYPES = _ALLOWED_CONTENT_TYPES + (
+    "application/pdf",
+    "application/x-pdf",
+    "application/octet-stream",
+    "application/xml",
+    "text/xml",
 )
 
 STANDARD_BROWSER_HEADERS = {
@@ -247,16 +306,99 @@ def default_max_bytes() -> int:
     return _DEFAULT_MAX_BYTES
 
 
-def is_allowed_content_type(content_type: Optional[str]) -> bool:
+def is_allowed_content_type(content_type: Optional[str], *, allow_binary: bool = False) -> bool:
     """Return True when a response content type may be read."""
 
     if not content_type:
         return False
     media_type = content_type.split(";", 1)[0].strip().lower()
-    return any(media_type == t or media_type.endswith(";" + t) for t in _ALLOWED_CONTENT_TYPES) or media_type in _ALLOWED_CONTENT_TYPES
+    allowed = _ALLOWED_DOC_CONTENT_TYPES if allow_binary else _ALLOWED_CONTENT_TYPES
+    return any(media_type == t or media_type.endswith(";" + t) for t in allowed) or media_type in allowed
 
 
 MAX_REDIRECTS = 5
+
+
+async def safe_fetch_document(
+    url: str,
+    *,
+    client: httpx.AsyncClient,
+    allowed_hosts: Optional[set[str]] = None,
+    timeout_seconds: Optional[int] = None,
+    max_bytes: Optional[int] = None,
+    max_redirects: int = MAX_REDIRECTS,
+    allow_binary: bool = True,
+    max_retries: int = 2,
+    require_https: bool = False,
+) -> tuple[httpx.Response, str, bytes]:
+    """Fetch a document (PDF/HTML/text) with SSRF redirect checks, streaming size cap, and retries.
+
+    Returns (final_response, final_url, body_bytes).
+    """
+    import asyncio
+
+    current_url = validate_url(url, allowed_hosts=allowed_hosts, require_https=require_https)
+    timeout = httpx.Timeout(timeout_seconds or 25)
+    limit = max_bytes or _DEFAULT_DOC_MAX_BYTES
+
+    last_exc: Exception | None = None
+    for attempt in range(max_retries + 1):
+        redirects_followed = 0
+        attempt_url = current_url
+        try:
+            while True:
+                async with client.stream(
+                    "GET",
+                    attempt_url,
+                    timeout=timeout,
+                    headers=STANDARD_BROWSER_HEADERS,
+                    follow_redirects=False,
+                ) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        redirects_followed += 1
+                        if redirects_followed > max_redirects:
+                            raise SecurityError(f"Exceeded maximum redirects ({max_redirects}).")
+                        location = response.headers.get("location")
+                        if not location:
+                            raise SecurityError("Redirect response missing Location header.")
+                        from urllib.parse import urljoin
+                        next_url = urljoin(attempt_url, location)
+                        attempt_url = validate_url(next_url, allowed_hosts=allowed_hosts, require_https=require_https)
+                        continue
+
+                    if response.status_code in (429, 502, 503, 504) and attempt < max_retries:
+                        await asyncio.sleep(0.5 * (2 ** attempt))
+                        break
+
+                    content_type = response.headers.get("content-type", "")
+                    if response.status_code < 400 and content_type and not is_allowed_content_type(content_type, allow_binary=allow_binary):
+                        raise SecurityError(f"Disallowed content type: {content_type}")
+
+                    content_length = response.headers.get("content-length")
+                    if content_length is not None:
+                        try:
+                            if int(content_length) > limit:
+                                raise SecurityError(f"Response exceeds size limit ({limit} bytes).")
+                        except ValueError:
+                            pass
+
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes(65536):
+                        total += len(chunk)
+                        if total > limit:
+                            raise SecurityError(f"Response exceeds size limit ({limit} bytes).")
+                        chunks.append(chunk)
+
+                    body = b"".join(chunks)
+                    return response, attempt_url, body
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                await asyncio.sleep(0.5 * (2 ** attempt))
+                continue
+            raise
+    raise last_exc or RuntimeError("Document fetch failed after retries.")
 
 
 async def safe_fetch(

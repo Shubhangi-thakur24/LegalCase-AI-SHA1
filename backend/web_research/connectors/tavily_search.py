@@ -18,6 +18,26 @@ from backend.web_research.security import default_timeout_seconds
 logger = logging.getLogger(__name__)
 
 
+_OFFICIAL_INDIAN_DOMAINS = [
+    "sci.gov.in",
+    "judgments.ecourts.gov.in",
+    "ecourts.gov.in",
+    "indiacode.nic.in",
+    "indiacode.gov.in",
+    "egazette.gov.in",
+    "legislative.gov.in",
+    "cdnbbsr.s3waas.gov.in",
+    "cdn.s3waas.gov.in",
+    "delhihighcourt.nic.in",
+    "bombayhighcourt.nic.in",
+    "calcuttahighcourt.gov.in",
+    "hcmadras.tn.gov.in",
+    "allahabadhighcourt.in",
+    "highcourtofkerala.nic.in",
+    "indiankanoon.org",
+]
+
+
 class TavilySearchConnector(SearchConnector):
     """Live web search and URL extraction connector powered by Tavily Python SDK."""
 
@@ -45,7 +65,14 @@ class TavilySearchConnector(SearchConnector):
             or ""
         ).strip()
 
-    async def search(self, query: str, *, top_k: int = 10) -> tuple[list[SearchResult], list[str]]:
+    async def search(
+        self,
+        query: str,
+        *,
+        top_k: int = 10,
+        include_domains: Optional[list[str]] = None,
+        prioritize_official: bool = True,
+    ) -> tuple[list[SearchResult], list[str]]:
         if not self.enabled:
             return [], ["Tavily connector is disabled."]
         api_key = self._resolve_api_key()
@@ -53,32 +80,70 @@ class TavilySearchConnector(SearchConnector):
             return [], ["TAVILY_API_KEY is not configured."]
 
         try:
+            import asyncio
             from tavily import AsyncTavilyClient
 
             client = AsyncTavilyClient(api_key=api_key)
-            resp = await client.search(
-                query=query.strip()[:400],
-                max_results=max(1, min(top_k, 10)),
-                search_depth="advanced",
-            )
+            clean_query = query.strip()[:400]
+            max_res = max(1, min(top_k, 10))
+            if include_domains:
+                responses = [
+                    await client.search(
+                        query=clean_query,
+                        max_results=max_res,
+                        search_depth="advanced",
+                        include_domains=include_domains,
+                    )
+                ]
+            elif prioritize_official:
+                responses = await asyncio.gather(
+                    client.search(
+                        query=clean_query,
+                        max_results=max_res,
+                        search_depth="advanced",
+                        include_domains=_OFFICIAL_INDIAN_DOMAINS,
+                    ),
+                    client.search(
+                        query=clean_query,
+                        max_results=max(3, min(max_res, 5)),
+                        search_depth="advanced",
+                    ),
+                    return_exceptions=True,
+                )
+            else:
+                responses = [
+                    await client.search(
+                        query=clean_query,
+                        max_results=max_res,
+                        search_depth="advanced",
+                    )
+                ]
+
             now = self.now_iso()
             results: list[SearchResult] = []
-            for item in resp.get("results") or []:
-                url = str(item.get("url") or "").strip()
-                if not url:
+            seen_urls: set[str] = set()
+            warnings: list[str] = []
+            for resp in responses:
+                if isinstance(resp, Exception):
+                    warnings.append(f"Tavily search error: {type(resp).__name__}")
                     continue
-                results.append(
-                    SearchResult(
-                        title=str(item.get("title") or url),
-                        url=url,
-                        snippet=str(item.get("content") or "")[:1200] or None,
-                        source=self.name,
-                        retrieval_timestamp=now,
-                        publication_date=item.get("published_date"),
-                        raw={"score": item.get("score"), "request_id": resp.get("request_id")},
+                for item in resp.get("results") or []:
+                    url = str(item.get("url") or "").strip()
+                    if not url or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    results.append(
+                        SearchResult(
+                            title=str(item.get("title") or url),
+                            url=url,
+                            snippet=str(item.get("content") or "")[:1200] or None,
+                            source=self.name,
+                            retrieval_timestamp=now,
+                            publication_date=item.get("published_date"),
+                            raw={"score": item.get("score"), "request_id": resp.get("request_id")},
+                        )
                     )
-                )
-            return results, []
+            return results[: max_res * 2], warnings if not results else []
         except Exception as exc:
             logger.warning("Tavily search failed: %s", exc)
             return [], [f"Tavily search error: {type(exc).__name__}"]

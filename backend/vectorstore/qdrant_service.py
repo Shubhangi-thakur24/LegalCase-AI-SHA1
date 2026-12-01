@@ -110,6 +110,49 @@ async def upsert_chunk(
     )
 
 
+async def upsert_chunks_batch(
+    client: AsyncQdrantClient,
+    items: list[dict],
+    *,
+    batch_size: int = 64,
+) -> None:
+    """Batch-upsert embedded chunk payloads in bounded HTTP roundtrips."""
+    collection_name = get_settings().qdrant_collection_name
+    points: list[models.PointStruct] = []
+    for item in items:
+        text = str(item.get("text") or "")
+        if not text.strip():
+            continue
+        meta = item.get("metadata") or {}
+        points.append(
+            models.PointStruct(
+                id=str(item["chunk_id"]),
+                vector=_validate_vector(item["vector"]),
+                payload={
+                    "chunk_id": str(item["chunk_id"]),
+                    "document_id": str(item["document_id"]),
+                    "case_id": str(item["case_id"]),
+                    "chunk_index": int(item["chunk_index"]),
+                    "page_number": item.get("page_number"),
+                    "text": text,
+                    "metadata": meta,
+                    "model_name": item.get("model_name"),
+                    "model_version": item.get("model_version"),
+                    "language": _optional_string(meta, "language"),
+                    "document_type": _optional_string(meta, "document_type"),
+                    "tenant_id": _optional_string(meta, "tenant_id"),
+                    "workspace_id": _optional_string(meta, "workspace_id"),
+                },
+            )
+        )
+    for start in range(0, len(points), batch_size):
+        await client.upsert(
+            collection_name=collection_name,
+            points=points[start : start + batch_size],
+            wait=True,
+        )
+
+
 async def delete_document_chunks(
     client: AsyncQdrantClient,
     document_id: UUID,

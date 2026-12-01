@@ -209,7 +209,7 @@ class DuckDuckGoConnector(SearchConnector):
 
         publication_date = None
         for attr in ("property", "name"):
-            for meta in soup.find_all("meta", **{attr: True}):
+            for meta in soup.find_all("meta", attrs={attr: True}):
                 value = (meta.get(attr) or "").lower()
                 content = meta.get("content")
                 if content and value in (
