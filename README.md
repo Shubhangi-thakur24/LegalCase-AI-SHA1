@@ -1,11 +1,38 @@
-# LegalCase-AI
+# ⚖️ LegalCase-AI
+
+<p align="center">
+  <img src="https://img.shields.io/badge/LegalCase-AI-1F2937?style=for-the-badge&logo=scale&logoColor=D4AF37" alt="LegalCase-AI" />
+</p>
 
 <p align="center">
   <b>An explainable, bilingual, multi-agent legal intelligence platform for Indian law.</b>
 </p>
 
 <p align="center">
+  <a href="https://github.com/Shubhangi-thakur24/LegalCase-AI"><img src="https://img.shields.io/github/stars/Shubhangi-thakur24/LegalCase-AI?style=flat-square&logo=github" alt="GitHub stars" /></a>
+  <a href="https://github.com/Shubhangi-thakur24/LegalCase-AI/issues"><img src="https://img.shields.io/github/issues/Shubhangi-thakur24/LegalCase-AI?style=flat-square&logo=github" alt="GitHub issues" /></a>
+  <img src="https://img.shields.io/badge/Python-58.1%25-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/TypeScript-36%25-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/License-Not%20Specified-lightgrey?style=flat-square" alt="License" />
+</p>
+
+<p align="center">
   Legal research • Case analysis • Document workflows • Courtroom simulations • English/Hindi support
+</p>
+
+---
+
+## 🖼️ Platform Preview
+
+> Add application screenshots in the `assets/screenshots/` folder and replace the placeholders below with the actual image paths.
+
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="LegalCase-AI dashboard preview" width="850" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/case-chat.png" alt="LegalCase-AI case chat preview" width="410" />
+  <img src="assets/screenshots/courtroom.png" alt="LegalCase-AI courtroom simulation preview" width="410" />
 </p>
 
 ## Overview
@@ -29,6 +56,61 @@ The platform is intended to improve legal research efficiency while preserving t
 - **Interactive AI Chat** — Ask questions in a conversational interface with streaming responses.
 - **Secure Authentication** — JWT and Firebase-compatible authentication options.
 - **API-Driven Backend** — A FastAPI backend provides health checks and REST endpoints.
+
+## 🧩 Technology Stack
+
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=python,fastapi,react,typescript,vite,tailwind,postgresql,redis,docker,nginx,git,firebase&perline=6" alt="Technology stack" />
+</p>
+
+| Area | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, React Router, Three.js |
+| Backend | Python 3.11+, FastAPI, SQLAlchemy, Alembic, Pydantic |
+| Database | PostgreSQL, Supabase, Redis |
+| Vector Search | Qdrant |
+| AI / ML | Hugging Face, Transformers, Gemini, OpenAI-compatible APIs, RAG |
+| Documents | PyMuPDF, python-docx, Pillow, Tesseract OCR |
+| Authentication | JWT, Firebase |
+| Infrastructure | Docker, Docker Compose, Nginx, Caddy |
+| Testing | Pytest, Pytest-Asyncio |
+
+### Backend
+
+- Python 3.11+
+- FastAPI
+- SQLAlchemy and Alembic
+- PostgreSQL / Supabase
+- Redis
+- Qdrant
+- PyMuPDF and python-docx
+- Tesseract OCR
+- Pydantic
+- Pytest
+
+### Frontend
+
+- React 19
+- TypeScript
+- Vite
+- Tailwind CSS
+- React Router
+- React Hook Form
+- Zod
+- Framer Motion
+- GSAP
+- Three.js
+- Firebase
+
+### AI and Infrastructure
+
+- Retrieval-Augmented Generation
+- Multi-agent orchestration
+- Hugging Face / Transformers
+- Google Gemini
+- OpenAI-compatible providers
+- Docker and Docker Compose
+- Nginx and Caddy
 
 ## Application Modules
 
@@ -74,7 +156,7 @@ The simulation workspace provides:
 - Hearing-style interactions
 - Evidence and citation references
 
-## System Architecture
+## 🏗️ System Architecture
 
 ```text
 ┌──────────────────────────────┐
@@ -99,45 +181,6 @@ The simulation workspace provides:
 └──────────────────────────────┘
 ```
 
-## Technology Stack
-
-### Backend
-
-- Python 3.11+
-- FastAPI
-- SQLAlchemy and Alembic
-- PostgreSQL / Supabase
-- Redis
-- Qdrant
-- PyMuPDF and python-docx
-- Tesseract OCR
-- Pydantic
-- Pytest
-
-### Frontend
-
-- React 19
-- TypeScript
-- Vite
-- Tailwind CSS
-- React Router
-- React Hook Form
-- Zod
-- Framer Motion
-- GSAP
-- Three.js
-- Firebase
-
-### AI and Infrastructure
-
-- Retrieval-Augmented Generation
-- Multi-agent orchestration
-- Hugging Face / Transformers
-- Google Gemini
-- OpenAI-compatible providers
-- Docker and Docker Compose
-- Nginx and Caddy
-
 ## Project Structure
 
 ```text
@@ -151,6 +194,7 @@ LegalCase-AI/
 ├── extracted_courtroom/     # Courtroom simulation resources
 ├── docs/                    # Architecture and implementation documentation
 ├── scripts/                 # Setup and utility scripts
+├── assets/screenshots/      # Application screenshots
 ├── docker-compose.yml       # Local Docker services
 ├── pyproject.toml           # Python project configuration
 └── requirements.txt         # Backend dependencies
@@ -213,18 +257,11 @@ The application will be available at:
 
 #### Backend
 
-Create a virtual environment:
-
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
-```
-
-Start the backend:
-
-```bash
 uvicorn backend.main:app --reload --port 8000
 ```
 
@@ -240,49 +277,31 @@ Open http://localhost:5173 for the Vite development server.
 
 ## Docker Commands
 
-Start all default services:
-
 ```bash
+# Start all default services
 docker compose up --build
-```
 
-Run with a local PostgreSQL container:
-
-```bash
+# Run with a local PostgreSQL container
 docker compose --profile local-db up --build
-```
 
-Stop services:
-
-```bash
+# Stop services
 docker compose down
-```
 
-View logs:
-
-```bash
+# Follow logs
 docker compose logs -f
 ```
 
 ## Testing
 
-Run backend tests:
-
 ```bash
+# Backend tests
 pytest
-```
 
-Build the frontend:
-
-```bash
+# Frontend build
 cd frontend
 npm run build
-```
 
-Run frontend type checking:
-
-```bash
-cd frontend
+# Frontend type check
 npm run typecheck
 ```
 
@@ -299,13 +318,13 @@ Additional endpoint information is available in [`docs/api-endpoints.md`](docs/a
 
 Legal documents may contain sensitive information. Do not upload confidential material to any public deployment unless appropriate authorization, encryption, access controls, and data retention policies are in place.
 
-Review the repository documentation for:
+Review:
 
 - [`docs/DOCUMENT_ENCRYPTION.md`](docs/DOCUMENT_ENCRYPTION.md)
 - [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md)
 - [`docs/LEGAL_EVIDENCE_PROTOCOL.md`](docs/LEGAL_EVIDENCE_PROTOCOL.md)
 
-## Disclaimer
+## ⚠️ Disclaimer
 
 LegalCase-AI is a decision-support and research tool, not a replacement for a qualified legal professional. Responses may contain errors or outdated information and must not be treated as formal legal advice. Always verify relevant statutes, case law, and official sources before using generated analysis.
 
