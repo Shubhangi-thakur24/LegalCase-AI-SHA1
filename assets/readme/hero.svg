@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">LegalCase AI — Indian legal intelligence</title>
+  <desc id="desc">Decorative banner showing a legal balance, bilingual legal research, document analysis, and courtroom simulation.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101827"/><stop offset="1" stop-color="#243b53"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f6d77a"/><stop offset="1" stop-color="#c59b3b"/></linearGradient>
+  </defs>
+  <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
+  <circle cx="1010" cy="74" r="130" fill="#ffffff" opacity=".035"/><circle cx="1110" cy="300" r="190" fill="#ffffff" opacity=".035"/>
+  <g transform="translate(90 70)" fill="none" stroke="url(#gold)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M100 18v204M48 54h104M100 20l-16 18h32zM52 54 18 123h68L52 54zm96 0-34 69h68l-34-69zM38 129c5 24 48 24 54 0m-6 0c-4 23-45 23-50 0m104 0c5 24 48 24 54 0m-6 0c-4 23-45 23-50 0M58 226h84m-70-18h56"/>
+  </g>
+  <text x="330" y="137" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="52" font-weight="700">LegalCase-AI</text>
+  <text x="333" y="184" fill="#f3d982" font-family="Inter,Arial,sans-serif" font-size="21" font-weight="600" letter-spacing="2">LEGAL INTELLIGENCE FOR INDIAN LAW</text>
+  <text x="333" y="229" fill="#d5deea" font-family="Inter,Arial,sans-serif" font-size="19">Explainable · Bilingual · Multi-agent</text>
+  <g font-family="Inter,Arial,sans-serif" font-size="15" font-weight="600" text-anchor="middle">
+    <rect x="333" y="266" width="145" height="40" rx="20" fill="#ffffff" opacity=".1"/><text x="405" y="291" fill="#fff">Legal Research</text>
+    <rect x="492" y="266" width="145" height="40" rx="20" fill="#ffffff" opacity=".1"/><text x="564" y="291" fill="#fff">Case Analysis</text>
+    <rect x="651" y="266" width="170" height="40" rx="20" fill="#ffffff" opacity=".1"/><text x="736" y="291" fill="#fff">Document AI</text>
+    <rect x="835" y="266" width="205" height="40" rx="20" fill="#ffffff" opacity=".1"/><text x="937" y="291" fill="#fff">Courtroom Simulation</text>
+  </g>
+  <text x="1085" y="322" fill="#d5deea" font-family="Inter,Arial,sans-serif" font-size="15" text-anchor="end">हिन्दी · English</text>
+</svg>
