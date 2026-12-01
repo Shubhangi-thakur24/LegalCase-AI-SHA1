@@ -1,4 +1,4 @@
-# ⚖️ LegalCase-AI
+# LegalCase-AI
 
 <p align="center">
   <img src="assets/readme/hero.svg" alt="LegalCase-AI — bilingual legal intelligence for Indian law" width="100%" />
@@ -15,7 +15,7 @@
 
 **LegalCase-AI** is an AI-powered legal assistance platform for advocates, legal professionals, researchers, and law students working with Indian law. It combines specialized AI agents, legal document processing, retrieval, and source-grounded reasoning for research, case analysis, document workflows, and courtroom simulations.
 
-## 🧩 Technology Stack
+## Technology Stack
 
 <p align="center">
   <img src="assets/readme/technology-stack.svg" alt="LegalCase-AI technology stack: React, TypeScript, Vite, Python, FastAPI, PostgreSQL, Redis, Qdrant, AI providers, and Docker" width="100%" />
@@ -32,7 +32,7 @@
 | Infrastructure | Docker, Docker Compose, Nginx, Caddy |
 | Testing | Pytest, Pytest-Asyncio |
 
-## ✨ Features
+##  Features
 
 - **Bilingual legal intelligence** for English and Hindi documents and interactions.
 - **Legal research** with source-based answers grounded in relevant legal materials.
@@ -44,7 +44,7 @@
 - **Interactive AI chat** with streaming responses and source verification.
 - **FastAPI backend** with REST endpoints and health checks.
 
-## 🏗️ Architecture
+##  Architecture
 
 <p align="center">
   <img src="assets/readme/architecture.svg" alt="High-level LegalCase-AI architecture diagram" width="100%" />
@@ -66,7 +66,7 @@ LegalCase-AI/
 └── requirements.txt         # Backend dependencies
 ```
 
-## 🚀 Getting Started
+##  Getting Started
 
 ### Prerequisites
 
@@ -133,7 +133,7 @@ npm run dev
 
 Open the Vite URL printed in the terminal (typically http://localhost:5173).
 
-## 🧪 Tests and checks
+##  Tests and checks
 
 ```bash
 # Backend tests (repository root)
@@ -144,7 +144,7 @@ npm run build
 npm run typecheck
 ```
 
-## 📚 Documentation
+##  Documentation
 
 - [API endpoints](docs/api-endpoints.md)
 - [Multi-agent architecture](docs/MULTI_AGENT_ARCHITECTURE.md)
@@ -152,19 +152,19 @@ npm run typecheck
 - [Firebase setup](docs/FIREBASE_SETUP.md)
 - [Legal evidence protocol](docs/LEGAL_EVIDENCE_PROTOCOL.md)
 
-## 🔐 Security and Privacy
+##  Security and Privacy
 
 Legal documents may contain sensitive information. Do not upload confidential material to a public deployment unless you have appropriate authorization, encryption, access controls, and data-retention policies in place. Never commit API keys, passwords, or production secrets.
 
-## ⚠️ Disclaimer
+##  Disclaimer
 
 LegalCase-AI is a decision-support and research tool, not a replacement for a qualified legal professional. Generated content may be incorrect or outdated and is not formal legal advice. Verify statutes, case law, and official sources before relying on any analysis.
 
-## 🤝 Contributing
+##  Contributing
 
 Contributions are welcome. Fork the repository, create a feature branch, make your changes, run the relevant checks, and open a pull request.
 
-## 📄 License
+##  License
 
 No license is currently specified for this repository. Contact the repository owner before reuse or redistribution.
 
