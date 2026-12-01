@@ -1,0 +1,471 @@
+{
+  "model_version": "LegalCase-heuristic-bilingual-v1",
+  "dataset_name": "held_out_legal_classification_v1",
+  "total_samples": 30,
+  "accuracy": 1.0,
+  "document_type_classifier_accuracy": 1.0,
+  "macro_precision": 1.0,
+  "macro_recall": 1.0,
+  "macro_f1_score": 1.0,
+  "mean_confidence": 0.8443,
+  "review_flagged_rate": 0.1333,
+  "language_breakdown": {
+    "en": {
+      "total": 13,
+      "correct": 13,
+      "accuracy": 1.0
+    },
+    "hi": {
+      "total": 13,
+      "correct": 13,
+      "accuracy": 1.0
+    },
+    "mixed": {
+      "total": 4,
+      "correct": 4,
+      "accuracy": 1.0
+    }
+  },
+  "per_class_metrics": {
+    "JUDGMENT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "ORDER": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 3
+    },
+    "WRIT_PETITION": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "BAIL_APPLICATION": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 5
+    },
+    "FIRST_INFORMATION_REPORT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 3
+    },
+    "CHARGE_SHEET": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "AFFIDAVIT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "LEGAL_NOTICE": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "CONTRACT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 3
+    },
+    "AGREEMENT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    },
+    "LEGAL_OPINION": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 1
+    },
+    "WRITTEN_STATEMENT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 1
+    },
+    "LEGAL_DOCUMENT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 2
+    }
+  },
+  "sample_evaluations": [
+    {
+      "id": "doc_en_01",
+      "title": "Supreme Court Criminal Judgment",
+      "language": "en",
+      "expected_label": "JUDGMENT",
+      "predicted_label": "JUDGMENT",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "judgment",
+      "doc_type_predicted": "judgment"
+    },
+    {
+      "id": "doc_en_02",
+      "title": "High Court Interim Order",
+      "language": "en",
+      "expected_label": "ORDER",
+      "predicted_label": "ORDER",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "order",
+      "doc_type_predicted": "order"
+    },
+    {
+      "id": "doc_en_03",
+      "title": "High Court Writ Petition Mandamus",
+      "language": "en",
+      "expected_label": "WRIT_PETITION",
+      "predicted_label": "WRIT_PETITION",
+      "confidence": 0.68,
+      "needs_review": true,
+      "correct": true,
+      "doc_type_expected": "writ",
+      "doc_type_predicted": "writ"
+    },
+    {
+      "id": "doc_en_04",
+      "title": "Bail Application under CrPC",
+      "language": "en",
+      "expected_label": "BAIL_APPLICATION",
+      "predicted_label": "BAIL_APPLICATION",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_en_05",
+      "title": "Anticipatory Bail Application under BNSS",
+      "language": "en",
+      "expected_label": "BAIL_APPLICATION",
+      "predicted_label": "BAIL_APPLICATION",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_en_06",
+      "title": "First Information Report English",
+      "language": "en",
+      "expected_label": "FIRST_INFORMATION_REPORT",
+      "predicted_label": "FIRST_INFORMATION_REPORT",
+      "confidence": 0.72,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "notice",
+      "doc_type_predicted": "notice"
+    },
+    {
+      "id": "doc_en_07",
+      "title": "Police Charge Sheet Final Report",
+      "language": "en",
+      "expected_label": "CHARGE_SHEET",
+      "predicted_label": "CHARGE_SHEET",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "other",
+      "doc_type_predicted": "other"
+    },
+    {
+      "id": "doc_en_08",
+      "title": "Solemn Verification Affidavit",
+      "language": "en",
+      "expected_label": "AFFIDAVIT",
+      "predicted_label": "AFFIDAVIT",
+      "confidence": 0.95,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "affidavit",
+      "doc_type_predicted": "affidavit"
+    },
+    {
+      "id": "doc_en_09",
+      "title": "Legal Notice Section 138 NI Act",
+      "language": "en",
+      "expected_label": "LEGAL_NOTICE",
+      "predicted_label": "LEGAL_NOTICE",
+      "confidence": 0.83,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "notice",
+      "doc_type_predicted": "notice"
+    },
+    {
+      "id": "doc_en_10",
+      "title": "Commercial Service Contract",
+      "language": "en",
+      "expected_label": "CONTRACT",
+      "predicted_label": "CONTRACT",
+      "confidence": 0.95,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "contract",
+      "doc_type_predicted": "contract"
+    },
+    {
+      "id": "doc_en_11",
+      "title": "Memorandum of Agreement to Lease",
+      "language": "en",
+      "expected_label": "AGREEMENT",
+      "predicted_label": "AGREEMENT",
+      "confidence": 0.95,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "agreement",
+      "doc_type_predicted": "agreement"
+    },
+    {
+      "id": "doc_en_12",
+      "title": "Counsel Legal Opinion",
+      "language": "en",
+      "expected_label": "LEGAL_OPINION",
+      "predicted_label": "LEGAL_OPINION",
+      "confidence": 0.95,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "legal_opinion",
+      "doc_type_predicted": "legal_opinion"
+    },
+    {
+      "id": "doc_hi_13",
+      "title": "Hindi Bail Application",
+      "language": "hi",
+      "expected_label": "BAIL_APPLICATION",
+      "predicted_label": "BAIL_APPLICATION",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_hi_14",
+      "title": "Hindi Anticipatory Bail Application",
+      "language": "hi",
+      "expected_label": "BAIL_APPLICATION",
+      "predicted_label": "BAIL_APPLICATION",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_hi_15",
+      "title": "Hindi First Information Report (FIR)",
+      "language": "hi",
+      "expected_label": "FIRST_INFORMATION_REPORT",
+      "predicted_label": "FIRST_INFORMATION_REPORT",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "notice",
+      "doc_type_predicted": "notice"
+    },
+    {
+      "id": "doc_hi_16",
+      "title": "Hindi Charge Sheet (आरोप पत्र)",
+      "language": "hi",
+      "expected_label": "CHARGE_SHEET",
+      "predicted_label": "CHARGE_SHEET",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "other",
+      "doc_type_predicted": "other"
+    },
+    {
+      "id": "doc_hi_17",
+      "title": "Hindi Affidavit (शपथ पत्र)",
+      "language": "hi",
+      "expected_label": "AFFIDAVIT",
+      "predicted_label": "AFFIDAVIT",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "affidavit",
+      "doc_type_predicted": "affidavit"
+    },
+    {
+      "id": "doc_hi_18",
+      "title": "Hindi Writ Petition (रिट याचिका)",
+      "language": "hi",
+      "expected_label": "WRIT_PETITION",
+      "predicted_label": "WRIT_PETITION",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "writ",
+      "doc_type_predicted": "writ"
+    },
+    {
+      "id": "doc_hi_19",
+      "title": "Hindi Judicial Judgment (निर्णय)",
+      "language": "hi",
+      "expected_label": "JUDGMENT",
+      "predicted_label": "JUDGMENT",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "judgment",
+      "doc_type_predicted": "judgment"
+    },
+    {
+      "id": "doc_hi_20",
+      "title": "Hindi Judicial Order (न्यायिक आदेश)",
+      "language": "hi",
+      "expected_label": "ORDER",
+      "predicted_label": "ORDER",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "order",
+      "doc_type_predicted": "order"
+    },
+    {
+      "id": "doc_hi_21",
+      "title": "Hindi Contract (अनुबंध पत्र)",
+      "language": "hi",
+      "expected_label": "CONTRACT",
+      "predicted_label": "CONTRACT",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "contract",
+      "doc_type_predicted": "contract"
+    },
+    {
+      "id": "doc_hi_22",
+      "title": "Hindi Agreement (समझौता / करारनामा)",
+      "language": "hi",
+      "expected_label": "AGREEMENT",
+      "predicted_label": "AGREEMENT",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "agreement",
+      "doc_type_predicted": "agreement"
+    },
+    {
+      "id": "doc_hi_23",
+      "title": "Hindi Legal Notice (विधिक सूचना)",
+      "language": "hi",
+      "expected_label": "LEGAL_NOTICE",
+      "predicted_label": "LEGAL_NOTICE",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "notice",
+      "doc_type_predicted": "notice"
+    },
+    {
+      "id": "doc_hi_24",
+      "title": "Hindi Written Statement (लिखित कथन)",
+      "language": "hi",
+      "expected_label": "WRITTEN_STATEMENT",
+      "predicted_label": "WRITTEN_STATEMENT",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_bi_25",
+      "title": "Bilingual FIR with English Sections",
+      "language": "mixed",
+      "expected_label": "FIRST_INFORMATION_REPORT",
+      "predicted_label": "FIRST_INFORMATION_REPORT",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "notice",
+      "doc_type_predicted": "notice"
+    },
+    {
+      "id": "doc_bi_26",
+      "title": "Bilingual Bail Petition Allahabad High Court",
+      "language": "mixed",
+      "expected_label": "BAIL_APPLICATION",
+      "predicted_label": "BAIL_APPLICATION",
+      "confidence": 0.94,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "petition",
+      "doc_type_predicted": "petition"
+    },
+    {
+      "id": "doc_bi_27",
+      "title": "Bilingual Commercial Lease Contract",
+      "language": "mixed",
+      "expected_label": "CONTRACT",
+      "predicted_label": "CONTRACT",
+      "confidence": 0.88,
+      "needs_review": false,
+      "correct": true,
+      "doc_type_expected": "contract",
+      "doc_type_predicted": "contract"
+    },
+    {
+      "id": "doc_bi_28",
+      "title": "Bilingual Court Order with Hindi Cause Title",
+      "language": "mixed",
+      "expected_label": "ORDER",
+      "predicted_label": "ORDER",
+      "confidence": 0.57,
+      "needs_review": true,
+      "correct": true,
+      "doc_type_expected": "order",
+      "doc_type_predicted": "order"
+    },
+    {
+      "id": "doc_gen_29",
+      "title": "General Court Letter Memo (Review Required)",
+      "language": "en",
+      "expected_label": "LEGAL_DOCUMENT",
+      "predicted_label": "LEGAL_DOCUMENT",
+      "confidence": 0.45,
+      "needs_review": true,
+      "correct": true,
+      "doc_type_expected": "other",
+      "doc_type_predicted": "other"
+    },
+    {
+      "id": "doc_gen_30",
+      "title": "Hindi Court Circular Memo (Review Required)",
+      "language": "hi",
+      "expected_label": "LEGAL_DOCUMENT",
+      "predicted_label": "LEGAL_DOCUMENT",
+      "confidence": 0.45,
+      "needs_review": true,
+      "correct": true,
+      "doc_type_expected": "other",
+      "doc_type_predicted": "other"
+    }
+  ]
+}

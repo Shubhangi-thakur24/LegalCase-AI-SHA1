@@ -1,0 +1,238 @@
+version: "3.8"
+
+name: legalcase-ai-prod
+
+networks:
+  legalcase-network:
+    driver: bridge
+    name: legalcase-prod-internal
+
+volumes:
+  postgres_prod_data:
+    name: legalcase_postgres_prod_data
+  redis_prod_data:
+    name: legalcase_redis_prod_data
+  qdrant_prod_data:
+    name: legalcase_qdrant_prod_data
+  certbot_www:
+    name: legalcase_certbot_www
+
+services:
+  # ----------------------------------------------------------------------------
+  # Edge Reverse Proxy & SSL Termination (Port 80/443 Public Gateway)
+  # ----------------------------------------------------------------------------
+  reverse-proxy:
+    container_name: legalcase-ai-proxy-prod
+    image: nginx:1.25-alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d/legalcase-prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      legalcase-backend:
+        condition: service_healthy
+      legalcase-frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # Backend FastAPI Application Service (Internal only)
+  # ----------------------------------------------------------------------------
+  legalcase-backend:
+    container_name: legalcase-ai-backend-prod
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: always
+    expose:
+      - "8000"
+    environment:
+      - ENVIRONMENT=production
+      - RUN_MIGRATIONS=false
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
+      - REDIS_URL=redis://${REDIS_PASSWORD:+:$REDIS_PASSWORD@}legalcase-redis:6379/0
+      - QDRANT_URL=http://legalcase-qdrant:6333
+      - COOKIE_SECURE=true
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - DOCUMENT_ENCRYPTION_KEY=${DOCUMENT_ENCRYPTION_KEY:?Set DOCUMENT_ENCRYPTION_KEY in the deployment environment}
+      - DOCUMENT_ENCRYPTION_KEY_PREVIOUS=${DOCUMENT_ENCRYPTION_KEY_PREVIOUS:-}
+      - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:?Set SUPER_ADMIN_EMAIL}
+      - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:?Set SUPER_ADMIN_PASSWORD}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://legalcase.ai}
+      - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
+      - KODEKEY_API_KEY=${KODEKEY_API_KEY:?Set KODEKEY_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-https://app.legalcase.ai}
+      - AUTH_DELIVERY_PREVIEW_ENABLED=false
+      - SMTP_HOST=${SMTP_HOST:?Set SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:?Set SMTP_USERNAME}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:?Set SMTP_PASSWORD}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-noreply@legalcase.ai}
+      - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
+    depends_on:
+      legalcase-redis:
+        condition: service_healthy
+      legalcase-qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/health/live || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # Frontend Web Client SPA Service (Internal only)
+  # ----------------------------------------------------------------------------
+  legalcase-frontend:
+    container_name: legalcase-ai-frontend-prod
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_BASE_URL=/api/v1
+        - VITE_AUTH_PROVIDER=http
+    restart: always
+    expose:
+      - "80"
+    depends_on:
+      legalcase-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:80/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # PostgreSQL Database Service (Internal only, Data Persisted)
+  # ----------------------------------------------------------------------------
+  legalcase-postgres:
+    container_name: legalcase-ai-db-prod
+    image: postgres:15-alpine
+    profiles:
+      - local-db
+    restart: always
+    expose:
+      - "5432"
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-legaldb}
+      - POSTGRES_USER=${POSTGRES_USER:-legaluser}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-legaluser} -d ${POSTGRES_DB:-legaldb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # Redis Cache & Rate Limit Store (Internal only, Password Protected)
+  # ----------------------------------------------------------------------------
+  legalcase-redis:
+    container_name: legalcase-ai-redis-prod
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes --loglevel warning
+    expose:
+      - "6379"
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # Qdrant Vector Store Service (Internal only, Data Persisted)
+  # ----------------------------------------------------------------------------
+  legalcase-qdrant:
+    container_name: legalcase-ai-qdrant-prod
+    image: qdrant/qdrant:v1.8.4
+    restart: always
+    expose:
+      - "6333"
+    volumes:
+      - qdrant_prod_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:6333/readyz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - legalcase-network
+
+  # ----------------------------------------------------------------------------
+  # Database Migration Runner (Zero-downtime execution task)
+  # ----------------------------------------------------------------------------
+  legalcase-migration:
+    container_name: legalcase-ai-migration-prod
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    profiles:
+      - tools
+    environment:
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in the deployment environment}
+    entrypoint: ["alembic", "upgrade", "head"]
+    networks:
+      - legalcase-network

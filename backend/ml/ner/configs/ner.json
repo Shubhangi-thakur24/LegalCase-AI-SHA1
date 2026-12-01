@@ -1,0 +1,85 @@
+
+{
+  "schema_version": "1.0",
+  "task": "named_entity_recognition",
+  "model": {
+    "name": "legalcase-ai-legal-ner",
+    "version": "0.1.0",
+    "base_model": "xlm-roberta-base",
+    "artifact_format": "huggingface_token_classification",
+    "model_source": "remote",
+    "model_id": null,
+    "load_weights_locally": false
+  },
+  "languages": {
+    "supported": [
+      "en",
+      "hi",
+      "hinglish"
+    ],
+    "default": null,
+    "notes": "Language support must be validated against the training data."
+  },
+
+"labels": {
+  "scheme": "BIO",
+  "application_labels": [
+    "LAWYER",
+    "APPELLANT",
+    "PETITIONER",
+    "RESPONDENT",
+    "APPELLANT_COUNSEL",
+    "RESPONDENT_COUNSEL",
+    "JUDGE",
+    "WITNESS",
+    "OTHER_PERSON",
+    "COURT",
+    "ORG",
+    "GPE",
+    "AUTHORITY",
+    "STATUTE",
+    "PROVISION",
+    "PRECEDENT",
+    "CASE_NUMBER",
+    "DATE"
+  ],
+  "dataset_label_mapping": {},
+  "require_explicit_mapping": true
+},
+
+  "tokenization": {
+    "truncation": true,
+    "max_length": 512,
+    "stride": 64,
+    "return_offsets_mapping": true
+  },
+  "inference": {
+    "environment_variable": "NER_INFERENCE_URL",
+    "timeout_seconds": 15,
+    "max_input_characters": 1000000,
+    "return_confidence": true,
+    "return_character_offsets": true,
+    "preserve_original_text": true
+  },
+  "review": {
+    "enabled": true,
+    "low_confidence_threshold": null,
+    "threshold_requires_validation": true
+  },
+  "training": {
+    "environment": "google_colab",
+    "local_training_enabled": false,
+    "save_tokenizer": true,
+    "save_label_mapping": true,
+    "save_model_metadata": true
+  },
+  "evaluation": {
+    "primary_metric": "entity_level_f1",
+    "additional_metrics": [
+      "precision",
+      "recall",
+      "per_entity_f1"
+    ],
+    "report_per_label_metrics": true
+  }
+}

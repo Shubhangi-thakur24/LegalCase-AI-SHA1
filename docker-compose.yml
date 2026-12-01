@@ -1,0 +1,120 @@
+version: "3.8"
+
+name: legalcase-ai
+
+services:
+  legalcase-backend:
+    container_name: legalcase-ai-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=development
+      - RUN_MIGRATIONS=true
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
+      - REDIS_URL=redis://legalcase-redis:6379/0
+      - QDRANT_URL=http://legalcase-qdrant:6333
+      - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
+      - KODEKEY_API_KEY=${KODEKEY_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:3000}
+      - AUTH_DELIVERY_PREVIEW_ENABLED=${AUTH_DELIVERY_PREVIEW_ENABLED:-true}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-noreply@legalcase.local}
+      - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
+      - COOKIE_SECURE=false
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-development_jwt_secret_key_minimum_32_characters_long}
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173
+      - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-}
+      - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-}
+    depends_on:
+      legalcase-redis:
+        condition: service_healthy
+      legalcase-qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/health/live || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    restart: unless-stopped
+
+  legalcase-frontend:
+    container_name: legalcase-ai-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_BASE_URL=http://localhost:8000/api/v1
+    ports:
+      - "3000:80"
+    depends_on:
+      legalcase-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:80/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  legalcase-postgres:
+    container_name: legalcase-ai-db
+    image: postgres:15-alpine
+    profiles:
+      - local-db
+    environment:
+      - POSTGRES_DB=legaldb
+      - POSTGRES_USER=legaluser
+      - POSTGRES_PASSWORD=legalpass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U legaluser -d legaldb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  legalcase-redis:
+    container_name: legalcase-ai-redis
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  legalcase-qdrant:
+    container_name: legalcase-ai-qdrant
+    image: qdrant/qdrant:v1.8.4
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:6333/readyz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  qdrant_data:

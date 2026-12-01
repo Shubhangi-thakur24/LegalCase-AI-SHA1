@@ -1,0 +1,121 @@
+"""Production middleware for request tracing, structured logging, and authentication state."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+import uuid
+from contextvars import ContextVar
+from typing import Callable
+from uuid import UUID
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+from backend.core.jwt_service import decode_access_token
+
+logger = logging.getLogger("backend.access")
+
+# Context variable holding the request ID for the current async execution context
+request_id_ctx: ContextVar[str] = ContextVar("request_id", default="")
+
+_SAFE_REQUEST_ID_REGEX = re.compile(r"^[A-Za-z0-9_\-\.]{8,64}$")
+
+
+def get_request_id() -> str:
+    """Return the active request ID from context, or empty string."""
+    return request_id_ctx.get()
+
+
+class RequestIDMiddleware(BaseHTTPMiddleware):
+    """Assign, validate, and propagate request IDs through context and headers."""
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        # Extract incoming X-Request-ID or X-Correlation-ID if valid, else generate UUID4
+        incoming_id = request.headers.get("X-Request-ID") or request.headers.get("X-Correlation-ID") or ""
+        incoming_id = incoming_id.strip()
+
+        if incoming_id and _SAFE_REQUEST_ID_REGEX.match(incoming_id):
+            request_id = incoming_id
+        else:
+            request_id = str(uuid.uuid4())
+
+        request.state.request_id = request_id
+        token = request_id_ctx.set(request_id)
+
+        try:
+            response: Response = await call_next(request)
+        finally:
+            request_id_ctx.reset(token)
+
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+
+class StructuredLoggingMiddleware(BaseHTTPMiddleware):
+    """Log structured access events with latency and request context."""
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        t0 = time.perf_counter()
+        request_id = getattr(request.state, "request_id", None) or get_request_id() or "-"
+
+        try:
+            response: Response = await call_next(request)
+            duration_ms = round((time.perf_counter() - t0) * 1000, 2)
+            client_ip = request.client.host if request.client else "-"
+
+            logger.info(
+                "HTTP %s %s status=%d duration_ms=%.2f request_id=%s ip=%s",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration_ms,
+                request_id,
+                client_ip,
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "duration_ms": duration_ms,
+                    "request_id": request_id,
+                    "client_ip": client_ip,
+                },
+            )
+            return response
+        except Exception:
+            duration_ms = round((time.perf_counter() - t0) * 1000, 2)
+            logger.exception(
+                "HTTP %s %s failed after duration_ms=%.2f request_id=%s",
+                request.method,
+                request.url.path,
+                duration_ms,
+                request_id,
+            )
+            raise
+
+
+class AuthenticationMiddleware(BaseHTTPMiddleware):
+    """Attach authenticated user context to request.state without blocking public routes."""
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        request.state.authenticated = False
+        request.state.user_id = None
+        request.state.user_role = None
+        request.state.auth_error = None
+
+        auth_header = request.headers.get("Authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+            try:
+                payload = decode_access_token(token)
+                sub = payload.get("sub")
+                if sub:
+                    request.state.user_id = UUID(sub)
+                    request.state.user_role = payload.get("role", "USER")
+                    request.state.authenticated = True
+            except Exception as exc:
+                request.state.auth_error = type(exc).__name__
+
+        return await call_next(request)

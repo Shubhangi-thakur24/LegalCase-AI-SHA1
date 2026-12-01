@@ -1,0 +1,40 @@
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+import jwt
+
+from backend.core.config import get_settings
+
+
+settings = get_settings()
+
+
+def create_access_token(user_id: UUID, role: str) -> str:
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "sub": str(user_id),
+            "role": role,
+            "type": "access",
+            "iat": now,
+            "exp": now + timedelta(
+                minutes=getattr(settings, "jwt_access_token_expire_minutes")
+            ),
+        },
+        getattr(settings, "jwt_secret_key"),
+        algorithm=getattr(settings, "jwt_algorithm"),
+    )
+def decode_access_token(token: str) -> dict:
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["sub", "exp", "iat", "type"]},
+    )
+
+    if payload["type"] != "access":
+        raise jwt.InvalidTokenError("Invalid token type")
+
+    UUID(payload["sub"])
+    return payload

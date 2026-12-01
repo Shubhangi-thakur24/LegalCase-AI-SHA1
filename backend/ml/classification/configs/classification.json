@@ -1,0 +1,34 @@
+﻿{
+  "task": "legal_document_classification",
+  "dataset": {
+    "name": "InJudgements",
+    "source": "Hugging Face / OpenNyAI",
+    "repository_id": "opennyaiorg/InJudgements_dataset",
+    "text_column": "Text",
+    "label_column": "Case_Type",
+    "label_mapping": {
+      "tax": "tax",
+      "criminal": "criminal",
+      "civil": "civil",
+      "Motor Vehicles": "Motor Vehicles",
+      "Land & Property": "Land & Property",
+      "Industrial&Labour": "Industrial&Labour",
+      "Constitution": "Constitution",
+      "Financial": "Financial"
+    }
+  },
+  "model": {
+    "family": "xlm-roberta",
+    "model_id": "opennyai-xlm-roberta-injudgements-base",
+    "model_version": "LegalCase-heuristic-bilingual-v1"
+  },
+  "training": {
+    "environment": "Google Colab",
+    "local_training_allowed": false,
+    "local_model_weights_allowed": false
+  },
+  "inference": {
+    "mode": "remote",
+    "endpoint_environment_variable": "CLASSIFICATION_INFERENCE_URL"
+  }
+}

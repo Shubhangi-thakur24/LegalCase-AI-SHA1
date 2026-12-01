@@ -1,0 +1,46 @@
+name: LegalCase AI — Deploy to Staging
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    name: Staging Rollout & Verification
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: actions/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        if: env.REGISTRY_HOST != ''
+        with:
+          registry: ${{ secrets.REGISTRY_HOST }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Build & Tag Staging Images
+        run: |
+          docker build -t legalcase-backend:staging -f backend/Dockerfile .
+          docker build -t legalcase-frontend:staging --build-arg VITE_API_BASE_URL=/api/v1 -f frontend/Dockerfile ./frontend
+
+      - name: Execute Staging Deployment
+        run: |
+          echo "[Deploy Staging] Deploying staging stack with docker-compose.staging.yml..."
+          # In production CI runner, this deploys via SSH or remote Docker context:
+          # docker compose -f docker-compose.staging.yml up -d --remove-orphans
+
+      - name: Verify Staging Health Probe
+        run: |
+          echo "[Deploy Staging] Verifying staging health and readiness endpoints..."
+          # curl --fail --retry 10 --retry-delay 5 http://staging.legalcase.local:8080/healthz

@@ -1,0 +1,41 @@
+import React, { useEffect } from 'react'
+import { StoreProvider, useStore } from './store.jsx'
+import { AppBar, Footer } from './components/Chrome.jsx'
+import Intake from './stages/Intake.jsx'
+import Analysis from './stages/Analysis.jsx'
+import Session from './stages/Session.jsx'
+import Courtroom from './stages/Courtroom.jsx'
+import Evaluation from './stages/Evaluation.jsx'
+
+function Shell() {
+  const { state } = useStore()
+  const { stage, caseData, analysis, side } = state
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [stage])
+
+  // Resolve a stage against what is actually on the file.
+  let view = null
+  if (stage === 1 || !caseData) view = <Intake />
+  else if (stage === 2) view = <Analysis />
+  else if (stage === 3) view = analysis ? <Session /> : <Analysis />
+  else if (stage === 4) view = analysis && side ? <Courtroom /> : analysis ? <Session /> : <Analysis />
+  else if (stage === 5) view = <Evaluation />
+
+  return (
+    <div className="app">
+      <AppBar />
+      <main className={`main${stage === 4 ? ' in-court' : ''}`}>{view}</main>
+      <Footer />
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  )
+}

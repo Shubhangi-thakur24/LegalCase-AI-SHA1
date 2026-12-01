@@ -1,0 +1,479 @@
+﻿@import "tailwindcss";
+
+@theme {
+  --color-ivory: #f6f1e7;
+  --color-parchment: #e9ddc8;
+  --color-paper: #fffdf8;
+  --color-surface: #f2ede3;
+  --color-courtroom: #493225;
+  --color-courtroom-deep: #2f2018;
+  --color-copper: #865436;
+  --color-copper-soft: #f2e6d8;
+
+  /* Compatibility aliases keep every existing component on the warm palette. */
+  --color-navy: var(--color-courtroom);
+  --color-navy-deep: var(--color-courtroom-deep);
+  --color-walnut: #5b402b;
+  --color-walnut-deep: #3f2c1c;
+  --color-brass: #70502b;
+  --color-brass-light: #c9a97a;
+  --color-brass-dark: #5c421f;
+  --color-ink: #241b15;
+  --color-muted: #4b4036;
+  --color-indigo-ai: var(--color-copper);
+  --color-indigo-soft: var(--color-copper-soft);
+  --color-line: #d8ccb8;
+  --color-line-soft: #e8dfcf;
+
+  /* Feedback tokens, kept warm and muted to match the palette. */
+  --color-success: #3d6b4c;
+  --color-success-soft: #e8f0e9;
+  --color-danger: #8c3a32;
+  --color-danger-soft: #f7e9e6;
+  --color-warning: #8a6a2f;
+  --color-warning-soft: #f7efdd;
+
+  --font-serif: "Cormorant Garamond", "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-devanagari: "Noto Serif Devanagari", "Cormorant Garamond", serif;
+
+  --shadow-paper: 0 1px 2px rgb(43 35 29 / 0.04), 0 8px 24px -12px rgb(43 35 29 / 0.18);
+  --shadow-paper-lg: 0 2px 4px rgb(43 35 29 / 0.04), 0 24px 60px -24px rgb(43 35 29 / 0.28);
+  --shadow-inset-line: inset 0 0 0 1px var(--color-line);
+
+  --ease-premium: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* kd-* aliases: shared with auth layout components. */
+  --color-kd-navy: #493225;
+  --color-kd-navy-deep: #2f2018;
+  --color-kd-blue: #493225;
+  --color-kd-blue-hover: #2f2018;
+  --color-kd-blue-soft: #f2e6d8;
+  --color-kd-blue-soft-deep: #e9ddc8;
+  --color-kd-ivory: #f6f1e7;
+  --color-kd-white: #fffdf8;
+  --color-kd-ink: #241b15;
+  --color-kd-slate: #4b4036;
+  --color-kd-muted: #4b4036;
+  --color-kd-line: #d8ccb8;
+  --color-kd-line-soft: #e8dfcf;
+  --color-kd-success: #3d6b4c;
+  --color-kd-success-soft: #e8f0e9;
+  --color-kd-danger: #8c3a32;
+  --color-kd-danger-soft: #f7e9e6;
+  --color-kd-coffee-brown: #493225;
+  --color-kd-coffee-brown-hover: #2f2018;
+  --color-kd-coffee-brown-soft: #f2e6d8;
+  --shadow-kd-card: var(--shadow-paper);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  body {
+    @apply bg-ivory text-ink font-sans;
+    font-size: 16px;
+    line-height: 1.6;
+    accent-color: var(--color-copper);
+    overflow-x: hidden;
+  }
+  ::selection {
+    background: var(--color-parchment);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brass);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  h1, h2, h3, h4 {
+    @apply font-serif;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+/* Keep small utility text readable across screens while preserving display titles. */
+@layer utilities {
+  :where([class*="text-[9px]"], [class*="text-[9.5px]"], [class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[11.5px]"], [class*="text-[12px]"], [class*="text-[12.5px]"], [class*="text-[13px]"], [class*="text-[13.5px]"], [class*="text-xs"]) {
+    font-size: 14px !important;
+  }
+  :where([class*="text-[14px]"], [class*="text-sm"]) {
+    font-size: 15px !important;
+  }
+}
+
+h1:not(#hero-title) { font-size: clamp(2rem, 3vw, 2.75rem) !important; line-height: 1.12; }
+h2:not(#landing-intro-title) { font-size: clamp(1.75rem, 2.5vw, 2.25rem) !important; line-height: 1.18; }
+h3 { font-size: clamp(1.25rem, 1.8vw, 1.5rem) !important; line-height: 1.25; }
+h4 { font-size: clamp(1.125rem, 1.5vw, 1.375rem) !important; line-height: 1.3; }
+
+@layer components {
+  @keyframes editor-agent-progress {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(340%); }
+  }
+  .editor-agent-progress {
+    animation: editor-agent-progress 1.8s var(--ease-premium) infinite;
+  }
+  .container-x {
+    @apply mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-12;
+  }
+  .eyebrow {
+    @apply font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-brass;
+  }
+  .display {
+    @apply font-serif font-medium leading-[0.98] tracking-[-0.015em] text-ink;
+  }
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-light,
+  .btn-ghost,
+  .btn-destructive {
+    @apply relative inline-flex items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[13px] font-medium transition-colors duration-200 select-none;
+  }
+  .btn-primary {
+    @apply bg-courtroom text-white border border-courtroom-deep/30;
+    box-shadow: 0 1px 2px rgb(43 35 29 / 0.12);
+  }
+  .btn-primary:hover {
+    @apply bg-courtroom-deep;
+  }
+  .btn-primary:active {
+    transform: scale(0.99);
+  }
+  .btn-secondary {
+    @apply bg-paper text-ink border border-line;
+  }
+  .btn-secondary:hover {
+    @apply bg-ivory border-brass;
+  }
+  .btn-secondary:active {
+    transform: scale(0.99);
+  }
+  .btn-light {
+    @apply bg-ivory text-courtroom border border-line;
+  }
+  .btn-light:hover {
+    @apply bg-paper border-brass;
+  }
+  .btn-ghost {
+    @apply bg-transparent text-ink;
+  }
+  .btn-ghost:hover {
+    @apply bg-paper/60;
+  }
+  .btn-ghost:active {
+    transform: scale(0.99);
+  }
+  .btn-destructive {
+    @apply bg-danger text-paper;
+  }
+  .btn-destructive:hover {
+    background: #7a3129;
+  }
+  .btn-destructive:active {
+    transform: scale(0.99);
+  }
+  .nav-link {
+    @apply relative text-[13px] font-medium tracking-[0.02em] text-ink/75 transition-colors duration-300 hover:text-ink;
+  }
+  .nav-link::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -4px;
+    height: 1px;
+    width: 100%;
+    background: var(--color-brass);
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nav-link:hover::after,
+  .nav-link:focus-visible::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  .paper-sheet {
+    @apply bg-paper border border-line;
+    box-shadow: var(--shadow-paper);
+  }
+  .hairline {
+    @apply h-px w-full bg-line;
+  }
+  .rule-brass {
+    @apply h-px bg-brass/60;
+  }
+  .document-highlight {
+    margin-inline: -0.14em;
+    padding-inline: 0.14em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    border-radius: 2px;
+  }
+  .text-lines {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 7px,
+      #d8ccb8 7px,
+      #d8ccb8 8px,
+      transparent 8px,
+      transparent 14px
+    );
+  }
+
+  /* ---------- Authentication interface primitives ---------- */
+
+  .field-label {
+    @apply mb-2 block text-[12px] font-semibold tracking-[0.06em] text-ink;
+  }
+  .field-hint {
+    @apply mt-2 text-[12.5px] leading-snug text-muted;
+  }
+  .field-input {
+    @apply w-full rounded-[3px] border border-line bg-paper px-4 py-3.5 text-[15px] text-ink transition-all duration-300 placeholder:font-serif placeholder:text-[15px] placeholder:italic placeholder:text-muted/70;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 1px 0 rgb(43 35 29 / 0.02);
+  }
+  .field-input::placeholder {
+    opacity: 1;
+  }
+  .field-input:hover:not(:disabled) {
+    @apply border-brass/60;
+  }
+  .field-input:focus {
+    @apply border-navy bg-paper outline-none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-courtroom) 12%, transparent);
+  }
+  .field-input:disabled {
+    @apply cursor-not-allowed bg-ivory text-muted;
+  }
+  .field-input[aria-invalid="true"] {
+    @apply border-danger bg-danger-soft/40;
+  }
+  .field-input[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 3px rgba(140, 58, 50, 0.14);
+  }
+  .field-error {
+    @apply mt-2 flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-danger;
+  }
+  .field-valid {
+    @apply mt-2 flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-success;
+  }
+  .link-brass {
+    @apply inline-flex items-center gap-1.5 text-[13px] font-semibold text-walnut underline decoration-brass/60 decoration-1 underline-offset-[3px] transition-colors duration-300 hover:text-brass hover:decoration-brass;
+  }
+  .auth-panel {
+    @apply rounded-[4px] border border-line bg-paper shadow-paper;
+  }
+  .state-panel {
+    @apply w-full rounded-[4px] border border-line bg-paper p-8 shadow-paper sm:p-10;
+  }
+}
+
+@layer utilities {
+  .paper-grain {
+    position: relative;
+  }
+  .paper-grain::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.2 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}
+
+@page {
+  size: auto;
+  margin: 18mm 16mm 20mm;
+  @bottom-right {
+    content: "Page " counter(page);
+    color: #756b61;
+    font-size: 9pt;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .courtroom-report-print,
+  .courtroom-report-print * {
+    visibility: visible !important;
+  }
+  .courtroom-report-print {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    color: #201b17 !important;
+    font-family: "Noto Sans Devanagari", "Nirmala UI", "Mangal", "Noto Sans", sans-serif !important;
+  }
+  .report-actions,
+  .report-navigation {
+    display: none !important;
+  }
+  .courtroom-report-print details:not([open]) > :not(summary) {
+    display: block !important;
+  }
+  .courtroom-report-print details > summary {
+    display: none !important;
+  }
+  .courtroom-report-print section,
+  .courtroom-report-print article,
+  .courtroom-report-print li {
+    break-inside: avoid-page;
+  }
+  .courtroom-report-print a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+}
+
+@layer components {
+  .kd-page { @apply bg-kd-ivory text-kd-ink min-h-screen overflow-x-hidden; }
+  .kd-split { @apply flex flex-col lg:flex-row; }
+  .kd-panel { @apply relative hidden lg:flex flex-col justify-between lg:w-[52%] order-2 lg:order-1; }
+  .kd-panel-inner { @apply relative z-10 p-8 lg:p-14 flex h-full flex-col justify-between; }
+  .kd-form-side { @apply flex-1 order-1 lg:order-2 lg:w-[48%]; }
+  .kd-brand-title { @apply font-serif text-kd-navy text-[1.5rem] font-semibold leading-none tracking-tight; }
+  .kd-brand-sub { @apply text-kd-slate text-[12px] font-medium uppercase tracking-wider; }
+  .kd-headline { @apply font-serif text-kd-navy text-[3rem] font-semibold leading-[1.04] tracking-tight sm:text-[3.5rem]; }
+  .kd-body { @apply text-kd-slate text-[15px] leading-relaxed; }
+  .kd-feature { @apply flex items-start gap-3; }
+  .kd-feature-icon { @apply mt-0.5 shrink-0 rounded bg-copper-soft p-1.5 text-courtroom; }
+  .kd-feature-title { @apply font-semibold text-ink text-[14px]; }
+  .kd-feature-desc { @apply text-muted text-[14px] leading-relaxed; }
+  .kd-image { @apply w-full object-cover rounded-[4px] block; }
+  .kd-image-overlay { @apply absolute inset-0 bg-courtroom/40 rounded-[4px]; }
+  .kd-quote { @apply text-muted text-[13.5px] italic leading-relaxed; }
+  .kd-card { @apply rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10; }
+  .kd-card-header { @apply flex flex-col md:flex-row md:items-center justify-between gap-3 mb-7; }
+  .kd-card-title { @apply font-serif text-ink text-[1.625rem] font-semibold leading-tight; }
+  .kd-card-sub { @apply text-muted text-[14px] leading-relaxed mt-1.5 md:mt-0; }
+  .kd-link { @apply text-ink/80 text-[13px] font-medium no-underline hover:text-courtroom hover:underline transition-colors duration-200; }
+  .kd-field { @apply space-y-1; }
+  .kd-field-label { @apply block text-[12.5px] font-semibold text-ink tracking-[0.02em]; }
+  .kd-field-input { @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-ink text-[14px] transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-field-input:disabled { @apply cursor-not-allowed bg-ivory text-muted; }
+  .kd-field-input[aria-invalid="true"] { @apply border-danger bg-danger-soft/50; }
+  .kd-field-error { @apply mt-1 text-[12.5px] font-medium text-danger; }
+  .kd-field-hint { @apply mt-1 text-[12.5px] text-muted; }
+  .kd-select { @apply w-24 rounded-[4px] border border-line bg-paper px-3 py-3 text-[14px] text-ink transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-select:disabled { @apply cursor-not-allowed bg-ivory text-muted; }
+  .kd-btn-primary { @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none; }
+  .kd-btn-primary:hover:not(:disabled) { @apply bg-courtroom-deep; }
+  .kd-btn-social { @apply relative flex items-center justify-center gap-3 w-full min-h-[46px] rounded-[4px] border border-line bg-paper px-4 py-3 text-[14px] font-medium text-ink transition-colors duration-200 hover:border-brass/60 hover:bg-ivory focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none select-none; }
+  .kd-btn-social:hover:not(:disabled) { @apply border-brass/60 bg-ivory; }
+  .kd-btn-coffee { @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none; }
+  .kd-btn-coffee:hover:not(:disabled) { @apply bg-courtroom-deep; }
+  .kd-divider { @apply relative my-8 flex items-center gap-3; }
+  .kd-divider-line { @apply flex-1 h-px bg-line; }
+  .kd-divider-text { @apply shrink-0 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted bg-paper px-3; }
+  .kd-checkbox { @apply flex items-start gap-3; }
+  .kd-checkbox-input { @apply mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center border bg-paper transition-colors duration-200 border-line peer-checked:border-courtroom peer-checked:bg-courtroom peer-focus-visible:ring-2 peer-focus-visible:ring-brass/30 peer-focus-visible:outline-none; }
+  .kd-checkbox-mark { @apply h-2.5 w-2.5 text-white opacity-0 transition-opacity peer-checked:opacity-100; }
+  .kd-checkbox-label { @apply cursor-pointer text-[13.5px] leading-relaxed text-ink/90 peer-hover:text-ink; }
+  .kd-checkbox-label a { @apply text-courtroom font-semibold underline decoration-brass/40 underline-offset-[2px]; }
+  .kd-status-badge { @apply inline-flex items-center gap-2 text-[12px] font-medium; }
+  .kd-otp-modal-backdrop { @apply fixed inset-0 z-50 flex items-center justify-center bg-courtroom/40 backdrop-blur-xs; }
+  .kd-otp-modal { @apply w-full max-w-sm rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10; }
+  .kd-otp-title { @apply font-serif text-courtroom text-lg font-semibold leading-tight; }
+  .kd-otp-hint { @apply text-muted text-sm mt-1; }
+  .kd-otp-input { @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-[18px] font-mono text-ink text-center transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none; }
+  .kd-otp-actions { @apply mt-5 flex flex-col sm:flex-row sm:justify-end gap-3; }
+}
+
+@layer components {
+  .kd-login-card {
+    @apply rounded-[6px] border border-line bg-paper shadow-paper p-8 sm:p-10 max-w-[36rem] w-full;
+  }
+  .kd-login-header {
+    @apply flex flex-col gap-2 mb-8;
+  }
+  .kd-login-title {
+    @apply font-serif text-ink text-[1.75rem] font-semibold leading-tight;
+  }
+  .kd-login-subtitle {
+    @apply text-muted text-[14px] leading-relaxed;
+  }
+  .kd-input {
+    @apply w-full rounded-[4px] border border-line bg-paper px-4 py-3 text-ink text-[14px] transition-colors duration-200 focus-visible:border-courtroom focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none box-border;
+    min-height: 44px;
+  }
+  .kd-input:disabled {
+    @apply cursor-not-allowed bg-ivory text-muted;
+  }
+  .kd-input[aria-invalid="true"] {
+    @apply border-danger bg-danger-soft/50;
+  }
+  .kd-btn {
+    @apply relative inline-flex items-center justify-center gap-2 w-full rounded-[4px] bg-courtroom text-white px-5 py-3 text-[14px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brass/40 focus-visible:outline-none disabled:opacity-60 disabled:pointer-events-none select-none;
+    min-height: 44px;
+  }
+  .kd-btn:hover:not(:disabled) {
+    @apply bg-courtroom-deep;
+  }
+  .kd-btn-icon {
+    @apply shrink-0 h-4 w-4;
+  }
+  .kd-social-btn {
+    @apply relative flex items-center justify-center gap-3 w-full min-h-[46px] rounded-[4px] border border-line bg-paper px-4 py-3 text-[14px] font-medium text-ink transition-colors duration-200 hover:border-brass/60 hover:bg-ivory focus-visible:ring-2 focus-visible:ring-brass/30 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none select-none min-w-[0];
+  }
+  .kd-social-btn:hover:not(:disabled) {
+    @apply border-brass/60 bg-ivory;
+  }
+  .kd-form-row {
+    @apply flex flex-wrap items-center justify-between gap-4;
+  }
+  .kd-feature-row {
+    @apply flex items-start gap-3;
+  }
+  .kd-feature-icon-box {
+    @apply shrink-0 rounded bg-copper-soft p-1.5 text-courtroom h-8 w-8 flex items-center justify-center;
+  }
+  .kd-icon-lg {
+    @apply h-5 w-5 shrink-0;
+  }
+  .kd-page-note {
+    @apply text-muted text-[13px] leading-relaxed;
+  }
+  .kd-brand-block {
+    @apply flex items-center gap-2.5;
+  }
+}
+

@@ -1,0 +1,10 @@
+# Replace api.yourdomain.com with your domain (or :80 for local LAN testing)
+api.yourdomain.com {
+    encode zstd gzip
+
+    reverse_proxy 127.0.0.1:8000 {
+        health_uri /api/v1/health/live
+        health_interval 30s
+        flush_interval -1
+    }
+}
