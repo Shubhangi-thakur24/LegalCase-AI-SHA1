@@ -131,7 +131,10 @@ def read_document_bytes(storage_path: str | Path) -> bytes:
 def cleanup_decrypted_path(path: str | Path) -> None:
     resolved = Path(path)
     if resolved.parent == STORAGE_DIR / ".decrypted":
-        resolved.unlink(missing_ok=True)
+        try:
+            resolved.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug("Deferred decrypted temp cleanup for %s: %s", resolved.name, exc)
 
 
 def _write_document(path: Path, content: bytes, *, encrypt: bool = True) -> None:
@@ -158,6 +161,19 @@ def _get_s3_client():
     except Exception as exc:
         logger.warning("S3 client initialization failed (%s); falling back to local storage", exc)
         return None
+
+
+def _write_decrypted_temp(plaintext: bytes, suffix: str) -> Path:
+    cache_dir = STORAGE_DIR / ".decrypted"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(dir=cache_dir, suffix=suffix)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(plaintext)
+    except Exception:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
+    return Path(temp_name)
 
 
 def get_document_local_path(storage_path: str | Path) -> Path:
@@ -187,18 +203,15 @@ def get_document_local_path(storage_path: str | Path) -> Path:
         if content.startswith(_ENCRYPTED_MAGIC):
             _encrypt_existing_file(target)
             content = target.read_bytes()
-            plaintext = _decrypt(content, target.name)
-            cache_dir = STORAGE_DIR / ".decrypted"
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            descriptor, temp_name = tempfile.mkstemp(dir=cache_dir, suffix=target.suffix)
+            return _write_decrypted_temp(_decrypt(content, target.name), target.suffix)
+        if _encryption_keys() and get_settings().document_encryption_key:
+            temp_path = _write_decrypted_temp(content, target.suffix)
             try:
-                with os.fdopen(descriptor, "wb") as handle:
-                    handle.write(plaintext)
+                _encrypt_existing_file(target)
             except Exception:
-                Path(temp_name).unlink(missing_ok=True)
+                temp_path.unlink(missing_ok=True)
                 raise
-            return Path(temp_name)
-        _encrypt_existing_file(target)
+            return temp_path
     return target
 
 

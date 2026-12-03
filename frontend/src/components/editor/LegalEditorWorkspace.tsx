@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { apiUrl } from '@/utils/apiUrl';
 import {
     AlignCenter,
     AlignJustify,
@@ -450,7 +451,8 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
     useEffect(() => {
         const controller = new AbortController();
         setSaveState('loading');
-        fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft?draft_type=${activeDraftType}`, {
+        fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft?draft_type=${activeDraftType}`), {
+            credentials: 'include',
             headers: { ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
             signal: controller.signal,
         }).then(async (response) => {
@@ -485,8 +487,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
         const timer = window.setTimeout(async () => {
             setSaveState('saving');
             try {
-                const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft`, {
+                const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft`), {
                     method: 'PUT',
+                    credentials: 'include',
                     headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
                     body: JSON.stringify({ draft_text: draft, draft_html: draftHtml, draft_type: activeDraftType, language: activeLanguage }),
                     signal: controller.signal,
@@ -550,8 +553,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
         setRecommendedArticles([]);
         setAuditResults([]);
         try {
-            const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft/stream`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft/stream`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'text/event-stream',
@@ -631,8 +635,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
         setAgentStep({ step: `transform_${transformType}`, language: activeLanguage });
         let transformed = '';
         try {
-            const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/transform`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/transform`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -707,8 +712,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
         setIsStreaming(true);
         setActionError(null);
         try {
-            const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/verify-citations`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/verify-citations`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -738,8 +744,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
     const handleExport = async (format: 'docx' | 'pdf' | 'txt') => {
         setActionError(null);
         try {
-            const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/export`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/export`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -781,8 +788,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
         if (isDirty) {
             setSaveState('saving');
             try {
-                const response = await fetch(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft`, {
+                const response = await fetch(apiUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/editor/draft`), {
                     method: 'PUT',
+                    credentials: 'include',
                     headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
                     body: JSON.stringify({ draft_text: draft, draft_type: activeDraftType, language: activeLanguage }),
                 });

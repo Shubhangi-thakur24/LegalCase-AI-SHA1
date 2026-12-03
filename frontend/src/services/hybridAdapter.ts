@@ -5,6 +5,7 @@
  */
 
 import { callPuterAI, isPuterAvailable } from "./puter/puterClient";
+import { apiUrl } from "@/utils/apiUrl";
 
 export type ExecutionMode = "connected" | "standalone-puter";
 
@@ -18,7 +19,7 @@ export async function detectExecutionMode(): Promise<ExecutionMode> {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch("/api/v1/health", { signal: controller.signal });
+      const res = await fetch(apiUrl("/api/v1/health"), { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
         detectedMode = "connected";

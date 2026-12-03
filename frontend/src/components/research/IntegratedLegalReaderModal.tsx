@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiUrl } from "@/utils/apiUrl";
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -240,7 +241,7 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
     let cancelled = false;
     let created: string | null = null;
     const token = tokenStorage.get();
-    fetch(`/api/v1/library/documents/${encodeURIComponent(doc.doc_id)}/pages/${pdfPage}/image`, {
+    fetch(apiUrl(`/api/v1/library/documents/${encodeURIComponent(doc.doc_id)}/pages/${pdfPage}/image`), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: "include",
     })

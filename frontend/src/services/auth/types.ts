@@ -81,6 +81,8 @@ export interface ResetResult {
 }
 
 export interface ProfileUpdatePayload {
+  full_name?: string;
+  email?: string;
   professional_role?: string;
   platform_goal?: string;
   role_detail?: string;

@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Briefcase, ChevronRight, Lock, Menu, Search } from "lucide-react";
+import { ArrowUpRight, Briefcase, ChevronRight, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
 import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { AuthStatus } from "@/components/auth/AuthStatus";
+import { Wordmark } from "@/components/Navbar";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { useShell } from "./AppShell";
+import { ServiceSearch } from "./ServiceSearch";
 
 const LABELS: Record<string, TranslationKey> = {
   dashboard: "nav_home",
@@ -58,12 +60,12 @@ function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: 
 
 function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange: (language: UiLanguage) => void }) {
   return (
-    <div role="group" aria-label="Interface language" className="flex items-center rounded border border-line bg-paper p-0.5 text-[11.5px] font-semibold">
+    <div role="group" aria-label="Interface language" className="flex shrink-0 items-center rounded border border-line bg-paper p-0.5 text-[11px] font-semibold sm:text-[11.5px]">
       <button
         type="button"
         aria-pressed={language === "en"}
         onClick={() => onChange("en")}
-        className={cn("rounded-xs px-2.5 py-1 transition-colors duration-200", language === "en" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-1.5 py-1 transition-colors duration-200 sm:px-2.5", language === "en" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         EN
       </button>
@@ -72,7 +74,7 @@ function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange
         aria-pressed={language === "hi"}
         onClick={() => onChange("hi")}
         lang="hi"
-        className={cn("rounded-xs px-2.5 py-1 font-devanagari text-[12px] transition-colors duration-200", language === "hi" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-1.5 py-1 font-devanagari text-[11px] transition-colors duration-200 sm:px-2.5 sm:text-[12px]", language === "hi" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         हिन्दी
       </button>
@@ -80,16 +82,36 @@ function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange
   );
 }
 
-export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
+export function Topbar({
+  menuOpen,
+  onToggleMenu,
+  menuButtonRef,
+}: {
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  menuButtonRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const { caseTitle, documentTitle } = useShell();
   const { activeCaseId, activeCase, cases, loadingCases, setActiveMatter } = useActiveMatter();
   const [language, setLanguage] = useLanguage();
   const { t } = useTranslation();
-  const { enabled: privacyLockEnabled, lock: lockWorkspace } = usePrivacyLock();
-  const [query, setQuery] = useState("");
+  const { enabled: privacyLockEnabled, isLocked, lock: lockWorkspace } = usePrivacyLock();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [confirmLock, setConfirmLock] = useState(false);
   const crumbs = buildCrumbs(location.pathname, caseTitle, documentTitle, t);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (!isLocked && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [isLocked]);
 
   const matterOptions =
     activeCase && !cases.some((item) => item.id === activeCase.id)
@@ -97,13 +119,6 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
       : activeCaseId && !activeCase && !cases.some((item) => item.id === activeCaseId)
         ? [{ id: activeCaseId, title: "Loading matter…" }, ...cases]
         : cases;
-
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    const q = query.trim();
-    navigate(q ? `/research?q=${encodeURIComponent(q)}` : "/research");
-    setQuery("");
-  };
 
   const handleMatterChange = (nextId: string) => {
     const id = nextId || null;
@@ -114,30 +129,42 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur-md">
-      <div className="flex h-[60px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+    <header inert={isLocked} className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-md">
+      <div className="flex h-[64px] w-full items-center gap-1.5 px-2.5 sm:gap-3 sm:px-6 lg:px-8">
         <button
+          ref={menuButtonRef}
           type="button"
-          onClick={onOpenMenu}
-          aria-label="Open navigation"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass lg:hidden"
+          onClick={onToggleMenu}
+          aria-expanded={menuOpen}
+          aria-controls="app-navigation-drawer"
+          aria-label={menuOpen ? t("close_navigation") : t("open_navigation")}
+          className={cn(
+            "grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border bg-paper text-ink transition-colors",
+            menuOpen ? "border-brass bg-ivory text-walnut" : "border-line hover:border-brass"
+          )}
         >
           <Menu className="h-4 w-4" aria-hidden />
         </button>
 
-        <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+        <div className="min-w-0 shrink-0">
+          <Wordmark to="/dashboard" />
+        </div>
+
+        <span aria-hidden className="hidden h-5 w-px bg-line lg:block" />
+
+        <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 lg:block">
           <ol className="flex items-center gap-1.5 text-[12.5px]">
             {crumbs.map((crumb, index) => {
               const last = index === crumbs.length - 1;
               return (
-                <li key={`${crumb.to}-${index}`} className={cn("flex min-w-0 items-center gap-1.5", !last && "hidden sm:flex")}>
+                <li key={`${crumb.to}-${index}`} className="flex min-w-0 items-center gap-1.5">
                   {last ? (
-                    <span aria-current="page" className="max-w-[200px] sm:max-w-[320px] truncate font-semibold text-ink" title={crumb.label}>
+                    <span aria-current="page" className="max-w-[260px] truncate font-semibold text-ink" title={crumb.label}>
                       {crumb.label}
                     </span>
                   ) : (
                     <>
-                      <Link to={crumb.to} className="max-w-[140px] sm:max-w-[200px] truncate text-muted transition-colors hover:text-ink" title={crumb.label}>
+                      <Link to={crumb.to} className="max-w-[180px] truncate text-muted transition-colors hover:text-ink" title={crumb.label}>
                         {crumb.label}
                       </Link>
                       <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted/60" />
@@ -149,7 +176,9 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           </ol>
         </nav>
 
-        <div className="flex h-9 max-w-[130px] sm:max-w-[210px] lg:max-w-[240px] shrink-0 items-center rounded-[4px] border border-line bg-paper pl-2.5 pr-1 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 hover:border-brass/60">
+        <div className="flex-1 lg:hidden" />
+
+        <div className="hidden h-9 max-w-[185px] shrink-0 items-center rounded-[4px] border border-line bg-paper pl-2.5 pr-1 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 hover:border-brass/60 sm:flex lg:max-w-[220px]">
           <Briefcase className="mr-1.5 h-3.5 w-3.5 shrink-0 text-brass" aria-hidden />
           <select
             aria-label={t("active_matter")}
@@ -168,8 +197,8 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           {activeCaseId && (
             <Link
               to={`/cases/${activeCaseId}`}
-              aria-label="Open active matter workspace"
-              title="Open active matter"
+              aria-label={t("open_active_matter")}
+              title={t("open_active_matter")}
               className="ml-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-[3px] text-muted transition-colors hover:bg-ivory hover:text-ink"
             >
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
@@ -177,35 +206,39 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
           )}
         </div>
 
-        <form role="search" onSubmit={submitSearch} className="hidden h-9 w-60 items-center rounded-[4px] border border-line bg-paper px-3 transition-colors focus-within:border-courtroom focus-within:ring-2 focus-within:ring-brass/25 md:flex lg:w-72">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("search_legal_sources")}
-            placeholder={t("search_legal_sources")}
-            className="h-full w-full bg-transparent px-2 text-[13px] text-ink outline-none placeholder:font-serif placeholder:italic placeholder:text-muted/70"
-          />
-        </form>
-        <Link to="/research" aria-label="Legal research" className="grid h-9 w-9 shrink-0 place-items-center border border-line text-ink transition-colors hover:border-brass md:hidden">
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="hidden h-9 w-52 items-center gap-2 rounded-[4px] border border-line bg-paper px-3 text-left text-[13px] text-muted transition-colors hover:border-brass focus-visible:outline-2 focus-visible:outline-brass md:flex xl:w-72">
           <Search className="h-4 w-4" aria-hidden />
-        </Link>
+          <span className="flex-1 truncate font-serif italic">Search services, tools and workspace...</span>
+          <kbd className="hidden rounded border border-line px-1 text-[10px] xl:block">Ctrl/⌘ K</kbd>
+        </button>
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden">
+          <Search className="h-4 w-4" aria-hidden />
+        </button>
 
         <LanguageToggle language={language} onChange={setLanguage} />
-        {privacyLockEnabled && (
-          <button
-            type="button"
-            onClick={lockWorkspace}
-            aria-label="Lock workspace for privacy"
-            title="Lock workspace for privacy"
-            className="grid h-9 w-9 shrink-0 place-items-center border border-line text-ink transition-colors hover:border-brass hover:text-brass"
-          >
-            <Lock className="h-4 w-4" aria-hidden />
+
+        {privacyLockEnabled && <div className="relative hidden sm:block">
+          <button type="button" onClick={() => setConfirmLock((value) => !value)} aria-label={isLocked ? "Workspace is locked" : "Lock workspace"} title={isLocked ? "Workspace locked" : "Lock workspace"} aria-expanded={confirmLock} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass">
+            {isLocked ? <LockKeyhole className="h-4 w-4" aria-hidden /> : <UnlockKeyhole className="h-4 w-4" aria-hidden />}
           </button>
-        )}
+          {confirmLock && !isLocked && <div role="dialog" aria-label="Lock workspace" className="absolute right-0 z-50 mt-2 w-64 rounded border border-line bg-paper p-4 text-left shadow-paper-lg">
+            <p className="text-sm font-semibold text-ink">Lock this workspace?</p><p className="mt-1 text-xs leading-relaxed text-muted">This local safeguard blocks interaction until you explicitly unlock it. It does not replace account security.</p>
+            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted hover:bg-ivory">Cancel</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory">Lock workspace</button></div>
+          </div>}
+        </div>}
+
+        <Link
+          to="/settings"
+          aria-label={t("nav_settings")}
+          title={t("nav_settings")}
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass sm:grid"
+        >
+          <Settings2 className="h-4 w-4" aria-hidden />
+        </Link>
+
         <AuthStatus />
       </div>
+      {searchOpen && <ServiceSearch onClose={() => setSearchOpen(false)} />}
     </header>
   );
 }

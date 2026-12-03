@@ -64,6 +64,38 @@ def find_local_postgres_installation() -> Optional[tuple[Path, Path, Path]]:
     return None
 
 
+def check_postgres_ready(
+    host: str = "127.0.0.1",
+    port: int = 5432,
+    timeout: float = 0.5,
+) -> bool:
+    """Verify PostgreSQL is accepting queries (not just an open TCP socket during startup)."""
+    if not check_postgres_socket(host=host, port=port, timeout=timeout):
+        return False
+
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        return True
+
+    install = find_local_postgres_installation()
+    if not install:
+        return True
+
+    pg_isready = install[0].parent / "pg_isready.exe"
+    if not pg_isready.exists():
+        return True
+
+    try:
+        res = subprocess.run(
+            [str(pg_isready), "-h", host, "-p", str(port), "-q"],
+            timeout=max(1.0, timeout + 1.0),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
 def ensure_database_running(
     host: str = "127.0.0.1",
     port: int = 5432,
@@ -76,12 +108,22 @@ def ensure_database_running(
     """
     is_remote = host not in ("127.0.0.1", "localhost", "::1")
     socket_timeout = 2.0 if is_remote else 0.4
-    if check_postgres_socket(host=host, port=port, timeout=socket_timeout):
+    if check_postgres_ready(host=host, port=port, timeout=socket_timeout):
         return True
 
     # Only attempt auto-launch on localhost/127.0.0.1
     if is_remote:
         logger.warning("Remote PostgreSQL at %s:%d is unreachable.", host, port)
+        return False
+
+    # If socket is already open (e.g., crash recovery in progress), wait briefly for readiness.
+    if check_postgres_socket(host=host, port=port, timeout=socket_timeout):
+        deadline = time.time() + max_wait_seconds
+        while time.time() < deadline:
+            if check_postgres_ready(host=host, port=port, timeout=0.4):
+                return True
+            time.sleep(0.2)
+        logger.warning("PostgreSQL on %s:%d is open but did not finish startup within %.1fs.", host, port, max_wait_seconds)
         return False
 
     install = find_local_postgres_installation()
@@ -130,11 +172,11 @@ def ensure_database_running(
         logger.warning("Failed to invoke pg_ctl: %s", launch_err)
         return False
 
-    # Poll for socket readiness
+    # Poll for query readiness (not merely socket acceptance during WAL recovery)
     start_time = time.time()
     while time.time() - start_time < max_wait_seconds:
         time.sleep(0.2)
-        if check_postgres_socket(host=host, port=port, timeout=0.2):
+        if check_postgres_ready(host=host, port=port, timeout=0.4):
             logger.info("PostgreSQL successfully started and accepting connections on port %d.", port)
             return True
 

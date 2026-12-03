@@ -20,6 +20,24 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("three")) return "vendor-three";
+          if (id.includes("@tiptap") || id.includes("prosemirror")) return "vendor-tiptap";
+          if (id.includes("pdfjs-dist")) return "vendor-pdf";
+          if (id.includes("firebase")) return "vendor-firebase";
+          if (id.includes("framer-motion") || id.includes("gsap")) return "vendor-motion";
+          if (id.includes("react-router-dom") || id.includes("react-dom") || id.includes("\\react\\") || id.includes("/react/")) {
+            return "vendor-react";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     port: 5173,

@@ -98,7 +98,7 @@ export default function SettingsPage() {
       <PageHeader eyebrow="Settings" title="Account, security and preferences." description="Only settings the platform can act on are shown here." />
 
       <div className="mt-2 grid gap-8 lg:grid-cols-12 lg:gap-12">
-        <nav aria-label="Settings sections" className="lg:col-span-3">
+        <nav aria-label="Settings sections" className="min-w-0 lg:col-span-3">
           <ul className="no-scrollbar flex gap-4 overflow-x-auto border-b border-line py-4 lg:sticky lg:top-24 lg:flex-col lg:gap-0 lg:border-0">
             {SECTIONS.map((section) => (
               <li key={section.id}>
@@ -110,7 +110,7 @@ export default function SettingsPage() {
           </ul>
         </nav>
 
-        <div className="lg:col-span-9">
+        <div className="min-w-0 lg:col-span-9">
           <Section id="account" title="Account" description="Your identity across the workspace.">
             <dl className="grid gap-4 sm:grid-cols-2">
               {[

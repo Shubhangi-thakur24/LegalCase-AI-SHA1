@@ -55,10 +55,10 @@ class LLMFactory:
         kodekey_llm = cls._try_init_kodekey()
         hf_llm = cls._try_init_huggingface()
 
-        # 1. Gemini-first mode (default): Gemini primary -> KodeKey -> HuggingFace
+        # Gemini mode uses KodeKey as the sole remote fallback.
         if provider == "gemini":
             if gemini_llm is not None:
-                chain = cls._chain_providers([gemini_llm, kodekey_llm, hf_llm])
+                chain = cls._chain_providers([gemini_llm, kodekey_llm])
                 return chain if chain is not None else gemini_llm
             logger.warning(
                 "LLM_PROVIDER is set to 'gemini' but Gemini failed to initialize. "

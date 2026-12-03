@@ -14,6 +14,7 @@ import {
     LegalDocumentReaderDrawer,
     ReadableLegalAuthority,
 } from '../research/LegalDocumentReaderDrawer';
+import { apiUrl } from '@/utils/apiUrl';
 
 export interface AgentStepPayload {
     step: 'planning' | 'retrieving_case_documents' | 'generating_realtime_answer' | string;
@@ -200,8 +201,9 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
         setCurrentStep({ step: 'planning', language: activeLang });
 
         try {
-            const response = await fetch(`/api/v1/cases/${caseId}/chat/stream`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${caseId}/chat/stream`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'text/event-stream',
@@ -343,7 +345,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
         const lines = msg.content.split('\n');
 
         const renderInline = (text: string) => {
-            const tokens = text.split(/(\[(?:S\d+|EC-\d+|W\d+|STATUTE)\]|\*\*[^*]+\*\*)/g);
+            const tokens = text.split(/(\[(?:S\d+|EC-\d+|W\d+|STATUTE)\]|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
             return tokens.map((tok, i) => {
                 if (/^\[(?:S\d+|EC-\d+|W\d+|STATUTE)\]$/.test(tok)) {
                     return (
@@ -352,7 +354,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                             type="button"
                             onClick={() => handleInlineRefClick(tok, msg)}
                             title="Inspect source in In-App Reader"
-                            className="mx-0.5 inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200 transition hover:bg-indigo-100"
+                            className="mx-0.5 inline-flex items-center rounded bg-paper-strong px-1.5 py-0.5 font-mono text-[11px] font-semibold text-navy ring-1 ring-inset ring-line transition hover:bg-paper-strong"
                         >
                             {tok}
                         </button>
@@ -360,56 +362,82 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                 }
                 if (tok.startsWith('**') && tok.endsWith('**')) {
                     return (
-                        <strong key={i} className="font-semibold text-slate-900">
+                        <strong key={i} className="font-semibold text-ink">
                             {tok.slice(2, -2)}
                         </strong>
                     );
+                }
+                if (tok.startsWith('`') && tok.endsWith('`')) {
+                    return <code key={i} className="rounded bg-paper-strong px-1.5 py-0.5 font-mono text-[0.9em] text-ink">{tok.slice(1, -1)}</code>;
+                }
+                if (tok.startsWith('*') && tok.endsWith('*')) {
+                    return <em key={i}>{tok.slice(1, -1)}</em>;
+                }
+                const link = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+                if (link) {
+                    return <a key={i} href={link[2]} target="_blank" rel="noreferrer" className="text-navy underline underline-offset-2">{link[1]}</a>;
                 }
                 return <React.Fragment key={i}>{tok}</React.Fragment>;
             });
         };
 
-        return lines.map((line, idx) => {
+        const blocks: React.ReactNode[] = [];
+        let codeLines: string[] | null = null;
+        lines.forEach((line, idx) => {
+            if (line.trim().startsWith('```')) {
+                if (codeLines) {
+                    blocks.push(<pre key={`code-${idx}`} className="my-3 overflow-x-auto rounded-lg bg-ink px-4 py-3 font-mono text-xs leading-6 text-paper"><code>{codeLines.join('\n')}</code></pre>);
+                    codeLines = null;
+                } else codeLines = [];
+                return;
+            }
+            if (codeLines) { codeLines.push(line); return; }
             const trimmed = line.trim();
-            if (!trimmed) return <div key={idx} className="h-2" />;
+            if (!trimmed) { blocks.push(<div key={idx} className="h-2" />); return; }
 
             if (trimmed.startsWith('### ')) {
-                return (
+                blocks.push(
                     <h4
                         key={idx}
-                        className="mt-4 mb-1.5 border-b border-slate-200 pb-1 text-sm font-bold text-slate-900 first:mt-0"
+                        className="mt-4 mb-1.5 border-b border-line pb-1 text-sm font-bold text-ink first:mt-0"
                     >
                         {trimmed.slice(4)}
                     </h4>
                 );
+                return;
             }
 
             if (trimmed.startsWith('> ')) {
-                return (
+                blocks.push(
                     <blockquote
                         key={idx}
-                        className="my-2.5 border-l-4 border-indigo-500 bg-indigo-50/50 py-1.5 pl-3.5 pr-2.5 text-xs italic text-slate-800"
+                        className="my-2.5 border-l-4 border-navy bg-paper-strong/50 py-1.5 pl-3.5 pr-2.5 text-xs italic text-ink"
                     >
                         {renderInline(trimmed.slice(2))}
                     </blockquote>
                 );
+                return;
             }
 
             if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-                return (
-                    <div key={idx} className="my-1 flex items-start gap-2 text-sm text-slate-800">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" />
+                blocks.push(
+                    <div key={idx} className="my-1 flex items-start gap-2 text-sm text-ink">
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-navy" />
                         <div className="flex-1">{renderInline(trimmed.slice(2))}</div>
                     </div>
                 );
+                return;
             }
 
-            return (
-                <p key={idx} className="my-1.5 text-sm text-slate-800">
+            blocks.push(
+                <p key={idx} className="my-1.5 text-sm text-ink">
                     {renderInline(trimmed)}
                 </p>
             );
         });
+        const trailingCode = codeLines as string[] | null;
+        if (trailingCode) blocks.push(<pre key="code-open" className="my-3 overflow-x-auto rounded-lg bg-ink px-4 py-3 font-mono text-xs leading-6 text-paper"><code>{trailingCode.join('\n')}</code></pre>);
+        return blocks;
     };
 
     const stepBannerText = useMemo(() => {
@@ -420,12 +448,12 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
     }, [currentStep]);
 
     return (
-        <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex h-full flex-col rounded-xl border border-line bg-paper shadow-xs">
             {/* Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper-strong px-5 py-3">
                 <div className="flex items-center gap-2">
-                    <Bot className="h-4 w-4 text-indigo-600" />
-                    <span className="text-sm font-bold text-slate-900">
+                    <Bot className="h-4 w-4 text-navy" />
+                    <span className="text-sm font-bold text-ink">
                         {caseTitle ? `${caseTitle} — Legal AI Counsel` : 'Case Legal AI Counsel'}
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
@@ -439,7 +467,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                         value={mode}
                         onChange={(e) => setMode(e.target.value as 'all' | 'rag' | 'web')}
                         aria-label="Retrieval scope"
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                        className="rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-medium text-muted focus:border-navy focus:outline-none"
                     >
                         <option value="all">Case Docs + eCourts + Official Web</option>
                         <option value="rag">Uploaded Case Docs Only</option>
@@ -450,7 +478,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                         value={languagePref}
                         onChange={(e) => setLanguagePref(e.target.value as 'auto' | 'en' | 'hi')}
                         aria-label="Language"
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                        className="rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-medium text-muted focus:border-navy focus:outline-none"
                     >
                         <option value="auto">Auto (EN / हिंदी)</option>
                         <option value="en">English</option>
@@ -462,12 +490,12 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
             {/* Messages Feed */}
             <div className="flex-1 space-y-5 overflow-y-auto p-5">
                 {messages.length === 0 && (
-                    <div className="flex h-full flex-col items-center justify-center text-center text-slate-500">
-                        <Sparkles className="mb-2 h-7 w-7 text-indigo-500" />
-                        <p className="text-sm font-semibold text-slate-800">
+                    <div className="flex h-full flex-col items-center justify-center text-center text-muted">
+                        <Sparkles className="mb-2 h-7 w-7 text-navy" />
+                        <p className="text-sm font-semibold text-ink">
                             Ask about uploaded pleadings, FIRs, agreements, CNR status, or IPC/BNS provisions
                         </p>
-                        <p className="mt-1 max-w-md text-xs text-slate-500">
+                        <p className="mt-1 max-w-md text-xs text-muted">
                             Supports English and हिंदी (Devanagari). All citations and statutes open directly in the In-App Reader.
                         </p>
                     </div>
@@ -482,11 +510,11 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                             <div key={msg.id} className="flex justify-end gap-2.5">
                                 <div
                                     lang={isHindiMsg ? 'hi' : 'en'}
-                                    className="max-w-2xl rounded-2xl rounded-tr-xs bg-indigo-600 px-4 py-2.5 text-sm text-white shadow-xs"
+                                    className="max-w-2xl rounded-2xl rounded-tr-xs bg-navy px-4 py-2.5 text-sm text-white shadow-xs"
                                 >
                                     {msg.content}
                                 </div>
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-strong text-muted">
                                     <UserIcon className="h-4 w-4" />
                                 </div>
                             </div>
@@ -495,26 +523,26 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
 
                     return (
                         <div key={msg.id} className="flex items-start gap-3">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-strong text-navy">
                                 <Bot className="h-4 w-4" />
                             </div>
 
                             <div className="min-w-0 flex-1 space-y-3">
                                 <div
                                     lang={isHindiMsg ? 'hi' : 'en'}
-                                    className={`rounded-2xl rounded-tl-xs border border-slate-200 bg-slate-50/70 px-5 py-4 ${isHindiMsg ? 'leading-relaxed' : 'leading-normal'
+                                    className={`rounded-2xl rounded-tl-xs border border-line bg-paper-strong/70 px-5 py-4 ${isHindiMsg ? 'leading-relaxed' : 'leading-normal'
                                         }`}
                                 >
                                     {msg.content ? (
                                         renderStructuredContent(msg)
                                     ) : (
-                                        <span className="text-xs italic text-slate-400">
+                                        <span className="text-xs italic text-muted">
                                             Gathering verified evidence...
                                         </span>
                                     )}
 
                                     {msg.latencyMs && !msg.isStreaming && (
-                                        <div className="mt-3 border-t border-slate-200/70 pt-2 text-right font-mono text-[10px] text-slate-400">
+                                        <div className="mt-3 border-t border-line/70 pt-2 text-right font-mono text-[10px] text-muted">
                                             Generated in {(msg.latencyMs / 1000).toFixed(2)}s
                                         </div>
                                     )}
@@ -531,10 +559,10 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                                                     key={`${ref}-${idx}`}
                                                     type="button"
                                                     onClick={() => setActiveAuthority(citationToAuthority(cit))}
-                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/50"
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1 text-xs text-muted shadow-2xs transition hover:border-navy hover:bg-paper-strong/50"
                                                 >
-                                                    <FileText className="h-3 w-3 text-indigo-600" />
-                                                    <span className="font-mono text-[11px] font-bold text-indigo-700">
+                                                    <FileText className="h-3 w-3 text-navy" />
+                                                    <span className="font-mono text-[11px] font-bold text-navy">
                                                         [{ref}]
                                                     </span>
                                                     <span className="max-w-[200px] truncate">{label}</span>
@@ -546,9 +574,9 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
 
                                 {/* Recommended Bare Acts & Provisions Cards (Opens In-App Reader) */}
                                 {msg.recommendedArticles && msg.recommendedArticles.length > 0 && (
-                                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5">
-                                        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-900">
-                                            <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
+                                    <div className="rounded-xl border border-line bg-paper-strong/40 p-3.5">
+                                        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+                                            <BookOpen className="h-3.5 w-3.5 text-navy" />
                                             <span>
                                                 {isHindiMsg
                                                     ? 'पढ़ने योग्य संबंधित धाराएँ व प्रावधान (इन-ऐप रीडर)'
@@ -562,19 +590,19 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                                                     key={i}
                                                     type="button"
                                                     onClick={() => setActiveAuthority(art)}
-                                                    className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-2.5 text-left transition hover:border-indigo-400 hover:shadow-xs"
+                                                    className="flex flex-col justify-between rounded-lg border border-line bg-paper p-2.5 text-left transition hover:border-navy hover:shadow-xs"
                                                 >
                                                     <div>
                                                         <div className="flex items-start justify-between gap-2">
-                                                            <span className="text-xs font-bold text-slate-900">
+                                                            <span className="text-xs font-bold text-ink">
                                                                 {art.title}
                                                             </span>
-                                                            <span className="shrink-0 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                                            <span className="shrink-0 rounded bg-paper-strong px-1.5 py-0.5 text-[10px] font-semibold text-navy">
                                                                 Read
                                                             </span>
                                                         </div>
                                                         {art.excerpt && (
-                                                            <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">
+                                                            <p className="mt-1 line-clamp-2 text-[11px] text-muted">
                                                                 {art.excerpt}
                                                             </p>
                                                         )}
@@ -611,8 +639,8 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
 
                 {/* Live Agent Step Indicator */}
                 {isStreaming && currentStep && (
-                    <div className="ml-11 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 text-xs text-indigo-900">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                    <div className="ml-11 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper-strong px-3.5 py-2 text-xs text-ink">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-navy" />
                         <span lang={currentStep.language === 'hi' ? 'hi' : 'en'} className="font-medium">
                             {stepBannerText}
                         </span>
@@ -621,7 +649,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                                 {currentStep.tools.map((tool) => (
                                     <span
                                         key={tool}
-                                        className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200"
+                                        className="rounded bg-paper px-2 py-0.5 text-[10px] font-semibold text-navy ring-1 ring-inset ring-line"
                                     >
                                         {TOOL_LABELS[tool] || tool}
                                     </span>
@@ -637,7 +665,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
             {/* Input Composer */}
             <form
                 onSubmit={handleSendMessage}
-                className="border-t border-slate-200 bg-white p-3.5"
+                className="border-t border-line bg-paper p-3.5"
             >
                 <div className="flex items-center gap-2">
                     <input
@@ -645,7 +673,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Ask in English or हिंदी (e.g., एफआईआर किस थाने में दर्ज है? / Check CNR status)..."
-                        className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        className="flex-1 rounded-xl border border-line px-4 py-2.5 text-sm text-ink placeholder:text-muted focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy/20"
                     />
 
                     {isStreaming ? (
@@ -661,7 +689,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                         <button
                             type="submit"
                             disabled={!input.trim()}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-navy/90 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Send className="h-3.5 w-3.5" />
                             Send

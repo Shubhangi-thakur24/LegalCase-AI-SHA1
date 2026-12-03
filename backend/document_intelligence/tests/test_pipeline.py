@@ -1,0 +1,1 @@
+from backend.document_intelligence.pipeline import DocumentIntelligencePipeline

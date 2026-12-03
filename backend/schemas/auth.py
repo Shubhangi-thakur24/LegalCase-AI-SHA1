@@ -61,6 +61,7 @@ class LoginRequest(BaseModel):
 class UserResponse(BaseModel):
     id: UUID | str
     email: EmailStr
+    pending_email: EmailStr | None = None
     full_name: str | None
     role: str
     phone: str | None = None
@@ -204,6 +205,7 @@ class PatchProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
+    email: EmailStr | None = None
     professional_role: str | None = Field(default=None, pattern="^(ADVOCATE|RESEARCHER|COUNSEL|INDIVIDUAL)$")
     platform_goal: str | None = Field(default=None, min_length=1, max_length=255)
     role_detail: str | None = Field(default=None, max_length=255)

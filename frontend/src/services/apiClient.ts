@@ -12,6 +12,27 @@ import type { AuthErrorCode } from "@/types/auth";
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "");
 
+export function uploadAvatar(file: File, onProgress: (percent: number) => void): Promise<{ avatar_url: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE_URL}/auth/avatar`);
+    xhr.withCredentials = true;
+    const token = tokenStorage.get();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    const csrf = readCookie("csrf_token");
+    if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)); };
+    xhr.onload = () => {
+      let data: Record<string, unknown> = {};
+      try { data = JSON.parse(xhr.responseText || "{}"); } catch { reject(new ApiError("The account service returned an invalid response.")); return; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as { avatar_url: string });
+      else reject(new ApiError(typeof data.detail === "string" ? data.detail : "Picture could not be uploaded.", { status: xhr.status }));
+    };
+    xhr.onerror = () => reject(new ApiError("Picture upload failed. Check your connection."));
+    const form = new FormData(); form.append("file", file); xhr.send(form);
+  });
+}
+
 export const SESSION_EXPIRED_EVENT = "legalcase:session-expired";
 
 export type ApiErrorCode =

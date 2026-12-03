@@ -16,9 +16,15 @@ services:
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
-      - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - KODEKEY_API_KEY=${KODEKEY_API_KEY:-}
+      - KODEKEY_BASE_URL=${KODEKEY_BASE_URL:-https://api.ai.kodekloud.com/v1}
+      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-haiku-5-5}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-45}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
       - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:3000}
       - AUTH_DELIVERY_PREVIEW_ENABLED=${AUTH_DELIVERY_PREVIEW_ENABLED:-true}
@@ -33,6 +39,15 @@ services:
       - CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+    mem_limit: 1024m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       legalcase-redis:
         condition: service_healthy
@@ -55,6 +70,12 @@ services:
         - VITE_API_BASE_URL=http://localhost:8000/api/v1
     ports:
       - "3000:80"
+    mem_limit: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
     depends_on:
       legalcase-backend:
         condition: service_healthy
@@ -71,6 +92,7 @@ services:
     image: postgres:15-alpine
     profiles:
       - local-db
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=32MB", "-c", "max_connections=50"]
     environment:
       - POSTGRES_DB=legaldb
       - POSTGRES_USER=legaluser
@@ -79,6 +101,12 @@ services:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    mem_limit: 384m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U legaluser -d legaldb"]
       interval: 10s
@@ -90,8 +118,15 @@ services:
   legalcase-redis:
     container_name: legalcase-ai-redis
     image: redis:7-alpine
+    command: redis-server --maxmemory 96mb --maxmemory-policy allkeys-lru --save "" --appendonly no --loglevel warning
     ports:
       - "6379:6379"
+    mem_limit: 160m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 10s
@@ -103,10 +138,19 @@ services:
   legalcase-qdrant:
     container_name: legalcase-ai-qdrant
     image: qdrant/qdrant:v1.8.4
+    environment:
+      - QDRANT__STORAGE__OPTIMIZERS__MEMMAP_THRESHOLD_KB=20000
+      - QDRANT__LOG_LEVEL=WARN
     ports:
       - "6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    mem_limit: 512m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:6333/readyz || exit 1"]
       interval: 15s

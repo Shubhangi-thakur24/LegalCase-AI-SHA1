@@ -1,61 +1,60 @@
+import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import LandingPage from "@/pages/LandingPage";
 import LoginPage from "@/pages/LoginPage";
 import RegisterPage from "@/pages/RegisterPage";
-import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
-import VerifyAccountPage from "@/pages/VerifyAccountPage";
-import VerifyOTPPage from "@/pages/VerifyOTPPage";
-import ContinueSignInPage from "@/pages/ContinueSignInPage";
+import DashboardPage from "@/pages/app/DashboardPage";
 import { AuthErrorPage, AuthSuccessPage, SessionExpiredPage, UnauthorizedPage } from "@/pages/AuthStatusPages";
-import { WorkspacePreviewPage } from "@/pages/WorkspacePreviewPage";
-import NotFoundPage from "@/pages/NotFoundPage";
-import PrivacyPolicyPage from "@/pages/PrivacyPolicyPage";
-import TermsPage from "@/pages/TermsPage";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { RequireGuest } from "@/components/auth/RequireGuest";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
 import AppShell from "@/components/layout/AppShell";
 import CaseWorkspaceLayout from "@/components/layout/CaseWorkspaceLayout";
-import DashboardPage from "@/pages/app/DashboardPage";
-import CasesPage from "@/pages/app/CasesPage";
-import NewCasePage from "@/pages/app/NewCasePage";
-import CaseOverviewPage from "@/pages/app/CaseOverviewPage";
-import CaseAnalyticsPage from "@/pages/app/CaseAnalyticsPage";
-import CaseArchivePage from "@/pages/app/CaseArchivePage";
-import CaseDocumentsPage from "@/pages/app/CaseDocumentsPage";
-import CaseExportPage from "@/pages/app/CaseExportPage";
-import CaseTeamPage from "@/pages/app/CaseTeamPage";
-import CaseTimelinePage from "@/pages/app/CaseTimelinePage";
-import DocumentViewerPage from "@/pages/app/DocumentViewerPage";
-import DocumentsIndexPage from "@/pages/app/DocumentsIndexPage";
-import CaseChatPage from "@/pages/app/CaseChatPage";
-import CaseAnalysisPage from "@/pages/app/CaseAnalysisPage";
-import SimilarCasesPage from "@/pages/app/SimilarCasesPage";
-import ResearchPage from "@/pages/app/ResearchPage";
-import LegalContentExplorerPage from "@/pages/app/LegalContentExplorerPage";
-import LegalLibraryPage from "@/pages/app/LegalLibraryPage";
-import LegalDocumentReaderPage from "@/pages/app/LegalDocumentReaderPage";
-import LegalStatuteSectionPage from "@/pages/app/LegalStatuteSectionPage";
-import LegalResearchWorkspacePage from "@/pages/app/LegalResearchWorkspacePage";
-import LegalEditorPage from "@/pages/app/LegalEditorPage";
-import KnowledgeGraphPage from "@/pages/app/KnowledgeGraphPage";
-import SupremeCourtJudgementsPage from "@/pages/app/SupremeCourtJudgementsPage";
-import CourtroomIndexPage from "@/pages/app/CourtroomIndexPage";
-import NewCourtroomSimulationPage from "@/pages/app/NewCourtroomSimulationPage";
-import CourtroomPage from "@/pages/app/CourtroomPage";
-import CourtroomScorecardPage from "@/pages/app/CourtroomScorecardPage";
-import CourtroomReportPage from "@/pages/app/CourtroomReportPage";
-import CourtroomQualityPage from "@/pages/app/CourtroomQualityPage";
-import HistoryPage from "@/pages/app/HistoryPage";
-import ProfilePage from "@/pages/app/ProfilePage";
-import SettingsPage from "@/pages/app/SettingsPage";
-import AdminPage from "@/pages/app/AdminPage";
-import OnboardingPage from "@/pages/app/OnboardingPage";
+
+const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const VerifyAccountPage = lazy(() => import("@/pages/VerifyAccountPage"));
+const VerifyOTPPage = lazy(() => import("@/pages/VerifyOTPPage"));
+const ContinueSignInPage = lazy(() => import("@/pages/ContinueSignInPage"));
+const WorkspacePreviewPage = lazy(() => import("@/pages/WorkspacePreviewPage").then((m) => ({ default: m.WorkspacePreviewPage })));
+const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
+const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
+const TermsPage = lazy(() => import("@/pages/TermsPage"));
+const CasesPage = lazy(() => import("@/pages/app/CasesPage"));
+const NewCasePage = lazy(() => import("@/pages/app/NewCasePage"));
+const CaseOverviewPage = lazy(() => import("@/pages/app/CaseOverviewPage"));
+const CaseAnalyticsPage = lazy(() => import("@/pages/app/CaseAnalyticsPage"));
+const CaseArchivePage = lazy(() => import("@/pages/app/CaseArchivePage"));
+const CaseDocumentsPage = lazy(() => import("@/pages/app/CaseDocumentsPage"));
+const CaseExportPage = lazy(() => import("@/pages/app/CaseExportPage"));
+const CaseTeamPage = lazy(() => import("@/pages/app/CaseTeamPage"));
+const CaseTimelinePage = lazy(() => import("@/pages/app/CaseTimelinePage"));
+const DocumentViewerPage = lazy(() => import("@/pages/app/DocumentViewerPage"));
+const DocumentsIndexPage = lazy(() => import("@/pages/app/DocumentsIndexPage"));
+const CaseChatPage = lazy(() => import("@/pages/app/CaseChatPage"));
+const CaseAnalysisPage = lazy(() => import("@/pages/app/CaseAnalysisPage"));
+const SimilarCasesPage = lazy(() => import("@/pages/app/SimilarCasesPage"));
+const ResearchPage = lazy(() => import("@/pages/app/ResearchPage"));
+const LegalContentExplorerPage = lazy(() => import("@/pages/app/LegalContentExplorerPage"));
+const LegalLibraryPage = lazy(() => import("@/pages/app/LegalLibraryPage"));
+const LegalDocumentReaderPage = lazy(() => import("@/pages/app/LegalDocumentReaderPage"));
+const LegalStatuteSectionPage = lazy(() => import("@/pages/app/LegalStatuteSectionPage"));
+const LegalResearchWorkspacePage = lazy(() => import("@/pages/app/LegalResearchWorkspacePage"));
+const LegalEditorPage = lazy(() => import("@/pages/app/LegalEditorPage"));
+const KnowledgeGraphPage = lazy(() => import("@/pages/app/KnowledgeGraphPage"));
+const SupremeCourtJudgementsPage = lazy(() => import("@/pages/app/SupremeCourtJudgementsPage"));
+const CourtroomPage = lazy(() => import("@/pages/app/CourtroomPage"));
+const HistoryPage = lazy(() => import("@/pages/app/HistoryPage"));
+const ProfilePage = lazy(() => import("@/pages/app/ProfilePage"));
+const SettingsPage = lazy(() => import("@/pages/app/SettingsPage"));
+const AdminPage = lazy(() => import("@/pages/app/AdminPage"));
+const OnboardingPage = lazy(() => import("@/pages/app/OnboardingPage"));
+const KnowledgeChatPage = lazy(() => import("@/pages/app/KnowledgeChatPage"));
 
 export default function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<AuthLoading label="Loading workspace" fullScreen={false} />}>
+      <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsPage />} />
@@ -116,6 +115,7 @@ export default function AppRoutes() {
         }
       >
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/knowledge-chat" element={<KnowledgeChatPage />} />
         <Route path="/cases" element={<CasesPage />} />
         <Route path="/cases/new" element={<NewCasePage />} />
         <Route path="/cases/:caseId" element={<CaseWorkspaceLayout />}>
@@ -127,6 +127,7 @@ export default function AppRoutes() {
           <Route path="team" element={<CaseTeamPage />} />
           <Route path="timeline" element={<CaseTimelinePage />} />
           <Route path="editor" element={<LegalEditorPage />} />
+          <Route path="editor/:documentId" element={<LegalEditorPage />} />
           <Route path="documents/:documentId" element={<DocumentViewerPage />} />
           <Route path="chat" element={<CaseChatPage />} />
           <Route path="analysis" element={<CaseAnalysisPage />} />
@@ -134,22 +135,22 @@ export default function AppRoutes() {
           <Route path="similar" element={<Navigate to="similar-cases" replace />} />
           <Route path="kg" element={<KnowledgeGraphPage />} />
           <Route path="courtroom" element={<CourtroomPage />} />
-          <Route path="courtroom/:sessionId" element={<CourtroomScorecardPage />} />
-          <Route path="courtroom/:sessionId/report" element={<CourtroomReportPage />} />
-          <Route path="courtroom/:sessionId/quality" element={<CourtroomQualityPage />} />
+          <Route path="courtroom/*" element={<CourtroomPage />} />
         </Route>
         <Route path="/documents" element={<DocumentsIndexPage />} />
         <Route path="/research" element={<LegalResearchWorkspacePage />} />
         <Route path="/research-workspace" element={<LegalResearchWorkspacePage />} />
         <Route path="/research-archive" element={<ResearchPage />} />
         <Route path="/library" element={<LegalLibraryPage />} />
-        <Route path="/drafting" element={<LegalEditorPage />} />
+        <Route path="/drafting" element={<LegalEditorPage initialView="recent" />} />
+        <Route path="/drafting/all" element={<LegalEditorPage initialView="all" />} />
+        <Route path="/drafting/doc/:documentId" element={<LegalEditorPage />} />
         <Route path="/legal-content" element={<LegalContentExplorerPage />} />
         <Route path="/legal-content/read/:sourceId/:documentId" element={<LegalDocumentReaderPage />} />
         <Route path="/laws/:actId/:section" element={<LegalStatuteSectionPage />} />
         <Route path="/supreme-court-judgements" element={<SupremeCourtJudgementsPage />} />
-        <Route path="/courtroom" element={<CourtroomIndexPage />} />
-        <Route path="/courtroom/new" element={<NewCourtroomSimulationPage />} />
+        <Route path="/courtroom" element={<CourtroomPage />} />
+        <Route path="/courtroom/new" element={<CourtroomPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
@@ -169,6 +170,7 @@ export default function AppRoutes() {
       <Route path="/workspace/preview" element={<WorkspacePreviewPage />} />
       <Route path="/home" element={<Navigate to="/" replace />} />
       <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

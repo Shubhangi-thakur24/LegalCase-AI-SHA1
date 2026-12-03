@@ -17,14 +17,12 @@ volumes:
   certbot_www:
     name: legalcase_certbot_www
 
-services:
-  # ----------------------------------------------------------------------------
-  # Edge Reverse Proxy & SSL Termination (Port 80/443 Public Gateway)
-  # ----------------------------------------------------------------------------
+services: 
   reverse-proxy:
     container_name: legalcase-ai-proxy-prod
     image: nginx:1.25-alpine
     restart: always
+    mem_limit: 96m
     ports:
       - "80:80"
       - "443:443"
@@ -52,9 +50,6 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Backend FastAPI Application Service (Internal only)
-  # ----------------------------------------------------------------------------
   legalcase-backend:
     container_name: legalcase-ai-backend-prod
     build:
@@ -66,6 +61,9 @@ services:
     environment:
       - ENVIRONMENT=production
       - RUN_MIGRATIONS=false
+      - LEGAL_NEWS_SCHEDULER_ENABLED=false
+      - LEGAL_NEWS_REFRESH_INTERVAL_SECONDS=${LEGAL_NEWS_REFRESH_INTERVAL_SECONDS:-300}
+      - LEGAL_NEWS_SCHEDULER_TOKEN=${LEGAL_NEWS_SCHEDULER_TOKEN:-}
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://${REDIS_PASSWORD:+:$REDIS_PASSWORD@}legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
@@ -76,9 +74,15 @@ services:
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:?Set SUPER_ADMIN_EMAIL}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:?Set SUPER_ADMIN_PASSWORD}
       - CORS_ORIGINS=${CORS_ORIGINS:-https://legalcase.ai}
-      - LLM_PROVIDER=${LLM_PROVIDER:-kk_kodekey}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - KODEKEY_API_KEY=${KODEKEY_API_KEY:?Set KODEKEY_API_KEY}
+      - KODEKEY_BASE_URL=${KODEKEY_BASE_URL:-https://api.ai.kodekloud.com/v1}
+      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-haiku-5-5}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-45}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
       - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-https://app.legalcase.ai}
       - AUTH_DELIVERY_PREVIEW_ENABLED=false
@@ -88,6 +92,10 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:?Set SMTP_PASSWORD}
       - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-noreply@legalcase.ai}
       - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-10}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+    mem_limit: 1536m
     depends_on:
       legalcase-redis:
         condition: service_healthy
@@ -102,14 +110,12 @@ services:
     logging:
       driver: "json-file"
       options:
-        max-size: "50m"
-        max-file: "5"
+        max-size: "25m"
+        max-file: "3"
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Frontend Web Client SPA Service (Internal only)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-frontend:
     container_name: legalcase-ai-frontend-prod
     build:
@@ -119,6 +125,7 @@ services:
         - VITE_API_BASE_URL=/api/v1
         - VITE_AUTH_PROVIDER=http
     restart: always
+    mem_limit: 128m
     expose:
       - "80"
     depends_on:
@@ -138,15 +145,15 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # PostgreSQL Database Service (Internal only, Data Persisted)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-postgres:
     container_name: legalcase-ai-db-prod
     image: postgres:15-alpine
     profiles:
       - local-db
     restart: always
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=32MB", "-c", "max_connections=60"]
+    mem_limit: 384m
     expose:
       - "5432"
     environment:
@@ -169,14 +176,13 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Redis Cache & Rate Limit Store (Internal only, Password Protected)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-redis:
     container_name: legalcase-ai-redis-prod
     image: redis:7-alpine
     restart: always
-    command: redis-server --appendonly yes --loglevel warning
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru --loglevel warning
+    mem_limit: 160m
     expose:
       - "6379"
     volumes:
@@ -195,13 +201,15 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Qdrant Vector Store Service (Internal only, Data Persisted)
-  # ----------------------------------------------------------------------------
+  
   legalcase-qdrant:
     container_name: legalcase-ai-qdrant-prod
     image: qdrant/qdrant:v1.8.4
     restart: always
+    environment:
+      - QDRANT__STORAGE__OPTIMIZERS__MEMMAP_THRESHOLD_KB=20000
+      - QDRANT__LOG_LEVEL=WARN
+    mem_limit: 768m
     expose:
       - "6333"
     volumes:
@@ -220,9 +228,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Database Migration Runner (Zero-downtime execution task)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-migration:
     container_name: legalcase-ai-migration-prod
     build:
@@ -230,9 +236,32 @@ services:
       dockerfile: backend/Dockerfile
     profiles:
       - tools
+    mem_limit: 512m
     environment:
+      - ENVIRONMENT=production
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in the deployment environment}
+      - DOCUMENT_ENCRYPTION_KEY=${DOCUMENT_ENCRYPTION_KEY:?Set DOCUMENT_ENCRYPTION_KEY in the deployment environment}
     entrypoint: ["alembic", "upgrade", "head"]
     networks:
       - legalcase-network
+
+  legalcase-news-worker:
+    extends:
+      service: legalcase-backend
+    container_name: legalcase-ai-news-worker-prod
+    mem_limit: 512m
+    command: ["python", "-m", "backend.workers.legal_news_worker"]
+    environment:
+      - LEGAL_NEWS_SCHEDULER_ENABLED=false
+      - LEGAL_NEWS_REFRESH_INTERVAL_SECONDS=${LEGAL_NEWS_REFRESH_INTERVAL_SECONDS:-300}
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      legalcase-redis:
+        condition: service_healthy
+      legalcase-qdrant:
+        condition: service_healthy
