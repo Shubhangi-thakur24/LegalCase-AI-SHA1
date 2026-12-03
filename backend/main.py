@@ -143,7 +143,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 qdrant_client
             )
 
-            if app.state.qdrant_available:
+            low_mem = os.getenv("LOW_MEMORY_MODE", "").strip().lower() in {"1", "true", "yes"}
+            if app.state.qdrant_available and not low_mem:
                 logger.info("Qdrant connection established.")
                 
                 async def _background_rag_prewarm(state: Any) -> None:
@@ -156,6 +157,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                         logger.debug("Background RAG pre-warm deferred: %s", rag_err)
 
                 asyncio.create_task(_background_rag_prewarm(app.state))
+            elif app.state.qdrant_available:
+                logger.info("Qdrant connection established (LOW_MEMORY_MODE active: skipping local PyTorch prewarm).")
             else:
                 logger.warning(
                     "Qdrant is unavailable. "

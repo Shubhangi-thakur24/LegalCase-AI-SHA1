@@ -1,12 +1,15 @@
 services:
   - type: web
     name: legalcase-backend
+    plan: free
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     healthCheckPath: /api/v1/health/live
     autoDeploy: true
     envVars:
+      - key: LOW_MEMORY_MODE
+        value: "true"
       - key: ENVIRONMENT
         value: production
       - key: LOG_LEVEL
