@@ -345,14 +345,9 @@ async def login(
 ):
     email = str(payload.email).lower()
 
-    try:
-        user = await db.scalar(
-            select(User).where(User.email == email)
-        )
-    except Exception:
-        user = await db.scalar(
-            select(User).where(User.email == email)
-        )
+    user = await db.scalar(
+        select(User).where(User.email == email)
+    )
 
     stored_hash = user.password_hash if user is not None else None
     password_valid = verify_password(payload.password, stored_hash)
@@ -446,14 +441,9 @@ async def firebase_login(
     mode = (payload.mode or "").strip().lower()
 
     # 1. Primary lookup strictly by immutable Firebase UID
-    try:
-        user = await db.scalar(
-            select(User).where(User.firebase_uid == firebase_uid)
-        )
-    except Exception:
-        user = await db.scalar(
-            select(User).where(User.firebase_uid == firebase_uid)
-        )
+    user = await db.scalar(
+        select(User).where(User.firebase_uid == firebase_uid)
+    )
 
     # 2. Fall back to email lookup ONLY when Firebase reports a verified real email
     if user is None and raw_email:

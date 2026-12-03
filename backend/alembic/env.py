@@ -56,13 +56,29 @@ def do_run_migrations(connection) -> None:
     locked = connection.dialect.name == "postgresql"
     if locked:
         connection.execute(text("SELECT pg_advisory_lock(781233041)"))
+        # Close SQLAlchemy 2.0's autobegin transaction so Alembic owns and commits the migration txn.
+        if connection.in_transaction():
+            connection.commit()
     try:
         context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
         with context.begin_transaction():
             context.run_migrations()
+        if connection.in_transaction():
+            connection.commit()
+    except Exception:
+        if connection.in_transaction():
+            connection.rollback()
+        raise
     finally:
         if locked:
-            connection.execute(text("SELECT pg_advisory_unlock(781233041)"))
+            try:
+                if connection.in_transaction():
+                    connection.rollback()
+                connection.execute(text("SELECT pg_advisory_unlock(781233041)"))
+                if connection.in_transaction():
+                    connection.commit()
+            except Exception:
+                pass
 
 
 async def run_migrations_online() -> None:
