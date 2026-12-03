@@ -41,6 +41,11 @@ async def test_circuit_breaker_instant_cached_response(monkeypatch):
     monkeypatch.setenv("NEO4J_PASSWORD", "test-password")
     get_settings.cache_clear()
     try:
+        reset_circuit_breaker()
+        status = await verify_neo4j_connection(force_check=True)
+        assert status.get("connected") is False
+        assert is_neo4j_available() is False
+
         start = time.perf_counter()
         status = await verify_neo4j_connection()
         duration = time.perf_counter() - start

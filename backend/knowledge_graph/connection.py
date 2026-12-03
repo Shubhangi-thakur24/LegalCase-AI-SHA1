@@ -163,7 +163,9 @@ async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
             "reason": "Neo4j is not fully configured (missing URI, username, or password).",
         }
 
-    if not force_check and not is_neo4j_available():
+    # Config was resolved above; checking the public helper here would resolve
+    # settings a second time on every cached failure.
+    if not force_check and time.time() < _CIRCUIT_TRIPPED_UNTIL:
         return {
             "connected": False,
             "reason": _CIRCUIT_REASON,
