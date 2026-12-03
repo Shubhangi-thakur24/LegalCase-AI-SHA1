@@ -25,6 +25,7 @@ services:
     container_name: legalcase-ai-proxy-prod
     image: nginx:1.25-alpine
     restart: always
+    mem_limit: 96m
     ports:
       - "80:80"
       - "443:443"
@@ -97,6 +98,10 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:?Set SMTP_PASSWORD}
       - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-noreply@legalcase.ai}
       - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-10}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+    mem_limit: 1536m
     depends_on:
       legalcase-redis:
         condition: service_healthy
@@ -111,8 +116,8 @@ services:
     logging:
       driver: "json-file"
       options:
-        max-size: "50m"
-        max-file: "5"
+        max-size: "25m"
+        max-file: "3"
     networks:
       - legalcase-network
 
@@ -128,6 +133,7 @@ services:
         - VITE_API_BASE_URL=/api/v1
         - VITE_AUTH_PROVIDER=http
     restart: always
+    mem_limit: 128m
     expose:
       - "80"
     depends_on:
@@ -156,6 +162,8 @@ services:
     profiles:
       - local-db
     restart: always
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=32MB", "-c", "max_connections=60"]
+    mem_limit: 384m
     expose:
       - "5432"
     environment:
@@ -185,7 +193,8 @@ services:
     container_name: legalcase-ai-redis-prod
     image: redis:7-alpine
     restart: always
-    command: redis-server --appendonly yes --loglevel warning
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru --loglevel warning
+    mem_limit: 160m
     expose:
       - "6379"
     volumes:
@@ -211,6 +220,10 @@ services:
     container_name: legalcase-ai-qdrant-prod
     image: qdrant/qdrant:v1.8.4
     restart: always
+    environment:
+      - QDRANT__STORAGE__OPTIMIZERS__MEMMAP_THRESHOLD_KB=20000
+      - QDRANT__LOG_LEVEL=WARN
+    mem_limit: 768m
     expose:
       - "6333"
     volumes:
@@ -239,6 +252,7 @@ services:
       dockerfile: backend/Dockerfile
     profiles:
       - tools
+    mem_limit: 512m
     environment:
       - ENVIRONMENT=production
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
@@ -252,6 +266,7 @@ services:
     extends:
       service: legalcase-backend
     container_name: legalcase-ai-news-worker-prod
+    mem_limit: 512m
     command: ["python", "-m", "backend.workers.legal_news_worker"]
     environment:
       - LEGAL_NEWS_SCHEDULER_ENABLED=false
