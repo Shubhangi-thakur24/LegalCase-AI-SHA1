@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+﻿@import "tailwindcss" source("../src");
 
 @theme {
   --color-ivory: #f6f1e7;
