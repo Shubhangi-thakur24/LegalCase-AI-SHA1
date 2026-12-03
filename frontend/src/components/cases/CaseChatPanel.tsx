@@ -14,6 +14,7 @@ import {
     LegalDocumentReaderDrawer,
     ReadableLegalAuthority,
 } from '../research/LegalDocumentReaderDrawer';
+import { apiUrl } from '@/utils/apiUrl';
 
 export interface AgentStepPayload {
     step: 'planning' | 'retrieving_case_documents' | 'generating_realtime_answer' | string;
@@ -200,8 +201,9 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
         setCurrentStep({ step: 'planning', language: activeLang });
 
         try {
-            const response = await fetch(`/api/v1/cases/${caseId}/chat/stream`, {
+            const response = await fetch(apiUrl(`/api/v1/cases/${caseId}/chat/stream`), {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'text/event-stream',

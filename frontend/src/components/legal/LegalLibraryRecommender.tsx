@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Scale, Sparkles, Plus, ExternalLink } from "lucide-react";
 import { cn } from "@/utils/cn";
+import { apiUrl } from "@/utils/apiUrl";
 
 export interface LegalRecommendation {
   id: string;
@@ -256,7 +257,7 @@ export function LegalLibraryRecommender({
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/v1/library/content/open-law/search?q=${encodeURIComponent(q)}&limit=3`);
+        const res = await fetch(apiUrl(`/api/v1/library/content/open-law/search?q=${encodeURIComponent(q)}&limit=3`));
         if (!res.ok) return;
         const data = await res.json();
         const items = data.items || [];

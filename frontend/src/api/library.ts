@@ -1,4 +1,5 @@
 import { tokenStorage } from "@/services/tokenStorage";
+import { API_ORIGIN } from "@/utils/apiUrl";
 
 export interface OpenLawMetadata {
   license?: string;
@@ -156,7 +157,7 @@ export interface UploadedNoteImage {
   markdown: string;
 }
 
-const API_BASE = (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL || "";
+const API_BASE = API_ORIGIN;
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = tokenStorage.get();
