@@ -10,13 +10,14 @@ from backend.core.super_admin_seeder import seed_super_admin
 
 @pytest.mark.asyncio
 async def test_existing_super_admin_is_reactivated_and_synced_to_configured_password():
-    configured_password = "ConfiguredAdmin123!"
+    configured_password = f"Cfg-{uuid4().hex}!"
+    previous_password = f"Prev-{uuid4().hex}!"
     admin = SimpleNamespace(
         id=uuid4(),
         role="SUPER_ADMIN",
         is_active=False,
         is_verified=False,
-        password_hash=hash_password("PreviousAdmin123!"),
+        password_hash=hash_password(previous_password),
     )
     db = SimpleNamespace(
         scalar=AsyncMock(return_value=admin),
