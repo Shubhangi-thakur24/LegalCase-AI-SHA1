@@ -29,7 +29,6 @@ import { useResource } from "@/hooks/useResource";
 import { resolveCaseSubroute } from "@/components/layout/navigation";
 import { SERVICE_REGISTRY } from "@/components/layout/serviceRegistry";
 import { ContentContainer } from "@/components/layout/ContentContainer";
-import { DashboardLoading } from "@/components/dashboard/DashboardLoading";
 import { LegalNewsSection } from "@/components/dashboard/LegalNewsSection";
 import { CaseStatus } from "@/components/legal/Badges";
 import { ActivityList } from "@/components/legal/Lists";
@@ -164,8 +163,6 @@ export default function DashboardPage() {
     { ...SERVICE_REGISTRY.find((service) => service.id === "documents")!, label: "Document Management", detail: "All uploaded case files" },
   ];
 
-  const initiallyLoading = dataServiceConnected && cases.status === "loading" && cases.data === undefined;
-
   const resourceCount =
     savedLibrary.status === "success"
       ? savedLibrary.data.saved.length + savedLibrary.data.uploads.length
@@ -293,8 +290,6 @@ export default function DashboardPage() {
 
       {!dataServiceConnected ? (
         <NotConnectedState className="mt-8" />
-      ) : initiallyLoading ? (
-        <DashboardLoading />
       ) : (
         <div className="mt-8 space-y-10">
           {/* Attention banner when case documents require review */}

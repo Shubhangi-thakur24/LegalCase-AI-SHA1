@@ -148,6 +148,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 
                 async def _background_rag_prewarm(state: Any) -> None:
                     try:
+                        await asyncio.sleep(2)
                         from backend.services.case_chat_factory import prewarm_case_chat_service
                         await prewarm_case_chat_service(state)
                         logger.info("RAG and Case Chat pipeline pre-warmed in background.")
