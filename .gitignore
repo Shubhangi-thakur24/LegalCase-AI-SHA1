@@ -83,6 +83,7 @@ temp/
 scratch*
 scratch_*
 audit_*.py
+!backend/**/audit_*.py
 check_*.py
 !scripts/check_secrets.py
 fix*.py
