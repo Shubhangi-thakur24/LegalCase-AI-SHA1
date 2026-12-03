@@ -27,13 +27,11 @@ async def get_legal_drafting_agent(request: Request):
 
 
 def _create_legal_drafting_agent(app_state):
+    import os
     from backend.services.legal_drafting_agent import create_legal_drafting_agent
     from backend.rag.retrieval.hybrid_search import HybridSearch
     from backend.rag.retrieval.keyword_search import KeywordSearch
     from backend.rag.retrieval.retriever import Retriever
-    from backend.rag.retrieval.semantic_search import SemanticSearch
-    from backend.rag.embeddings.embedding_service import EmbeddingService
-    from backend.vectorstore.qdrant_store import QdrantStore
     from backend.services.ecourts_factory import get_ecourts_client
 
     qdrant_available = getattr(app_state, "qdrant_available", False)
@@ -42,9 +40,13 @@ def _create_legal_drafting_agent(app_state):
     embedding_service = getattr(app_state, "embedding_service", None)
     qdrant_store = getattr(app_state, "qdrant_store", None)
     semantic_search = None
+    low_mem = os.getenv("LOW_MEMORY_MODE", "").strip().lower() in {"1", "true", "yes"}
 
-    if qdrant_available and qdrant_client is not None:
+    if qdrant_available and qdrant_client is not None and not low_mem:
         try:
+            from backend.rag.retrieval.semantic_search import SemanticSearch
+            from backend.rag.embeddings.embedding_service import EmbeddingService
+            from backend.vectorstore.qdrant_store import QdrantStore
             if embedding_service is None:
                 embedding_service = EmbeddingService()
             if qdrant_store is None:

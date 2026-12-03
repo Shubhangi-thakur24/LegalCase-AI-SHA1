@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from typing import Optional
 
 from fastapi import Request
@@ -47,7 +48,8 @@ def _create_case_chat_service(app_state):
     qdrant_store = getattr(app_state, "qdrant_store", None)
     semantic_search = None
 
-    if qdrant_available and qdrant_client is not None:
+    low_mem = os.getenv("LOW_MEMORY_MODE", "").strip().lower() in {"1", "true", "yes"}
+    if qdrant_available and qdrant_client is not None and not low_mem:
         try:
             from backend.rag.embeddings.embedding_service import EmbeddingService
             from backend.rag.retrieval.semantic_search import SemanticSearch
