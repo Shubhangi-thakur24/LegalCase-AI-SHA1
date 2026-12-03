@@ -17,10 +17,7 @@ volumes:
   certbot_www:
     name: legalcase_certbot_www
 
-services:
-  # ----------------------------------------------------------------------------
-  # Edge Reverse Proxy & SSL Termination (Port 80/443 Public Gateway)
-  # ----------------------------------------------------------------------------
+services: 
   reverse-proxy:
     container_name: legalcase-ai-proxy-prod
     image: nginx:1.25-alpine
@@ -53,9 +50,6 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Backend FastAPI Application Service (Internal only)
-  # ----------------------------------------------------------------------------
   legalcase-backend:
     container_name: legalcase-ai-backend-prod
     build:
@@ -121,9 +115,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Frontend Web Client SPA Service (Internal only)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-frontend:
     container_name: legalcase-ai-frontend-prod
     build:
@@ -153,9 +145,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # PostgreSQL Database Service (Internal only, Data Persisted)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-postgres:
     container_name: legalcase-ai-db-prod
     image: postgres:15-alpine
@@ -186,9 +176,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Redis Cache & Rate Limit Store (Internal only, Password Protected)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-redis:
     container_name: legalcase-ai-redis-prod
     image: redis:7-alpine
@@ -213,9 +201,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Qdrant Vector Store Service (Internal only, Data Persisted)
-  # ----------------------------------------------------------------------------
+  
   legalcase-qdrant:
     container_name: legalcase-ai-qdrant-prod
     image: qdrant/qdrant:v1.8.4
@@ -242,9 +228,7 @@ services:
     networks:
       - legalcase-network
 
-  # ----------------------------------------------------------------------------
-  # Database Migration Runner (Zero-downtime execution task)
-  # ----------------------------------------------------------------------------
+ 
   legalcase-migration:
     container_name: legalcase-ai-migration-prod
     build:

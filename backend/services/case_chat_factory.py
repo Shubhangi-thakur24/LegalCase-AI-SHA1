@@ -1,4 +1,4 @@
-﻿"""Factory for the shared agentic case chat service."""
+"""Factory for the shared agentic case chat service."""
 
 import asyncio
 import logging
