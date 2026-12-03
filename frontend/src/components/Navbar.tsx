@@ -19,23 +19,23 @@ export function Wordmark({ light = false, to = "/" }: { light?: boolean; to?: st
   return (
     <Link
       to={to}
-      className="group flex items-center gap-2.5"
+      className="group flex items-center gap-2 sm:gap-2.5"
       aria-label={`${BRAND.fullName} — home`}
     >
       <span
         className={cn(
-          "relative grid h-8 w-8 place-items-center border",
+          "relative grid h-7 w-7 shrink-0 place-items-center border sm:h-8 sm:w-8",
           light ? "border-ivory/30" : "border-line"
         )}
         aria-hidden
       >
-        <span className={cn("h-3 w-3 rotate-45 border", light ? "border-brass-light" : "border-brass")} />
+        <span className={cn("h-2.5 w-2.5 rotate-45 border sm:h-3 sm:w-3", light ? "border-brass-light" : "border-brass")} />
         <span className={cn("absolute h-1 w-1 rounded-full", light ? "bg-ivory" : "bg-navy")} />
       </span>
-      <span className="flex items-baseline gap-1.5">
+      <span className="flex items-baseline gap-1 sm:gap-1.5">
         <span
           className={cn(
-            "font-serif text-[1.35rem] font-semibold leading-none tracking-tight",
+            "font-serif text-[1.12rem] font-semibold leading-none tracking-tight sm:text-[1.35rem]",
             light ? "text-ivory" : "text-ink"
           )}
         >

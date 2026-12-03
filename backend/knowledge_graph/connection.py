@@ -176,7 +176,7 @@ async def verify_neo4j_connection(force_check: bool = False) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         await asyncio.wait_for(
             loop.getaddrinfo(host, port, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM),
-            timeout=min(3.0, timeout),
+            timeout=min(0.8, timeout),
         )
     except (socket.gaierror, asyncio.TimeoutError, OSError) as dns_err:
         _CIRCUIT_TRIPPED_UNTIL = time.time() + 60.0

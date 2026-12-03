@@ -60,12 +60,12 @@ function buildCrumbs(pathname: string, caseTitle: string | null, documentTitle: 
 
 function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange: (language: UiLanguage) => void }) {
   return (
-    <div role="group" aria-label="Interface language" className="flex items-center rounded border border-line bg-paper p-0.5 text-[11.5px] font-semibold">
+    <div role="group" aria-label="Interface language" className="flex shrink-0 items-center rounded border border-line bg-paper p-0.5 text-[11px] font-semibold sm:text-[11.5px]">
       <button
         type="button"
         aria-pressed={language === "en"}
         onClick={() => onChange("en")}
-        className={cn("rounded-xs px-2 py-1 transition-colors duration-200 sm:px-2.5", language === "en" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-1.5 py-1 transition-colors duration-200 sm:px-2.5", language === "en" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         EN
       </button>
@@ -74,7 +74,7 @@ function LanguageToggle({ language, onChange }: { language: UiLanguage; onChange
         aria-pressed={language === "hi"}
         onClick={() => onChange("hi")}
         lang="hi"
-        className={cn("rounded-xs px-2 py-1 font-devanagari text-[12px] transition-colors duration-200 sm:px-2.5", language === "hi" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
+        className={cn("rounded-xs px-1.5 py-1 font-devanagari text-[11px] transition-colors duration-200 sm:px-2.5 sm:text-[12px]", language === "hi" ? "bg-navy text-ivory shadow-xs" : "text-ink/70 hover:text-ink")}
       >
         हिन्दी
       </button>
@@ -130,7 +130,7 @@ export function Topbar({
 
   return (
     <header inert={isLocked} className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-md">
-      <div className="flex h-[64px] w-full items-center gap-2.5 px-3 sm:gap-3 sm:px-6 lg:px-8">
+      <div className="flex h-[64px] w-full items-center gap-1.5 px-2.5 sm:gap-3 sm:px-6 lg:px-8">
         <button
           ref={menuButtonRef}
           type="button"
@@ -217,7 +217,7 @@ export function Topbar({
 
         <LanguageToggle language={language} onChange={setLanguage} />
 
-        {privacyLockEnabled && <div className="relative">
+        {privacyLockEnabled && <div className="relative hidden sm:block">
           <button type="button" onClick={() => setConfirmLock((value) => !value)} aria-label={isLocked ? "Workspace is locked" : "Lock workspace"} title={isLocked ? "Workspace locked" : "Lock workspace"} aria-expanded={confirmLock} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass">
             {isLocked ? <LockKeyhole className="h-4 w-4" aria-hidden /> : <UnlockKeyhole className="h-4 w-4" aria-hidden />}
           </button>

@@ -65,7 +65,7 @@ export default function ProfilePage() {
         title="Your account."
         description="The identity attached to your cases, documents and hearings."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {user.role === "super_admin" && (
               <ButtonLink to="/workspace/admin" size="sm" variant="primary" className="bg-navy text-ivory">
                 Admin Control Center
@@ -78,7 +78,7 @@ export default function ProfilePage() {
       />
 
       <div className="mt-8 grid gap-10 lg:grid-cols-12 lg:gap-12">
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
           <div className="flex items-center gap-5">
             {avatarSrc ? <img src={avatarSrc} alt={`${user.fullName} profile`} className="h-16 w-16 shrink-0 rounded-full border border-line object-cover" /> : <span aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-navy font-serif text-[1.4rem] font-semibold text-ivory">{initialsOf(user.fullName)}</span>}
             <div className="min-w-0">

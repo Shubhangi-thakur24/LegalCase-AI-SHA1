@@ -87,22 +87,39 @@ def test_webresearch_schemas_extended():
     assert save_req.title == "Section 318 BNS"
 
 
-def test_ecourts_client_verbatim_statute_search():
-    client = ECourtsClient(api_key="")
-    coro = client.search_statutes_and_articles("Section 420 cheating", limit=3)
-    try:
-        coro.send(None)
-    except StopIteration as exc:
-        results = exc.value
-    else:
-        import asyncio
-        results = asyncio.run(coro)
+def test_ecourts_client_verbatim_statute_search(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    import httpx
 
-    assert len(results) > 0
+    unconfigured = ECourtsClient(api_key="")
+    assert asyncio.run(unconfigured.search_statutes_and_articles("Section 420 cheating", limit=3)) == []
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "results": [
+            {
+                "act_name": "Indian Penal Code, 1860",
+                "section": "Section 420",
+                "text": "Whoever cheats and thereby dishonestly induces the person deceived...",
+                "official_reference_url": "https://www.indiacode.nic.in/handle/123456789/2263",
+            }
+        ]
+    }
+    mock_client = MagicMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.get = AsyncMock(return_value=fake_resp)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_: mock_client)
+
+    configured = ECourtsClient(api_key="test-key", base_url="https://provider.test")
+    results = asyncio.run(configured.search_statutes_and_articles("Section 420 cheating", limit=3))
+
+    assert len(results) == 1
     item = results[0]
     assert "full_text" in item
     assert len(item["full_text"]) > 20
-    assert "official_reference_url" in item
     assert item["official_reference_url"].startswith("https://")
     assert "indiacode.nic.in" in item["official_reference_url"]
     assert item["authority_type"] == "statute"

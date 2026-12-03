@@ -258,27 +258,27 @@ export default function DashboardPage() {
         {dataServiceConnected && (
           <div
             aria-label="Legal intelligence overview"
-            className="mt-7 grid grid-cols-2 divide-y divide-line-soft rounded-[6px] border border-line bg-paper shadow-paper sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+            className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line-soft shadow-paper sm:grid-cols-4"
           >
-            <Link to="/cases" className="group px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
+            <Link to="/cases" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Total Cases</p>
               <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
                 {cases.status === "success" ? cases.data.total : "—"}
               </p>
             </Link>
-            <Link to="/drafting" className="group px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
+            <Link to="/drafting" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Documents Created</p>
               <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
                 {recentDocs.status === "success" ? recentDocs.data.total : "—"}
               </p>
             </Link>
-            <Link to="/research" className="group px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
+            <Link to="/research" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Research Sessions</p>
               <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
                 {recentResearch.length}
               </p>
             </Link>
-            <Link to="/history" className="group px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
+            <Link to="/history" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Recent Activity</p>
               <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
                 {activity.status === "success" ? activity.data.total : "—"}

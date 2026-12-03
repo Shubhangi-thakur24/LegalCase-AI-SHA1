@@ -273,7 +273,7 @@ async def test_the_evidence_carries_no_relevance_score():
 
     provenance = result.evidence[0].provenance
 
-    assert provenance["scoring_method"] == "provider_rank"
+    assert provenance["scoring_method"] == "register_metadata_relevance"
     assert provenance["full_text_retrieved"] is False
     assert "retrieval_score" not in provenance
 

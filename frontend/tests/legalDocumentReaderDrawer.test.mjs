@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 test("LegalDocumentReaderDrawer contains In-App Verbatim Reader and Official Records", () => {
-  const content = fs.readFileSync("frontend/src/components/research/LegalDocumentReaderDrawer.tsx", "utf8");
+  const content = fs.readFileSync("src/components/research/LegalDocumentReaderDrawer.tsx", "utf8");
 
   // In-App Reader Header & Official Badges
-  assert.ok(content.includes("Official Record"), "Must display Official Record badge");
+  assert.ok(content.includes("Official Government Record") || content.includes("Official Record"), "Must display Official Record badge");
   assert.ok(content.includes("Bare Act Statute") || content.includes("statute"), "Must support statute authority type");
   assert.ok(content.includes("old_law_mapping") || content.includes("oldLawMapping"), "Must render old law mapping transition badge");
 

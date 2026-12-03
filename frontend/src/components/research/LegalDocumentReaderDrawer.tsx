@@ -415,7 +415,7 @@ export const LegalDocumentReaderDrawer: React.FC<LegalDocumentReaderDrawerProps>
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/60 backdrop-blur-xs transition-opacity duration-300">
-      <div className="absolute inset-y-0 right-0 flex max-w-full pl-10">
+      <div className="absolute inset-y-0 right-0 flex max-w-full pl-0 sm:pl-10">
         <aside
           role="dialog"
           aria-modal="true"
@@ -423,7 +423,7 @@ export const LegalDocumentReaderDrawer: React.FC<LegalDocumentReaderDrawerProps>
           className="flex w-screen max-w-2xl sm:max-w-3xl flex-col bg-paper text-ink shadow-2xl transition-transform duration-300 ease-in-out border-l border-line"
         >
           {/* Header */}
-          <header className="border-b border-line bg-ivory px-6 py-4">
+          <header className="border-b border-line bg-ivory px-4 py-3 sm:px-6 sm:py-4">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 mb-2">

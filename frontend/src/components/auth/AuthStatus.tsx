@@ -41,10 +41,10 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
         items[index]?.focus();
       }
     };
-    const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) close(); };
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) close(); };
     document.addEventListener("keydown", key);
-    document.addEventListener("mousedown", outside);
-    return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", outside); };
+    document.addEventListener("pointerdown", outside);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", outside); };
   }, [open]);
 
   if (status !== "authenticated" || !user) return null;

@@ -130,11 +130,18 @@ def _document_mock(path: Path):
     document.case_id = uuid4()
     document.uploaded_by = uuid4()
     document.filename = path.name
+    document.name = path.name
+    document.type = "other"
     document.mime_type = "application/pdf"
     document.file_size = path.stat().st_size
     document.storage_path = str(path)
     document.language = None
     document.document_type = None
+    document.verification_status = "unverified"
+    document.full_text_status = "pending"
+    document.content_hash = "0" * 64
+    document.metadata = {}
+    document.processing_metadata = {}
     document.status = "UPLOADED"
 
     return document

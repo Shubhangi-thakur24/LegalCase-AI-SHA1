@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType, type RefObject } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { FileText, HelpCircle, Plus, Settings2, X } from "lucide-react";
+import { FileText, HelpCircle, LockKeyhole, Plus, Settings2, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
@@ -13,6 +13,7 @@ import { cn } from "@/utils/cn";
 import { Wordmark } from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
 import { AuthStatus } from "@/components/auth/AuthStatus";
+import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { isNavItemActive, resolveCaseSubroute, type NavItemId } from "./navigation";
 import { SERVICE_REGISTRY } from "./serviceRegistry";
 
@@ -82,8 +83,9 @@ export function Sidebar({
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { user } = useAuth();
-  const { activeCaseId, activeCase, cases } = useActiveMatter();
+  const { activeCaseId, activeCase, cases, setActiveMatter } = useActiveMatter();
   const { t } = useTranslation();
+  const { enabled: privacyLockEnabled, isLocked, lock: lockWorkspace } = usePrivacyLock();
   const location = useLocation();
   const [recentDrafts, setRecentDrafts] = useState<LegalDocumentSummary[]>([]);
 
@@ -132,7 +134,7 @@ export function Sidebar({
       <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-line bg-paper/75 px-4 sm:px-5">
         <div className="min-w-0" onClick={onNavigate}>
           <Wordmark to="/dashboard" />
-          <p className="mt-0.5 truncate pl-[42px] text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+          <p className="mt-0.5 truncate pl-[36px] text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted sm:pl-[42px] sm:text-[10px] sm:tracking-[0.16em]">
             {BRAND.name} Workspace
           </p>
         </div>
@@ -202,6 +204,28 @@ export function Sidebar({
               {t("new_case")}
             </Link>
           </div>
+
+          {cases.length > 0 && (
+            <div className="mx-1 mb-2.5 sm:hidden">
+              <label htmlFor="drawer-active-matter" className="sr-only">
+                {t("active_matter")}
+              </label>
+              <select
+                id="drawer-active-matter"
+                aria-label={t("active_matter")}
+                value={activeCaseId ?? ""}
+                onChange={(e) => setActiveMatter(e.target.value || null)}
+                className="h-9 w-full rounded-[4px] border border-line bg-paper px-2.5 text-[12.5px] font-medium text-ink outline-none focus:border-brass"
+              >
+                <option value="">{activeCaseId ? t("clear_active_matter") : t("no_active_matter")}</option>
+                {cases.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {activeCase && (
             <Link
@@ -291,13 +315,26 @@ export function Sidebar({
 
       {/* Bottom section */}
       <div className="shrink-0 border-t border-line bg-paper/75 p-3">
+        {privacyLockEnabled && !isLocked && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose?.();
+              lockWorkspace();
+            }}
+            className="mb-2 flex w-full items-center justify-center gap-2 rounded-[4px] border border-line-soft bg-paper px-2.5 py-2 text-[12px] font-medium text-ink/85 transition-colors hover:border-brass/50 hover:text-ink sm:hidden"
+          >
+            <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden />
+            <span>Lock workspace</span>
+          </button>
+        )}
         <div className="mb-2 grid grid-cols-2 gap-1.5">
           <Link
             to="/settings"
             onClick={onNavigate}
             aria-current={isNavItemActive(location.pathname, "settings") ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2 rounded-[4px] border px-2.5 py-2 text-[12.5px] font-medium transition-colors",
+              "flex items-center gap-1.5 rounded-[4px] border px-2 py-2 text-[12px] font-medium transition-colors sm:px-2.5 sm:text-[12.5px]",
               isNavItemActive(location.pathname, "settings")
                 ? "border-brass/45 bg-ivory font-semibold text-ink"
                 : "border-line-soft bg-paper text-ink/80 hover:border-brass/50 hover:text-ink"
@@ -309,7 +346,7 @@ export function Sidebar({
           <Link
             to="/#faq"
             onClick={onNavigate}
-            className="flex items-center gap-2 rounded-[4px] border border-line-soft bg-paper px-2.5 py-2 text-[12.5px] font-medium text-ink/80 transition-colors hover:border-brass/50 hover:text-ink"
+            className="flex items-center gap-1.5 rounded-[4px] border border-line-soft bg-paper px-2 py-2 text-[12px] font-medium text-ink/80 transition-colors hover:border-brass/50 hover:text-ink sm:px-2.5 sm:text-[12.5px]"
           >
             <HelpCircle className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden />
             <span className="truncate">{t("nav_help_support")}</span>

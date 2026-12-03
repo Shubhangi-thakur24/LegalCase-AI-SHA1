@@ -504,6 +504,7 @@ async def test_processing_keeps_the_page_of_every_chunk(tmp_path: Path, monkeypa
     db.refresh = AsyncMock()
     db.execute = AsyncMock()
     db.flush = AsyncMock()
+    db.rollback = AsyncMock()
 
     processed = await process_stored_document(document.id, db)
 
@@ -532,6 +533,7 @@ async def test_processing_marks_a_document_that_could_not_be_read_as_failed(
     db.refresh = AsyncMock()
     db.execute = AsyncMock()
     db.flush = AsyncMock()
+    db.rollback = AsyncMock()
     db.rollback = AsyncMock()
 
     with pytest.raises(Exception):

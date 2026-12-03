@@ -59,7 +59,7 @@ export default function AppShell() {
         }
       };
 
-      const onMouseDown = (event: MouseEvent) => {
+      const onPointerDown = (event: PointerEvent) => {
         const target = event.target as Node | null;
         if (!target) return;
         if (drawerRef.current?.contains(target)) return;
@@ -68,14 +68,14 @@ export default function AppShell() {
       };
 
       document.addEventListener("keydown", onKeyDown);
-      document.addEventListener("mousedown", onMouseDown);
+      document.addEventListener("pointerdown", onPointerDown);
       const previousOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
 
       return () => {
         window.cancelAnimationFrame(frame);
         document.removeEventListener("keydown", onKeyDown);
-        document.removeEventListener("mousedown", onMouseDown);
+        document.removeEventListener("pointerdown", onPointerDown);
         document.body.style.overflow = previousOverflow;
       };
     }

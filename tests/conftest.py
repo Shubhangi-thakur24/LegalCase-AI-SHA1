@@ -23,10 +23,11 @@ TEST_DATABASE_URL = (
 if not TEST_DATABASE_URL:
     raise RuntimeError("No database URL configured for tests.")
 
+from urllib.parse import urlparse
+
 connect_args = {}
-if not TEST_DATABASE_URL.startswith(
-    ("postgresql+asyncpg://localhost", "postgresql+asyncpg://127.0.0.1")
-):
+_parsed_host = urlparse(TEST_DATABASE_URL.replace("+asyncpg", "")).hostname
+if _parsed_host not in {"localhost", "127.0.0.1", "::1"}:
     connect_args["ssl"] = "require"
 
 engine = create_async_engine(
@@ -73,6 +74,7 @@ async def user_a(db_session):
         password_hash=hash_password("Password123!"),
         full_name="User A",
         role="USER",
+        is_verified=True,
     )
     db_session.add(user)
     await db_session.commit()
@@ -87,6 +89,7 @@ async def user_b(db_session):
         password_hash=hash_password("Password456!"),
         full_name="User B",
         role="USER",
+        is_verified=True,
     )
     db_session.add(user)
     await db_session.commit()

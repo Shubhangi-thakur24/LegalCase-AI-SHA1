@@ -58,7 +58,13 @@ def resolve_old_law_mapping(text: str) -> str | None:
     """Detect whether a legal provision reference has an equivalent old/new law counterpart."""
     if not text:
         return None
-    clean_text = text.replace(".", "").lower()
+    clean_text = (
+        text.replace(".", "")
+        .lower()
+        .replace("indian penal code", "ipc")
+        .replace("code of criminal procedure", "crpc")
+        .replace("indian evidence act", "iea")
+    )
 
     patterns = [
         (r"\b(?:section|sec|s)?\s*420\b.*?\bipc\b|\bipc\b.*?\b(?:section|sec|s)?\s*420\b", "IPC Section 420 -> BNS Section 318"),

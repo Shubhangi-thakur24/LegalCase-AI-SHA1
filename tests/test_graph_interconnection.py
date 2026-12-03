@@ -35,7 +35,6 @@ def test_case_subgraph_linking_and_peer_interconnection():
             act_name_en="Constitution of India, 1950",
             act_name_hi="भारत का संविधान, 1950",
             section_number="Article 21",
-            language="en",
         )
     ]
 
@@ -72,7 +71,6 @@ def test_case_subgraph_linking_and_peer_interconnection():
             act_name_en="Constitution of India, 1950",
             act_name_hi="भारत का संविधान, 1950",
             section_number="Article 14",
-            language="en",
         )
     ]
 
