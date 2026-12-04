@@ -291,6 +291,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 _is_production = settings.environment == "production"
 
 app = FastAPI(
+    telemetry={"tracing": False, "metrics": False, "logs": False},
     title=settings.app_name,
     description="LegalCase AI: Explainable Bilingual Multi-Agent Legal Intelligence Platform",
     version="0.1.0",

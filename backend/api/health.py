@@ -20,7 +20,7 @@ router = APIRouter(prefix="/health", tags=["Health"])
 health_root_router = APIRouter(tags=["Health"])
 
 
-@health_root_router.get("/")
+@health_root_router.api_route("/", methods=["GET", "HEAD"])
 async def root_health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "LegalCase AI"}
 
