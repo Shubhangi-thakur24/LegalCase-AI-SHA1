@@ -1,5 +1,6 @@
 import React from "react";
 import { LegalCatalogItem } from "../../api/library";
+import { LoadingState } from "@/components/ui/States";
 
 function CatalogCover({ item }: { item: LegalCatalogItem }) {
   return (
@@ -118,6 +119,8 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
         <button
           type="submit"
           disabled={loading}
+          aria-busy={loading || undefined}
+          data-loop-loader={loading ? "true" : undefined}
           className="btn-primary !px-5 !py-2.5 !text-sm whitespace-nowrap disabled:opacity-60"
         >
           {loading ? "Searching..." : "Search Library"}
@@ -199,9 +202,7 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
 
       {/* Results Grid */}
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Loading sourced legal records...
-        </div>
+        <LoadingState label="Loading sourced legal records" compact />
       ) : error ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
           <p>Library search failed: {error}</p>
@@ -334,6 +335,8 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
                         <button
                           type="button"
                           disabled={resolvingDocId === item.doc_id}
+                          aria-busy={resolvingDocId === item.doc_id || undefined}
+                          data-loop-loader={resolvingDocId === item.doc_id ? "true" : undefined}
                           onClick={() => onOpenReader(item)}
                           className="btn-primary !px-3 !py-1.5 !text-xs !min-h-0 disabled:opacity-60"
                         >

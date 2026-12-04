@@ -67,6 +67,24 @@
   --shadow-kd-card: var(--shadow-paper);
 }
 
+@keyframes legalcase-loader-spin {
+  to { transform: rotate(360deg); }
+}
+
+[data-loop-loader="true"]:not(button[aria-busy="true"])::before,
+button[aria-busy="true"]:not([data-has-loop-loader="true"])::before {
+  content: "";
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: 0 0 0.9rem;
+  margin-inline-end: 0.45rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: legalcase-loader-spin 0.8s linear infinite;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;

@@ -362,6 +362,7 @@ function AssistantMessage({
             markdown={message.content}
             citations={message.citations ?? []}
             caseId={caseId}
+            streaming={isPending}
           />
         </div>
 
@@ -971,7 +972,7 @@ export default function CaseChatPage() {
                 m.id === assistantMsgId
                   ? {
                       ...m,
-                      content: accumulatedContent || "Analysis extracted from authentic case filings.",
+                      content: accumulatedContent,
                       citations: accumulatedCitations,
                       suggestedQueries: doneMeta?.suggestedQueries ?? m.suggestedQueries,
                       thoughtDurationSeconds: Math.max(elapsed, 1.2),

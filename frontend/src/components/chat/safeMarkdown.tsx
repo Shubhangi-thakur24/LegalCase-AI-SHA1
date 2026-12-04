@@ -20,9 +20,9 @@ function cleanText(text: string): string {
 /* ------------------------------------------------------------------ inline */
 
 /** Tokenise one line into clean text, bold, italic, inline code and citation refs. */
-function splitInline(text: string, citations: Map<string, Citation>, caseId?: string): ReactNode {
+function splitInline(text: string, citations: Map<string, Citation>, caseId?: string, onCitationClick?: (citation: Citation) => void): ReactNode {
   const nodes: ReactNode[] = [];
-  const tokenRe = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]]+\]\(cite:[^)]+\)|\[S\d+\])/g;
+  const tokenRe = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]]+\]\(cite:[^)]+\)|\[[^\]]+\]\(https?:\/\/[^)]+\)|\[(?:S\d+|EC-\d+|W\d+|STATUTE|\d+)\])/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   tokenRe.lastIndex = 0;
@@ -38,19 +38,24 @@ function splitInline(text: string, citations: Map<string, Citation>, caseId?: st
         <Link key={String(nodes.length)} to={`/laws/${encodeURIComponent(actId)}/${encodeURIComponent(section)}`} className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100" title={`Read verified ${label}`}>
           {label}
         </Link>
-      ) : <span key={String(nodes.length)} className="text-muted">{label}</span>;
+      ) : <span key={String(nodes.length)} className="text-[#51463b]">{label}</span>;
+    } else if (/^\[[^\]]+\]\(https?:\/\/[^)]+\)$/i.test(tok)) {
+      const [, label, url] = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/i) || [];
+      node = label && url ? <a key={String(nodes.length)} href={url} target="_blank" rel="noreferrer" className="text-brass underline underline-offset-2">{cleanText(label)}</a> : cleanText(tok);
     } else if (tok.includes("(cite:")) {
       node = <span key={String(nodes.length)}>{cleanText(tok.match(/^\[([^\]]+)\]/)?.[1] ?? tok)}</span>;
     } else if (tok.startsWith("**") && tok.endsWith("**")) {
       node = <strong key={String(nodes.length)}>{cleanText(tok.slice(2, -2))}</strong>;
     } else if (tok.startsWith("`") && tok.endsWith("`")) {
       node = <code key={String(nodes.length)}>{cleanText(tok.slice(1, -1))}</code>;
-    } else if (tok.startsWith("[S") && tok.endsWith("]")) {
-      const label = tok.slice(2, -1);
+    } else if (/^\[(?:S\d+|EC-\d+|W\d+|STATUTE|\d+)\]$/i.test(tok)) {
+      const label = tok.slice(1, -1);
       const citation = citations.get(label);
-      const url = citation?.url ?? null;
+      const url = citation?.url && /^https?:\/\//i.test(citation.url) ? citation.url : null;
       const docHref = citation && citation.documentId && caseId ? `/cases/${caseId}/documents/${citation.documentId}` : null;
-      if (url) {
+      if (citation && onCitationClick) {
+        node = <button key={String(nodes.length)} type="button" onClick={() => onCitationClick(citation)} className="font-medium text-brass underline underline-offset-2">[{label}]</button>;
+      } else if (url) {
         node = (
           <a key={String(nodes.length)} href={url} target="_blank" rel="noreferrer" className="text-brass underline decoration-brass/60 underline-offset-[2px] hover:text-brass hover:decoration-brass">
             [{label}]
@@ -63,7 +68,7 @@ function splitInline(text: string, citations: Map<string, Citation>, caseId?: st
           </Link>
         );
       } else {
-        node = <span key={String(nodes.length)} className="text-muted">[{label}]</span>;
+        node = <span key={String(nodes.length)} className="text-[#51463b]">[{label}]</span>;
       }
     } else {
       node = <em key={String(nodes.length)}>{cleanText(tok.slice(1, -1))}</em>;
@@ -110,10 +115,12 @@ function Table({
   rows,
   citations,
   caseId,
+  onCitationClick,
 }: {
   rows: string[][];
   citations: Map<string, Citation>;
   caseId?: string;
+  onCitationClick?: (citation: Citation) => void;
 }) {
   return (
     <div className="overflow-x-auto my-4">
@@ -132,7 +139,7 @@ function Table({
             <tr key={String(rowIndex)} className="border-b border-line/50">
               {row.map((cell, cellIndex) => (
                 <td key={String(cellIndex)} className="border border-line/50 px-3 py-2 text-left">
-                  {splitInline(cell, citations, caseId)}
+                  {splitInline(cell, citations, caseId, onCitationClick)}
                 </td>
               ))}
             </tr>
@@ -145,7 +152,7 @@ function Table({
 
 /* ------------------------------------------------------------------ blocks */
 
-function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId?: string): ReactNode[] {
+function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId?: string, onCitationClick?: (citation: Citation) => void): ReactNode[] {
   const lines = markdown.split("\n");
   const nodes: ReactNode[] = [];
   let i = 0;
@@ -168,15 +175,22 @@ function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const level = Math.min(6, heading[1].length);
-      const Tag = ["h2", "h3", "h4", "h5", "h6"][level - 1] as "h2" | "h3" | "h4" | "h5" | "h6";
+      const Tag = (["h2", "h3", "h4", "h5", "h6", "h6"] as const)[level - 1];
       nodes.push(
         <Tag
           key={String(nodes.length)}
-          className={cn("font-serif font-medium text-ink", level === 2 ? "mt-5 mb-2 text-[1.4rem]" : "mt-4 mb-2 text-[1.25rem]")}
+          className={cn("font-serif font-semibold text-[#241b14]", level === 2 ? "mt-5 mb-2 text-[1.4rem]" : "mt-4 mb-2 text-[1.25rem]")}
         >
-          {splitInline(heading[2], citations, caseId)}
+          {splitInline(heading[2], citations, caseId, onCitationClick)}
         </Tag>
       );
+      i++;
+      continue;
+    }
+
+    const legalTitle = line.match(/^((?:ARTICLE|SECTION)\s+[A-Z0-9.-]+:?.+)$/i);
+    if (!nodes.length && legalTitle) {
+      nodes.push(<h2 key={String(nodes.length)} className="mb-3 font-sans text-lg font-bold tracking-wide text-[#241b14]">{splitInline(legalTitle[1], citations, caseId, onCitationClick)}</h2>);
       i++;
       continue;
     }
@@ -188,8 +202,8 @@ function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId
         i++;
       }
       nodes.push(
-        <blockquote key={String(nodes.length)} className="border-l-2 border-brass/50 bg-ivory/40 pl-4 py-2 italic text-muted/80 my-3">
-          {splitInline(quoted.join(" "), citations, caseId)}
+        <blockquote key={String(nodes.length)} className="border-l-2 border-brass/50 bg-ivory/40 pl-4 py-2 italic text-[#3a3026] my-3">
+          {splitInline(quoted.join(" "), citations, caseId, onCitationClick)}
         </blockquote>
       );
       continue;
@@ -202,16 +216,16 @@ function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId
         i++;
       }
       if (rows.length >= 2) {
-        nodes.push(<Table key={String(nodes.length)} rows={rows} citations={citations} caseId={caseId} />);
+        nodes.push(<Table key={String(nodes.length)} rows={rows} citations={citations} caseId={caseId} onCitationClick={onCitationClick} />);
       }
       continue;
     }
 
     const unordered = line.match(/^(\s*)([-*+])\s+(.*)$/);
-    const ordered = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
+    const ordered = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
     if (unordered || ordered) {
       const isOrdered = Boolean(ordered);
-      const itemRe = isOrdered ? /^(\s*)(\d+)\.\s+(.*)$/ : /^(\s*)([-*+])\s+(.*)$/;
+      const itemRe = isOrdered ? /^(\s*)(\d+)[.)]\s+(.*)$/ : /^(\s*)([-*+])\s+(.*)$/;
       const items: string[] = [];
       while (i < lines.length) {
         const m = lines[i].match(itemRe);
@@ -221,9 +235,9 @@ function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId
       }
       const Tag = isOrdered ? "ol" : "ul";
       nodes.push(
-        <Tag key={String(nodes.length)} className={cn(isOrdered ? "list-decimal" : "list-disc", "list-inside space-y-1 mt-2 mb-3 text-ink pl-4")}>
+        <Tag key={String(nodes.length)} className={cn(isOrdered ? "list-decimal" : "list-disc", "list-inside space-y-1 mt-2 mb-3 text-[#241b14] pl-4")}>
           {items.map((text, index) => (
-            <li key={String(index)} className="leading-relaxed">{splitInline(text, citations, caseId)}</li>
+            <li key={String(index)} className="leading-relaxed">{splitInline(text, citations, caseId, onCitationClick)}</li>
           ))}
         </Tag>
       );
@@ -235,13 +249,13 @@ function renderBlocks(markdown: string, citations: Map<string, Citation>, caseId
       while (i < lines.length) {
         const cur = lines[i];
         if (!cur.trim()) break;
-        if (cur.match(/^```/) || cur.trim().startsWith("|") || cur.match(/^(#{1,6})\s/) || cur.startsWith("> ") || cur.match(/^(\s*)([-*+]|\d+)\.\s/)) {
+        if (cur.match(/^```/) || cur.trim().startsWith("|") || cur.match(/^(#{1,6})\s/) || cur.startsWith("> ") || cur.match(/^(\s*)([-*+]|\d+)[.)]\s/)) {
           break;
         }
         paragraph.push(cur);
         i++;
       }
-      nodes.push(<p key={String(nodes.length)} className="leading-relaxed text-ink">{splitInline(paragraph.join(" "), citations, caseId)}</p>);
+      nodes.push(<p key={String(nodes.length)} className="leading-relaxed text-[#241b14]">{splitInline(paragraph.join(" "), citations, caseId, onCitationClick)}</p>);
       continue;
     }
 
@@ -256,12 +270,24 @@ export function SafeMarkdown({
   markdown,
   citations,
   caseId,
+  onCitationClick,
+  streaming = false,
 }: {
   markdown: string;
   citations: Citation[];
   caseId?: string;
+  onCitationClick?: (citation: Citation) => void;
+  streaming?: boolean;
 }): ReactNode {
   if (!markdown || !markdown.trim()) return null;
   const citationMap = new Map<string, Citation>(citations.map((citation) => [citation.label || citation.id, citation]));
-  return <div className="space-y-3">{renderBlocks(markdown, citationMap, caseId)}</div>;
+  const visibleMarkdown = streaming ? markdown.split("\n").map((line) => {
+    if (/^#{1,6}\s*$/.test(line)) return "";
+    let clean = line;
+    if ((clean.match(/\*\*/g)?.length || 0) % 2) clean = clean.replace(/\*\*(?!.*\*\*)/, "");
+    if ((clean.match(/`/g)?.length || 0) % 2) clean = clean.replace(/`(?!.*`)/, "");
+    if (/\[(?:S\d*|EC-?\d*|W\d*)?$/i.test(clean)) clean = clean.replace(/\[(?:S\d*|EC-?\d*|W\d*)?$/i, "");
+    return clean;
+  }).join("\n") : markdown;
+  return <div className="space-y-3">{renderBlocks(visibleMarkdown, citationMap, caseId, onCitationClick)}</div>;
 }

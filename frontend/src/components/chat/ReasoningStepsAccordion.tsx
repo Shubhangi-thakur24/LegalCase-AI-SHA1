@@ -28,8 +28,8 @@ const STATUS_ICONS: Record<ReasoningStep["status"], LucideIcon> = {
 };
 
 const STATUS_COLORS: Record<ReasoningStep["status"], string> = {
-  pending: "text-slate-400",
-  running: "text-indigo-600 animate-spin",
+  pending: "text-slate-400 animate-spin motion-reduce:animate-none",
+  running: "text-indigo-600 animate-spin motion-reduce:animate-none",
   completed: "text-emerald-600",
   failed: "text-red-600",
 };

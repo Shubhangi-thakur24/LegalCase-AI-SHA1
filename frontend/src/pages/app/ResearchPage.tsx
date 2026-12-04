@@ -241,6 +241,7 @@ export default function ResearchPage() {
                           type="button"
                           size="sm"
                           className="mt-3"
+                          loading={savingId === item.id}
                           disabled={!activeCaseId || savingId === item.id}
                           onClick={() => void saveToMatter(item)}
                           title={activeCaseId ? "Import this authority into the active matter" : "Select an active matter first"}

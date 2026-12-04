@@ -1000,6 +1000,7 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
                         </button>
                         <div className='flex-1' />
                         <div className='flex items-center gap-1 text-xs text-slate-500 tabular-nums'>
+                            {(saveState === 'loading' || saveState === 'saving') && <Loader2 className='h-3 w-3 animate-spin motion-reduce:animate-none' aria-hidden />}
                             <span aria-live='polite'>{copyStatus || (saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved to case workspace' : saveState === 'error' ? 'Save unavailable' : 'Loading draft…')}</span>
                             <span>·</span>
                             <span>{draft.trim().split(/\s+/).filter(Boolean).length} words</span>

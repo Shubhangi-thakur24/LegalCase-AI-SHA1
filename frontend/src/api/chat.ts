@@ -2,6 +2,8 @@ import { request } from "./client";
 import type { ChatMessage, Citation } from "./types";
 import { askLegalAssistant } from "@/services/hybridAdapter";
 import { tokenStorage } from "@/services/tokenStorage";
+import { caseChatStreamRoute } from "./chatRoute";
+import { chatResponseError, parseChatCompletion } from "./chatStream";
 
 export type ChatFilterMode = "all" | "rag" | "graph" | "web";
 
@@ -276,10 +278,9 @@ export const chatApi = {
     }
 
     try {
-      const useLiveHybridResearch = !payload.mode || payload.mode === "all";
-      const endpoint = useLiveHybridResearch
-        ? `/cases/${encodeURIComponent(caseId)}/web-research/stream`
-        : `/cases/${encodeURIComponent(caseId)}/chat/stream`;
+      const route = caseChatStreamRoute(payload.mode);
+      const useWebResearch = route === "web-research";
+      const endpoint = `/cases/${encodeURIComponent(caseId)}/${route}/stream`;
       const response = await fetch(`${BASE_URL}${endpoint}`, {
         method: "POST",
         headers,
@@ -287,7 +288,7 @@ export const chatApi = {
           query: queryWithContext,
           language: payload.language ?? "en",
           top_k: 10,
-          ...(useLiveHybridResearch
+          ...(useWebResearch
             ? { search_sources: ["tavily"] }
             : { mode: payload.mode, history: payload.history, role_persona: payload.rolePersona || "default" }),
         }),
@@ -295,14 +296,16 @@ export const chatApi = {
         signal,
       });
 
-      if (!response.ok || !response.body) {
-        throw new Error(`Stream request failed with status ${response.status}`);
+      if (!response.ok) {
+        throw chatResponseError(response.status, await response.text());
       }
+      if (!response.body) throw new Error("The chat service returned no response stream. Please try again.");
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let completed = false;
+      let receivedContent = false;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -351,29 +354,16 @@ export const chatApi = {
             try {
               const parsed = JSON.parse(currentData);
               if (parsed.delta) {
+                receivedContent = true;
                 callbacks.onToken(parsed.delta);
               }
             } catch {
+              receivedContent = true;
               callbacks.onToken(currentData);
             }
           } else if (currentEvent === "done") {
+            const doneMeta = parseChatCompletion(currentData, receivedContent);
             completed = true;
-            let doneMeta: { metrics?: any; suggestedQueries?: string[] } | undefined;
-            if (currentData && currentData !== "[DONE]") {
-              try {
-                const parsed = JSON.parse(currentData);
-                doneMeta = {
-                  metrics: parsed.metrics ?? parsed.metadata,
-                  suggestedQueries: Array.isArray(parsed.suggested_queries)
-                    ? parsed.suggested_queries
-                    : Array.isArray(parsed.metadata?.suggested_queries)
-                    ? parsed.metadata.suggested_queries
-                    : [],
-                };
-              } catch {
-                // ignore malformed done payload
-              }
-            }
             callbacks.onDone?.(doneMeta);
             return;
           }
@@ -386,20 +376,7 @@ export const chatApi = {
         return;
       }
       callbacks.onError?.(err);
-      try {
-        const fallbackReplies = await chatApi.send(caseId, payload);
-        if (fallbackReplies.length > 0) {
-          callbacks.onToken(fallbackReplies[0].content);
-          if (fallbackReplies[0].citations) {
-            callbacks.onCitations?.(fallbackReplies[0].citations);
-          }
-          callbacks.onDone?.({ suggestedQueries: fallbackReplies[0].suggestedQueries });
-          return;
-        }
-      } catch {
-        // Suppress secondary fallback failure
-      }
-      callbacks.onDone?.();
+      throw err;
     }
   },
 

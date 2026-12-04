@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { WorkingIndicator } from '@/components/ui/States'
 import { useStore } from '../store.jsx'
 import { courtroomApi } from '@/api/courtroom'
 import { documentsApi } from '@/api/documents'
@@ -1085,6 +1086,8 @@ export default function Courtroom() {
                     className="btn btn-sm"
                     onClick={submit}
                     disabled={busy || paused || !text.trim()}
+                    aria-busy={busy || undefined}
+                    data-loop-loader={busy ? 'true' : undefined}
                   >
                     {busy ? 'Hearing…' : 'Submit Argument'}
                     <MarkArrow className="ic" />
@@ -1106,6 +1109,8 @@ export default function Courtroom() {
             className={`icon-btn${listening ? ' on' : ''}`}
             onClick={toggleDictation}
             disabled={paused || transcribingMic}
+            aria-busy={transcribingMic || undefined}
+            data-loop-loader={transcribingMic ? 'true' : undefined}
           >
             <MarkMic />
             {listening ? 'Stop Mic' : transcribingMic ? 'Transcribing…' : 'Mic'}
@@ -1161,7 +1166,7 @@ export default function Courtroom() {
             {chambersOpen ? 'Close Research' : 'Chambers Research'}
           </button>
 
-          <button type="button" className="btn btn-sm" onClick={closeHearing} disabled={endingHearing}>
+          <button type="button" className="btn btn-sm" onClick={closeHearing} disabled={endingHearing} aria-busy={endingHearing || undefined} data-loop-loader={endingHearing ? 'true' : undefined}>
             <MarkGavel className="ic" />
             {endingHearing ? 'Evaluating…' : 'End Hearing'}
           </button>
@@ -1194,7 +1199,7 @@ export default function Courtroom() {
             </div>
             <div className="case-scroll" style={{ padding: 18 }}>
               {docLoading ? (
-                <p className="small">Loading original document text…</p>
+                <WorkingIndicator label="Loading original document text" />
               ) : (
                 <pre
                   style={{

@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Briefcase, ChevronRight, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
+import { ArrowUpRight, Briefcase, ChevronRight, LoaderCircle, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
@@ -194,6 +194,7 @@ export function Topbar({
               </option>
             ))}
           </select>
+          {loadingCases && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-brass" aria-label={t("loading_matters")} />}
           {activeCaseId && (
             <Link
               to={`/cases/${activeCaseId}`}

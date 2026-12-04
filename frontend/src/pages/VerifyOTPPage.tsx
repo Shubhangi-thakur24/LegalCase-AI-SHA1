@@ -183,7 +183,7 @@ export default function VerifyOTPPage() {
                   onClick={sendOtp}
                   className="mt-3 kd-btn-social disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  {otpLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send code"}
+                  {otpLoading ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : "Send code"}
                 </button>
               </div>
             )}
@@ -225,7 +225,7 @@ export default function VerifyOTPPage() {
                 className="kd-btn-coffee disabled:opacity-50 disabled:pointer-events-none"
               >
                 {otpLoading ? (
-                  <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Verifying…</span>
+                  <span role="status" className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Verifying…</span>
                 ) : (
                   <span>Verify code</span>
                 )}

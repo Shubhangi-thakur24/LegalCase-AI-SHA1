@@ -3,7 +3,6 @@ import {
     BookOpen,
     Bot,
     FileText,
-    Loader2,
     Send,
     ShieldCheck,
     Sparkles,
@@ -15,6 +14,9 @@ import {
     ReadableLegalAuthority,
 } from '../research/LegalDocumentReaderDrawer';
 import { apiUrl } from '@/utils/apiUrl';
+import { WorkingIndicator } from '@/components/ui/States';
+import { SafeMarkdown } from '@/components/chat/safeMarkdown';
+import type { Citation } from '@/api/types';
 
 export interface AgentStepPayload {
     step: 'planning' | 'retrieving_case_documents' | 'generating_realtime_answer' | string;
@@ -341,105 +343,6 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
         }
     };
 
-    const renderStructuredContent = (msg: ChatMessage) => {
-        const lines = msg.content.split('\n');
-
-        const renderInline = (text: string) => {
-            const tokens = text.split(/(\[(?:S\d+|EC-\d+|W\d+|STATUTE)\]|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
-            return tokens.map((tok, i) => {
-                if (/^\[(?:S\d+|EC-\d+|W\d+|STATUTE)\]$/.test(tok)) {
-                    return (
-                        <button
-                            key={i}
-                            type="button"
-                            onClick={() => handleInlineRefClick(tok, msg)}
-                            title="Inspect source in In-App Reader"
-                            className="mx-0.5 inline-flex items-center rounded bg-paper-strong px-1.5 py-0.5 font-mono text-[11px] font-semibold text-navy ring-1 ring-inset ring-line transition hover:bg-paper-strong"
-                        >
-                            {tok}
-                        </button>
-                    );
-                }
-                if (tok.startsWith('**') && tok.endsWith('**')) {
-                    return (
-                        <strong key={i} className="font-semibold text-ink">
-                            {tok.slice(2, -2)}
-                        </strong>
-                    );
-                }
-                if (tok.startsWith('`') && tok.endsWith('`')) {
-                    return <code key={i} className="rounded bg-paper-strong px-1.5 py-0.5 font-mono text-[0.9em] text-ink">{tok.slice(1, -1)}</code>;
-                }
-                if (tok.startsWith('*') && tok.endsWith('*')) {
-                    return <em key={i}>{tok.slice(1, -1)}</em>;
-                }
-                const link = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
-                if (link) {
-                    return <a key={i} href={link[2]} target="_blank" rel="noreferrer" className="text-navy underline underline-offset-2">{link[1]}</a>;
-                }
-                return <React.Fragment key={i}>{tok}</React.Fragment>;
-            });
-        };
-
-        const blocks: React.ReactNode[] = [];
-        let codeLines: string[] | null = null;
-        lines.forEach((line, idx) => {
-            if (line.trim().startsWith('```')) {
-                if (codeLines) {
-                    blocks.push(<pre key={`code-${idx}`} className="my-3 overflow-x-auto rounded-lg bg-ink px-4 py-3 font-mono text-xs leading-6 text-paper"><code>{codeLines.join('\n')}</code></pre>);
-                    codeLines = null;
-                } else codeLines = [];
-                return;
-            }
-            if (codeLines) { codeLines.push(line); return; }
-            const trimmed = line.trim();
-            if (!trimmed) { blocks.push(<div key={idx} className="h-2" />); return; }
-
-            if (trimmed.startsWith('### ')) {
-                blocks.push(
-                    <h4
-                        key={idx}
-                        className="mt-4 mb-1.5 border-b border-line pb-1 text-sm font-bold text-ink first:mt-0"
-                    >
-                        {trimmed.slice(4)}
-                    </h4>
-                );
-                return;
-            }
-
-            if (trimmed.startsWith('> ')) {
-                blocks.push(
-                    <blockquote
-                        key={idx}
-                        className="my-2.5 border-l-4 border-navy bg-paper-strong/50 py-1.5 pl-3.5 pr-2.5 text-xs italic text-ink"
-                    >
-                        {renderInline(trimmed.slice(2))}
-                    </blockquote>
-                );
-                return;
-            }
-
-            if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-                blocks.push(
-                    <div key={idx} className="my-1 flex items-start gap-2 text-sm text-ink">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-navy" />
-                        <div className="flex-1">{renderInline(trimmed.slice(2))}</div>
-                    </div>
-                );
-                return;
-            }
-
-            blocks.push(
-                <p key={idx} className="my-1.5 text-sm text-ink">
-                    {renderInline(trimmed)}
-                </p>
-            );
-        });
-        const trailingCode = codeLines as string[] | null;
-        if (trailingCode) blocks.push(<pre key="code-open" className="my-3 overflow-x-auto rounded-lg bg-ink px-4 py-3 font-mono text-xs leading-6 text-paper"><code>{trailingCode.join('\n')}</code></pre>);
-        return blocks;
-    };
-
     const stepBannerText = useMemo(() => {
         if (!currentStep) return '';
         const langKey = currentStep.language === 'hi' ? 'hi' : 'en';
@@ -530,16 +433,30 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                             <div className="min-w-0 flex-1 space-y-3">
                                 <div
                                     lang={isHindiMsg ? 'hi' : 'en'}
+                                    aria-busy={msg.isStreaming || undefined}
                                     className={`rounded-2xl rounded-tl-xs border border-line bg-paper-strong/70 px-5 py-4 ${isHindiMsg ? 'leading-relaxed' : 'leading-normal'
                                         }`}
                                 >
                                     {msg.content ? (
-                                        renderStructuredContent(msg)
-                                    ) : (
-                                        <span className="text-xs italic text-muted">
-                                            Gathering verified evidence...
-                                        </span>
-                                    )}
+                                        <SafeMarkdown
+                                            markdown={msg.content}
+                                            citations={(msg.citations || []).map((cit, idx): Citation => ({
+                                                id: cit.id || cit.sourceRef || cit.source_ref || `S${idx + 1}`,
+                                                label: cit.sourceRef || cit.source_ref || cit.id || `S${idx + 1}`,
+                                                documentId: cit.documentId,
+                                                documentName: cit.filename || cit.caseName || cit.case_name,
+                                                excerpt: cit.quote,
+                                                url: cit.sourceUrl || cit.source_url,
+                                            }))}
+                                            caseId={caseId}
+                                            onCitationClick={(citation) => handleInlineRefClick(`[${citation.label}]`, msg)}
+                                            streaming={msg.isStreaming}
+                                        />
+                                    ) : msg.isStreaming ? (
+                                        <WorkingIndicator label="Gathering verified evidence" variant="service" size="xs" />
+                                    ) : null}
+
+                                    {msg.isStreaming && Boolean(msg.content) && <WorkingIndicator label="Generating response" size="xs" className="mt-3" />}
 
                                     {msg.latencyMs && !msg.isStreaming && (
                                         <div className="mt-3 border-t border-line/70 pt-2 text-right font-mono text-[10px] text-muted">
@@ -640,10 +557,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                 {/* Live Agent Step Indicator */}
                 {isStreaming && currentStep && (
                     <div className="ml-11 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper-strong px-3.5 py-2 text-xs text-ink">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-navy" />
-                        <span lang={currentStep.language === 'hi' ? 'hi' : 'en'} className="font-medium">
-                            {stepBannerText}
-                        </span>
+                        <WorkingIndicator label={stepBannerText} size="xs" />
                         {currentStep.tools && currentStep.tools.length > 0 && (
                             <div className="ml-auto flex flex-wrap items-center gap-1">
                                 {currentStep.tools.map((tool) => (

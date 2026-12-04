@@ -428,7 +428,7 @@ export default function Session() {
             </div>
 
             <div className="row mt-16 wrap" style={{ justifyContent: 'space-between', gap: 12 }}>
-              <button className="icon-btn" type="button" onClick={testVoice} disabled={previewBusy}>
+              <button className="icon-btn" type="button" onClick={testVoice} disabled={previewBusy} aria-busy={previewBusy || undefined} data-loop-loader={previewBusy ? 'true' : undefined}>
                 <MarkSound />
                 {previewBusy ? 'Synthesizing…' : 'Preview voice'}
               </button>
@@ -649,7 +649,7 @@ export default function Session() {
                   </>
                 )}
               </div>
-              <button className="btn" onClick={enter} disabled={!canEnter}>
+              <button className="btn" onClick={enter} disabled={!canEnter} aria-busy={starting || undefined} data-loop-loader={starting ? 'true' : undefined}>
                 {starting ? 'Assembling Court…' : 'Enter the court'}
                 <MarkArrow className="ic" />
               </button>

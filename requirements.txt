@@ -1,4 +1,3 @@
-# LegalCase AI Backend Dependencies
 fastapi>=0.110.0
 python-multipart>=0.0.9
 uvicorn[standard]>=0.28.0

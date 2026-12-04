@@ -5,9 +5,9 @@ import hashlib
 import logging
 import hmac
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +25,45 @@ QUERIES = {
     "Legislation & policy": "latest Indian legislation legal reforms parliament regulatory developments",
 }
 OFFICIAL = (".gov.in", ".nic.in", "sci.gov.in", "ecourts.gov.in")
+REFRESH_INTERVAL = timedelta(minutes=30)
+ACTIVE_REFRESH_TTL = timedelta(minutes=10)
+RETRY_COOLDOWN = timedelta(seconds=30)
+POSTGRES_ENCODINGS = {"UTF8": "utf-8", "WIN1252": "cp1252", "LATIN1": "latin1", "SQL_ASCII": "ascii"}
+
+
+def _database_text(value: str | None, encoding: str) -> str | None:
+    if value is None:
+        return None
+    if "\x00" in value:
+        return None
+    try:
+        value.encode(encoding)
+        return value
+    except UnicodeEncodeError:
+        return None
+
+
+def _needs_refresh(articles: list, state: LegalNewsRefresh | None, now: datetime, retry: bool = False) -> bool:
+    if state and state.status == "refreshing" and state.last_started_at and now - state.last_started_at < ACTIVE_REFRESH_TTL:
+        return False
+    if not retry and not articles and state and state.last_error_at and now - state.last_error_at < RETRY_COOLDOWN:
+        return False
+    return not articles or not state or not state.last_success_at or now - state.last_success_at >= REFRESH_INTERVAL
+
+
+async def refresh_if_needed() -> None:
+    async with SessionLocal() as db:
+        articles_exist = bool((await db.scalars(select(LegalNewsArticle.id).limit(1))).first())
+        state = await db.get(LegalNewsRefresh, 1)
+    if _needs_refresh([True] if articles_exist else [], state, datetime.now(timezone.utc)):
+        await refresh_with_lock()
+
+
+def _canonical_image_url(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    url = _canonical_url(raw)
+    return url if url and url.startswith("https://") else None
 
 
 def _canonical_url(raw: str) -> str | None:
@@ -34,14 +73,17 @@ def _canonical_url(raw: str) -> str | None:
             return None
         _ = parts.port  # Validate malformed ports before persisting external links.
         query = [(k, v) for k, v in parse_qsl(parts.query) if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid"}]
-        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), urlencode(query), ""))
+        host = parts.hostname.encode("idna").decode("ascii").lower()
+        if ":" in host: host = f"[{host}]"
+        netloc = f"{host}:{parts.port}" if parts.port else host
+        path = quote(parts.path.rstrip("/"), safe="/%:@!$&'()*+,;=-._~")
+        return urlunsplit((parts.scheme.lower(), netloc, path, urlencode(query), ""))
     except ValueError:
         return None
 
 
 async def refresh_news() -> bool:
     now = datetime.now(timezone.utc)
-    llm = None
     async with SessionLocal() as db:
         state = await db.get(LegalNewsRefresh, 1) or LegalNewsRefresh(id=1, status="refreshing")
         state.status, state.last_started_at, state.last_error = "refreshing", now, None
@@ -50,22 +92,27 @@ async def refresh_news() -> bool:
     try:
         from backend.web_research.connectors.tavily_search import TavilySearchConnector
         connector = TavilySearchConnector(enabled=True)
+        results = await asyncio.gather(
+            *(asyncio.wait_for(connector.search(query, top_k=6), timeout=25) for query in QUERIES.values()),
+            return_exceptions=True,
+        )
         hits = []
-        for category, query in QUERIES.items():
-            found, warnings = await connector.search(query, top_k=6)
+        for category, result in zip(QUERIES, results):
+            if isinstance(result, Exception):
+                logger.warning("Legal news Tavily query failed (%s).", category)
+                continue
+            found, warnings = result
             hits.extend((hit, category) for hit in found)
             if warnings and not found:
                 logger.warning("Legal news Tavily query returned no results (%s).", category)
         if not hits:
             raise RuntimeError("Tavily returned no legal news results")
-        try:
-            from backend.rag.llm.llm_factory import LLMFactory
-            llm = LLMFactory.create_provider("gemini")
-        except Exception as exc:
-            logger.info("Gemini summaries unavailable (%s).", type(exc).__name__)
         async with SessionLocal() as db:
+            server_encoding = (await db.scalar(text("SHOW server_encoding")) or "UTF8").upper()
+            text_encoding = POSTGRES_ENCODINGS.get(server_encoding, "utf-8")
             added, seen, fresh_cutoff = 0, set(), now - timedelta(days=30)
             known_hashes = set((await db.scalars(select(LegalNewsArticle.content_hash).where(LegalNewsArticle.retrieved_at >= fresh_cutoff))).all())
+            existing_urls = set((await db.scalars(select(LegalNewsArticle.original_url).where(LegalNewsArticle.retrieved_at >= fresh_cutoff))).all())
             for hit, category in hits:
                 url = _canonical_url(hit.url)
                 if not url or url in seen:
@@ -81,29 +128,29 @@ async def refresh_news() -> bool:
                     pass
                 if published and published < fresh_cutoff:
                     continue
-                existing = await db.scalar(select(LegalNewsArticle.id).where(LegalNewsArticle.original_url == url))
-                if existing:
+                if url in existing_urls:
                     continue
-                title = (str(hit.title or "").strip() or url)[:500]
+                title = _database_text((str(hit.title or "").strip() or url)[:500], text_encoding)
+                if not title:
+                    logger.info("Legal news result skipped because its headline is unsupported by database encoding.")
+                    continue
                 publisher = (urlsplit(url).hostname or "Unknown publisher").removeprefix("www.")[:255]
                 content_hash = hashlib.sha256((title.lower() + "|" + publisher).encode()).hexdigest()
                 if content_hash in known_hashes:
                     continue
                 known_hashes.add(content_hash)
-                description = (str(hit.snippet or "").strip() or None)
-                summary = why = None
-                if llm and description:
-                    try:
-                        raw = await llm.generate(f"Summarize this Indian legal news search result using only the supplied text. Do not add facts. Return two short lines labeled Summary: and Why it matters:. Headline: {title}\nPublisher URL: {url}\nSearch description: {description[:1000]}")
-                        for line in raw.splitlines():
-                            low, _, value = line.partition(":")
-                            if low.strip().lower().startswith("summary"): summary = value.strip()[:1200]
-                            if low.strip().lower().startswith("why"): why = value.strip()[:600]
-                    except Exception as exc:
-                        logger.info("Gemini legal news summary failed (%s).", type(exc).__name__)
+                existing_urls.add(url)
+                description = _database_text((str(hit.snippet or "").strip() or None), text_encoding)
+                # Search descriptions are source-provided; Gemini must not hold up the feed.
                 if len(url) > 1500:
                     continue
-                db.add(LegalNewsArticle(headline=title, original_url=url, publisher=publisher, published_at=published, retrieved_at=now, category=category, original_description=description[:1200] if description else None, ai_summary=summary, why_it_matters=why, source_type="official" if any(publisher.endswith(domain) for domain in OFFICIAL) else "publisher", content_hash=content_hash))
+                image_url = next((
+                    image_url
+                    for image in (getattr(hit, "raw", {}).get("images") or [])
+                    if isinstance(image, dict)
+                    and (image_url := _canonical_image_url(image.get("url")))
+                ), None)
+                db.add(LegalNewsArticle(headline=title, original_url=url, image_url=image_url, publisher=publisher, published_at=published, retrieved_at=now, category=category, original_description=description[:1200] if description else None, ai_summary=None, why_it_matters=None, source_type="official" if any(publisher.endswith(domain) for domain in OFFICIAL) else "publisher", content_hash=content_hash))
                 added += 1
             state = await db.get(LegalNewsRefresh, 1)
             if state:
@@ -115,7 +162,8 @@ async def refresh_news() -> bool:
             await db.commit()
         return True
     except Exception as exc:
-        logger.exception("Legal news refresh failed.")
+        original = getattr(exc, "orig", None)
+        logger.warning("Legal news refresh failed (%s; database_code=%s; constraint=%s).", type(exc).__name__, getattr(original, "sqlstate", None), getattr(original, "constraint_name", None))
         async with SessionLocal() as db:
             state = await db.get(LegalNewsRefresh, 1)
             if state:
@@ -123,11 +171,6 @@ async def refresh_news() -> bool:
                 state.last_error = type(exc).__name__
                 await db.commit()
         return False
-    finally:
-        close = getattr(llm, "close", None) if "llm" in locals() and llm else None
-        if callable(close):
-            result = close()
-            if asyncio.iscoroutine(result): await result
 
 
 async def refresh_with_lock() -> bool:
@@ -157,11 +200,14 @@ async def scheduled_refresh() -> None:
 
 
 @router.get("")
-async def latest_news(limit: int = 12, db: AsyncSession = Depends(get_db)):
+async def latest_news(background_tasks: BackgroundTasks, limit: int = 12, retry: bool = False, db: AsyncSession = Depends(get_db)):
     limit = max(1, min(limit, 30))
     articles = (await db.scalars(select(LegalNewsArticle).order_by(LegalNewsArticle.published_at.desc().nullslast(), LegalNewsArticle.retrieved_at.desc()).limit(limit))).all()
     state = await db.get(LegalNewsRefresh, 1)
-    return {"items": [{"id": str(item.id), "headline": item.headline, "url": item.original_url, "publisher": item.publisher, "publishedAt": item.published_at.isoformat() if item.published_at else None, "retrievedAt": item.retrieved_at.isoformat(), "category": item.category, "description": item.original_description, "summary": item.ai_summary, "whyItMatters": item.why_it_matters, "summaryIsAi": bool(item.ai_summary), "sourceType": item.source_type} for item in articles], "status": state.status if state else "pending", "lastUpdated": state.last_success_at.isoformat() if state and state.last_success_at else None, "lastErrorAt": state.last_error_at.isoformat() if state and state.last_error_at else None}
+    should_refresh = _needs_refresh(articles, state, datetime.now(timezone.utc), retry)
+    if should_refresh and background_tasks is not None:
+        background_tasks.add_task(refresh_if_needed)
+    return {"items": [{"id": str(item.id), "headline": item.headline, "url": item.original_url, "imageUrl": item.image_url, "publisher": item.publisher, "publishedAt": item.published_at.isoformat() if item.published_at else None, "retrievedAt": item.retrieved_at.isoformat(), "category": item.category, "description": item.original_description, "summary": item.ai_summary, "whyItMatters": item.why_it_matters, "summaryIsAi": bool(item.ai_summary), "sourceType": item.source_type} for item in articles], "status": "refreshing" if should_refresh else (state.status if state else "pending"), "lastUpdated": state.last_success_at.isoformat() if state and state.last_success_at else None, "lastErrorAt": state.last_error_at.isoformat() if state and state.last_error_at else None}
 
 
 @router.post("/refresh")

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { fetchVerifiedStatuteSection, type VerifiedStatuteSection } from "@/api/library";
+import { LoadingState } from "@/components/ui/States";
 
 export default function LegalStatuteSectionPage() {
   const { actId = "", section = "" } = useParams();
@@ -13,7 +14,7 @@ export default function LegalStatuteSectionPage() {
   }, [actId, section]);
 
   if (error) return <main className="mx-auto max-w-3xl p-8"><p className="text-muted">{error}</p><Link to="/library" className="link-brass mt-4 inline-block">Back to Legal Library</Link></main>;
-  if (!data) return <main className="mx-auto max-w-3xl p-8 text-muted">Loading statute section…</main>;
+  if (!data) return <main className="mx-auto max-w-3xl p-8"><LoadingState label="Loading statute section" /></main>;
   return (
     <main className="mx-auto max-w-3xl p-8">
       <Link to="/library" className="text-sm text-muted hover:text-ink">Legal Library</Link>

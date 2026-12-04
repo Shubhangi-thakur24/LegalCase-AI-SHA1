@@ -35,6 +35,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
 import { Button } from "@/components/ui/Button";
+import { LoadingState, WorkingIndicator } from "@/components/ui/States";
 
 type AdminTab = "analytics" | "performance" | "apis" | "services" | "customers" | "errors";
 
@@ -45,7 +46,7 @@ function TrendChart({ points, loading, error }: { points: AdminTrendPoint[]; loa
     { key: "documents" as const, label: "Documents", color: "#527b67" },
     { key: "activity" as const, label: "Audit events", color: "#a65d49" },
   ];
-  if (loading) return <div className="mt-4 h-56 animate-pulse rounded bg-ivory" aria-label="Loading analytics chart" />;
+  if (loading) return <LoadingState label="Loading analytics chart" compact className="mt-4 h-56" />;
   if (error) return <p role="alert" className="mt-4 rounded bg-ivory p-5 text-sm text-muted">Analytics could not be loaded.</p>;
   if (!points.some((point) => series.some(({ key }) => point[key] > 0))) return <p className="mt-4 rounded bg-ivory p-5 text-sm text-muted">No activity was recorded in this date range.</p>;
   const max = Math.max(1, ...points.flatMap((point) => series.map(({ key }) => point[key])));
@@ -542,7 +543,7 @@ export default function AdminPage() {
       {activeTab === "performance" && (
         <section className="mt-6 rounded-xl border border-line bg-paper p-5" aria-busy={performanceLoading}>
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"><div><h2 className="font-serif text-xl text-ink">Service Health / API Performance</h2><p className="text-xs text-muted">Recorded request telemetry, separate from database and audit activity.</p></div><div className="flex gap-2">{([7, 30, 90] as const).map((days) => <button key={days} onClick={() => setTrendDays(days)} aria-pressed={trendDays === days} className="rounded border border-line px-2 py-1 text-xs">{days} days</button>)}</div></header>
-          {performanceLoading ? <p className="py-8 text-sm text-muted" role="status">Loading recorded API metrics…</p> : performanceError ? <p className="py-8 text-sm text-walnut" role="alert">API performance metrics could not be loaded.</p> : !performance?.sample_count ? <p className="py-8 text-sm text-muted">No API telemetry recorded for this date range.</p> : <>
+          {performanceLoading ? <div className="py-8"><WorkingIndicator label="Loading recorded API metrics" /></div> : performanceError ? <p className="py-8 text-sm text-walnut" role="alert">API performance metrics could not be loaded.</p> : !performance?.sample_count ? <p className="py-8 text-sm text-muted">No API telemetry recorded for this date range.</p> : <>
             <div className="grid gap-3 py-5 sm:grid-cols-2 lg:grid-cols-4">{[["Requests", performance.request_volume], ["Successful", performance.success_count], ["Failed", performance.error_count], ["Average latency", `${performance.average_latency_ms} ms`], ["P50", performance.p50_ms == null ? "Insufficient data" : `${performance.p50_ms} ms`], ["P95", performance.p95_ms == null ? "Insufficient data" : `${performance.p95_ms} ms`], ["P99", performance.p99_ms == null ? "Insufficient data" : `${performance.p99_ms} ms`]].map(([label, value]) => <div key={String(label)} className="rounded border border-line p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 font-serif text-xl text-ink">{value}</p></div>)}</div>
             <h3 className="mb-2 font-medium text-ink">Request volume by day</h3><svg role="img" aria-label={`API requests per day over ${performance.days} days`} viewBox="0 0 700 180" className="mb-4 h-44 w-full rounded bg-ivory p-2">{performance.daily.map((point, index) => { const width = 660 / performance.daily.length; const height = Math.max(2, point.requests / Math.max(...performance.daily.map((item) => item.requests)) * 140); return <g key={point.date}><rect x={20 + index * width} y={155 - height} width={Math.max(2, width - 4)} height={height} fill="#80603f"><title>{`${point.date}: ${point.requests} requests`}</title></rect></g>; })}<text x="20" y="173" className="fill-muted" fontSize="10">{performance.daily[0]?.date}</text><text x="680" y="173" textAnchor="end" className="fill-muted" fontSize="10">{performance.daily[performance.daily.length - 1]?.date}</text></svg>
             <h3 className="mb-2 font-medium text-ink">Average response latency by day</h3><svg role="img" aria-label="Average API response latency in milliseconds by day" viewBox="0 0 700 150" className="mb-4 h-36 w-full rounded bg-ivory p-2"><polyline fill="none" stroke="#493225" strokeWidth="3" points={performance.daily.map((point, index) => `${20 + index * (660 / Math.max(1, performance.daily.length - 1))},${125 - point.average_latency_ms / Math.max(1, ...performance.daily.map((item) => item.average_latency_ms)) * 105}`).join(" ")} />{performance.daily.map((point, index) => { const x = 20 + index * (660 / Math.max(1, performance.daily.length - 1)); const y = 125 - point.average_latency_ms / Math.max(1, ...performance.daily.map((item) => item.average_latency_ms)) * 105; return <circle key={point.date} cx={x} cy={y} r="3.5" fill="#493225"><title>{`${point.date}: ${point.average_latency_ms} ms`}</title></circle>; })}</svg>
@@ -681,8 +682,22 @@ export default function AdminPage() {
               },
               {
                 id: "ai_provider",
-                name: "KodeKey AI Provider",
-                role: "Bilingual legal analysis, clause generation, argument scoring, and draft synthesis.",
+                name: "AI Failover Chain",
+                role: "Configured AI request path with provider failover.",
+                icon: Cpu,
+                host: "Gemini → KodeKey",
+              },
+              {
+                id: "gemini",
+                name: "Gemini",
+                role: "Primary generative AI provider connectivity.",
+                icon: Cpu,
+                host: "Google Gemini API",
+              },
+              {
+                id: "kodekey",
+                name: "KodeKey",
+                role: "Fallback generative AI provider connectivity.",
                 icon: Cpu,
                 host: "KodeKey AI API",
               },
@@ -961,6 +976,8 @@ export default function AdminPage() {
                             <button
                               type="button"
                               disabled={isUpdating}
+                              aria-busy={isUpdating || undefined}
+                              data-loop-loader={isUpdating ? "true" : undefined}
                               onClick={() => void handleToggleCustomerStatus(cust)}
                               className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
                                 cust.isActive

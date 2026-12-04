@@ -10,6 +10,7 @@ import { PrivacyBadge } from "@/components/legal/Badges";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/States";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
+import { WorkingIndicator } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
 import { getKnownCaseAccess } from "@/utils/caseTeamAccess";
 import { formatDate } from "@/utils/format";
@@ -212,6 +213,8 @@ export default function CaseTeamPage() {
                 type="button"
                 role="radio"
                 aria-checked={active}
+                aria-busy={savingTier && active || undefined}
+                data-loop-loader={savingTier && active ? "true" : undefined}
                 disabled={!isOwner || savingTier}
                 onClick={() => void handleSelectTier(tier.value)}
                 className={cn(
@@ -319,7 +322,7 @@ export default function CaseTeamPage() {
           )}
 
           {loadingMembers ? (
-            <li className="py-5 text-[13px] text-muted">Loading collaborators…</li>
+            <li className="py-5"><WorkingIndicator label="Loading collaborators" /></li>
           ) : members.length === 0 ? (
             <li className="py-5 text-[13px] text-muted">
               No additional collaborators have been granted access to this case.

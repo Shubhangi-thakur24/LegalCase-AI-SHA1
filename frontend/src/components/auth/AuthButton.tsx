@@ -23,6 +23,7 @@ export function AuthButton({
       type="submit"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-has-loop-loader={loading ? "true" : undefined}
       className={cn(
         variant === "primary" && "btn-primary",
         variant === "secondary" && "btn-secondary",
@@ -35,7 +36,7 @@ export function AuthButton({
       {...rest}
     >
       <span className="relative flex items-center justify-center gap-2">
-        {loading && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />}
+        {loading && <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />}
         <span className={cn("transition-opacity duration-200", loading && "opacity-80")}>
           {loading ? "Please wait…" : children}
         </span>

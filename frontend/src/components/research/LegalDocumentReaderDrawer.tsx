@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { WorkingIndicator } from "@/components/ui/States";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 import {
   X,
   Search,
@@ -583,10 +585,10 @@ export const LegalDocumentReaderDrawer: React.FC<LegalDocumentReaderDrawerProps>
                     Dismiss
                   </button>
                 </div>
-                <p className="whitespace-pre-line font-sans text-[13px] leading-relaxed text-ink">{geminiSummary}</p>
+                <div className="font-sans text-[13px] leading-relaxed text-ink"><SafeMarkdown markdown={geminiSummary} citations={[]} /></div>
               </div>
             )}
-            {loadingText && <p className="mb-3 text-xs text-slate-500">Loading source text…</p>}
+            {loadingText && <div className="mb-3"><WorkingIndicator label="Loading source text" size="xs" /></div>}
             {displayText ? (
               renderHighlightedContent()
             ) : (

@@ -30,10 +30,9 @@ export default function LandingPage() {
       {intro.phase !== "ready" && (
         <LandingIntro phase={intro.phase} onSkip={intro.skipIntro} onComplete={intro.finishReveal} />
       )}
+      <Navbar entranceReady={intro.entranceReady} />
       <div
         id="top"
-        inert={intro.blocked || undefined}
-        aria-hidden={intro.blocked || undefined}
         className="relative bg-ivory text-ink"
       >
         <a
@@ -42,7 +41,6 @@ export default function LandingPage() {
         >
           Skip to content
         </a>
-        <Navbar entranceReady={intro.entranceReady} />
         <motion.main
           id="main"
           ref={mainRef}

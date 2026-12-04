@@ -15,10 +15,12 @@ const SIZES: Record<WorkingIconSize, { box: string; icon: string; ring: string }
 export function AnimatedWorkingIcon({
   variant = "scale",
   size = "md",
+  label = "Working",
   className,
 }: {
   variant?: WorkingIconVariant;
   size?: WorkingIconSize;
+  label?: string;
   className?: string;
 }) {
   const reduce = useReducedMotion();
@@ -27,7 +29,7 @@ export function AnimatedWorkingIcon({
   return (
     <div
       role="status"
-      aria-label="Working"
+      aria-label={label}
       className={cn("relative grid place-items-center shrink-0", cfg.box, className)}
     >
       {/* Outer subtle rotating halo */}
@@ -55,8 +57,8 @@ export function AnimatedWorkingIcon({
         <motion.div
           aria-hidden
           className="relative text-brass flex items-center justify-center"
-          animate={reduce ? undefined : { rotate: [-12, 12, -12] }}
-          transition={{ duration: 3.4, ease: "easeInOut", repeat: Infinity }}
+          animate={reduce ? { rotate: [-2, 2, -2] } : { rotate: [-12, 12, -12] }}
+          transition={{ duration: reduce ? 5 : 3.4, ease: "easeInOut", repeat: Infinity }}
         >
           <Scale className={cfg.icon} />
         </motion.div>
@@ -68,8 +70,8 @@ export function AnimatedWorkingIcon({
           {size !== "xs" && (
             <motion.span
               className="absolute left-0 right-0 h-[2px] bg-brass-light shadow-[0_0_6px_var(--color-brass)]"
-              animate={reduce ? undefined : { top: ["12%", "85%", "12%"] }}
-              transition={{ duration: 2.1, ease: "easeInOut", repeat: Infinity }}
+              animate={reduce ? { opacity: [0.45, 0.9, 0.45] } : { top: ["12%", "85%", "12%"] }}
+              transition={{ duration: reduce ? 3.5 : 2.1, ease: "easeInOut", repeat: Infinity }}
             />
           )}
         </div>
@@ -79,8 +81,8 @@ export function AnimatedWorkingIcon({
         <motion.div
           aria-hidden
           className="relative text-brass flex items-center justify-center"
-          animate={reduce ? undefined : { y: [1.5, -3, 1.5] }}
-          transition={{ duration: 1.6, ease: "easeInOut", repeat: Infinity }}
+          animate={reduce ? { opacity: [0.65, 1, 0.65] } : { y: [1.5, -3, 1.5] }}
+          transition={{ duration: reduce ? 3.5 : 1.6, ease: "easeInOut", repeat: Infinity }}
         >
           <UploadCloud className={cfg.icon} />
         </motion.div>
@@ -90,8 +92,8 @@ export function AnimatedWorkingIcon({
         <motion.div
           aria-hidden
           className="relative text-brass flex items-center justify-center"
-          animate={reduce ? undefined : { rotate: 360 }}
-          transition={{ duration: 2.8, ease: "linear", repeat: Infinity }}
+          animate={{ rotate: 360 }}
+          transition={{ duration: reduce ? 6 : 2.8, ease: "linear", repeat: Infinity }}
         >
           <Loader2 className={cfg.icon} />
         </motion.div>
@@ -101,8 +103,8 @@ export function AnimatedWorkingIcon({
         <motion.div
           aria-hidden
           className="relative text-copper flex items-center justify-center"
-          animate={reduce ? undefined : { scale: [0.9, 1.12, 0.9], opacity: [0.8, 1, 0.8] }}
-          transition={{ duration: 2, ease: "easeInOut", repeat: Infinity }}
+          animate={reduce ? { opacity: [0.75, 1, 0.75] } : { scale: [0.9, 1.12, 0.9], opacity: [0.8, 1, 0.8] }}
+          transition={{ duration: reduce ? 3.5 : 2, ease: "easeInOut", repeat: Infinity }}
         >
           <Sparkles className={cfg.icon} />
         </motion.div>
@@ -114,7 +116,7 @@ export function AnimatedWorkingIcon({
 /** Inline working pill with icon + label + slow service reassurance */
 export function WorkingIndicator({
   label = "Processing…",
-  variant = "scale",
+  variant = "service",
   size = "sm",
   isSlow = false,
   seconds,
@@ -133,10 +135,10 @@ export function WorkingIndicator({
       aria-live="polite"
       className={cn("inline-flex items-center gap-2 rounded border border-line bg-paper/80 px-2.5 py-1 text-[12px] text-muted", className)}
     >
-      <AnimatedWorkingIcon variant={variant} size={size} />
+      <AnimatedWorkingIcon variant={variant} size={size} label={label} />
       <span className="font-medium text-ink">{label}</span>
       {isSlow && (
-        <span className="inline-flex items-center gap-1 text-[11px] font-normal italic text-amber-800">
+        <span aria-live="off" className="inline-flex items-center gap-1 text-[11px] font-normal italic text-amber-800">
           <span className="h-1.5 w-1.5 rounded-full bg-brass animate-ping" aria-hidden />
           taking longer than usual {seconds !== undefined ? `(${seconds}s)` : ""}
         </span>

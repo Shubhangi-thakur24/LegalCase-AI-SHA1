@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { ChevronDown, CheckCircle2, Sparkles, Scale, BookOpen, FileCheck2, UserCheck, Edit3 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { ChevronDown, CheckCircle2, Sparkles, Scale, BookOpen, FileCheck2, UserCheck, Edit3, LoaderCircle } from "lucide-react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 export interface ThinkingThought {
   id: string;
@@ -222,6 +222,7 @@ export function ClaudeThinkingIndicator({
 }: ClaudeThinkingIndicatorProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [elapsed, setElapsed] = useState(0);
+  const reduceMotion = useReducedMotion();
 
   const isHindi = language === "hi";
   const activeThoughts = thoughts || generateDynamicThinkingThoughts(query, role, language);
@@ -247,14 +248,16 @@ export function ClaudeThinkingIndicator({
 
   return (
     <div
+      aria-busy={isGenerating || undefined}
       className={`rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-50/50 via-stone-50/40 to-amber-50/30 transition-all ${className}`}
     >
+      {isGenerating && <span role="status" aria-live="polite" className="sr-only">Generating a grounded legal response</span>}
       {/* Animated Top Shimmer Line while generating */}
       {isGenerating && (
         <div className="relative h-0.5 w-full overflow-hidden rounded-t-xl bg-amber-100/60">
           <motion.div
             className="absolute inset-y-0 h-full w-2/5 bg-gradient-to-r from-transparent via-amber-500 to-transparent"
-            animate={{ x: ["-100%", "300%"] }}
+            animate={reduceMotion ? undefined : { x: ["-100%", "300%"] }}
             transition={{ duration: 1.8, repeat: Infinity, ease: "linear" }}
           />
         </div>
@@ -273,14 +276,17 @@ export function ClaudeThinkingIndicator({
           {/* Animated Glowing Spark / Pulse icon */}
           <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
             {isGenerating ? (
-              <>
+              <div className="relative flex h-4 w-4 items-center justify-center">
                 <motion.span
-                  className="absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-60"
-                  animate={{ scale: [1, 1.4, 1], opacity: [0.6, 0.2, 0.6] }}
-                  transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-                />
-                <Sparkles className="relative h-3.5 w-3.5 text-amber-700 animate-pulse" />
-              </>
+                  aria-hidden
+                  className="absolute inset-0"
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: reduceMotion ? 6 : 1.2, repeat: Infinity, ease: "linear" }}
+                >
+                  <LoaderCircle className="h-4 w-4 text-amber-600" />
+                </motion.span>
+                <Sparkles className="relative h-2.5 w-2.5 text-amber-900" aria-hidden />
+              </div>
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-amber-600/80" />
             )}
@@ -360,7 +366,7 @@ export function ClaudeThinkingIndicator({
                           <motion.div
                             className="absolute h-4 w-4 rounded-full border-2 border-amber-500 border-t-transparent"
                             animate={{ rotate: 360 }}
-                            transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}
+                            transition={{ duration: reduceMotion ? 5 : 1.2, repeat: Infinity, ease: "linear" }}
                           />
                           <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
                         </div>

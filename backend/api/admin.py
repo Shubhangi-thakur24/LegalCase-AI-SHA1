@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import time
@@ -22,13 +23,12 @@ from backend.knowledge_graph.connection import verify_neo4j_connection
 from backend.rag.llm.llm_factory import LLMFactory
 from backend.services.ecourts_factory import get_ecourts_client
 
-from backend.core.dependencies import require_super_admin
-from backend.core.exception_handlers import RECENT_ERRORS
 from backend.core.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", tags=["Super Admin"])
 _TAVILY_HEALTH_CACHE: tuple[float, str] = (0.0, "unavailable")
+_LLM_HEALTH_CACHE: dict[str, tuple[float, str]] = {}
 
 
 @router.get("/analytics/performance")
@@ -56,7 +56,7 @@ async def _llm_status() -> str:
     llm: Any | None = None
     try:
         llm = LLMFactory.create()
-        return "healthy" if await llm.health_check() else "unhealthy"
+        return "healthy" if await asyncio.wait_for(llm.health_check(), timeout=8) else "unhealthy"
     except Exception as exc:
         logger.warning("Admin LLM health check failed (%s).", type(exc).__name__)
         return "unavailable"
@@ -66,6 +66,27 @@ async def _llm_status() -> str:
             result = close()
             if inspect.isawaitable(result):
                 await result
+
+
+async def _provider_status(provider: str) -> str:
+    checked_at, status_value = _LLM_HEALTH_CACHE.get(provider, (0.0, "unavailable"))
+    if time.monotonic() - checked_at < 60:
+        return status_value
+    llm: Any | None = None
+    try:
+        llm = LLMFactory.create_provider(provider)
+        status_value = "healthy" if await asyncio.wait_for(llm.health_check(), timeout=8) else "unavailable"
+    except Exception as exc:
+        logger.warning("Admin %s health check failed (%s).", provider, type(exc).__name__)
+        status_value = "unavailable"
+    finally:
+        close = getattr(llm, "aclose", None) or getattr(llm, "close", None)
+        if callable(close):
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+    _LLM_HEALTH_CACHE[provider] = (time.monotonic(), status_value)
+    return status_value
 
 
 async def _tavily_status(*, probe: bool = False) -> str:
@@ -83,7 +104,9 @@ async def _tavily_status(*, probe: bool = False) -> str:
         checked_at, cached_status = _TAVILY_HEALTH_CACHE
         if time.monotonic() - checked_at < 60:
             return cached_status
-        hits, warnings = await connector.search("site:indiacode.nic.in India Code", top_k=1)
+        hits, warnings = await asyncio.wait_for(
+            connector.search("site:indiacode.nic.in India Code", top_k=1), timeout=8
+        )
         status_value = "healthy" if hits and not warnings else ("degraded" if warnings else "healthy")
         _TAVILY_HEALTH_CACHE = (time.monotonic(), status_value)
         return status_value
@@ -142,8 +165,10 @@ async def admin_overview(
     except Exception:
         services["knowledge_graph"] = "unavailable"
 
-    services["ai_provider"] = await _llm_status()
-    services["tavily"] = await _tavily_status()
+
+    services["ai_provider"], services["gemini"], services["kodekey"], services["tavily"] = await asyncio.gather(
+        _llm_status(), _provider_status("gemini"), _provider_status("kodekey"), _tavily_status()
+    )
 
     try:
         ec_client = get_ecourts_client(request)

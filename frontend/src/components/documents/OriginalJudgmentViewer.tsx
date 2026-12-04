@@ -301,7 +301,7 @@ export function OriginalJudgmentViewer({
         <div className='flex items-center justify-center h-[72vh]'>
           <div className='text-center text-muted'>
             <Loader2 className='h-8 w-8 animate-spin mx-auto mb-3' aria-hidden />
-            <p>Loading document viewer...</p>
+            <p role="status">Preparing document viewer…</p>
           </div>
         </div>
       </div>

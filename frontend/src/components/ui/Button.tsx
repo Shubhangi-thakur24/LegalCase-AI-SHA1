@@ -1,7 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link, type LinkProps } from "react-router-dom";
-import { LoaderCircle } from "lucide-react";
 import { cn } from "@/utils/cn";
+import { AnimatedWorkingIcon } from "@/components/ui/AnimatedWorkingIcon";
 
 /**
  * The application button. It composes the `.btn-*` classes already used by the
@@ -65,10 +65,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-has-loop-loader={loading ? "true" : undefined}
       className={buttonClasses({ variant, size, iconOnly, fullWidth, className })}
       {...rest}
     >
-      {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : leadingIcon}
+      {loading ? <AnimatedWorkingIcon variant="service" size="xs" label="Loading" className="!h-4 !w-4" /> : leadingIcon}
       {children}
     </button>
   );

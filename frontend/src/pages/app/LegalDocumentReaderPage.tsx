@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { describeError, request } from "@/api/client";
+import { LoadingState } from "@/components/ui/States";
 
 export default function LegalDocumentReaderPage() {
   const { sourceId, documentId } = useParams();
@@ -37,7 +38,7 @@ export default function LegalDocumentReaderPage() {
     return () => { active = false; };
   }, [sourceId, documentId]);
 
-  if (loading) return <div className="p-6 text-muted">Loading document...</div>;
+  if (loading) return <LoadingState label="Loading document" />;
   if (error) return <div className="p-6 text-danger">{error}</div>;
   if (!doc) return <div className="p-6 text-muted">Document unavailable.</div>;
 

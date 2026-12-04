@@ -101,12 +101,14 @@ class TavilySearchConnector(SearchConnector):
                         query=clean_query,
                         max_results=max_res,
                         search_depth="advanced",
+                        include_images=True,
                         include_domains=_OFFICIAL_INDIAN_DOMAINS,
                     ),
                     client.search(
                         query=clean_query,
                         max_results=max(3, min(max_res, 5)),
                         search_depth="advanced",
+                        include_images=True,
                     ),
                     return_exceptions=True,
                 )
@@ -140,7 +142,7 @@ class TavilySearchConnector(SearchConnector):
                             source=self.name,
                             retrieval_timestamp=now,
                             publication_date=item.get("published_date"),
-                            raw={"score": item.get("score"), "request_id": resp.get("request_id")},
+                            raw={"score": item.get("score"), "request_id": resp.get("request_id"), "images": item.get("images") or []},
                         )
                     )
             return results[: max_res * 2], warnings if not results else []

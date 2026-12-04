@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { WorkingIndicator } from "@/components/ui/States";
 import { useNavigate } from "react-router-dom";
 import {
   createDocumentHighlight,
@@ -263,7 +264,7 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
                   This file is longer than the current extraction limit. The text below may not include every page.
                 </p>
               )}
-              {loadingFullText ? "Loading source text…" : readableBody || "The source returned no readable full text. Use the source link to view the record."}
+              {loadingFullText ? <WorkingIndicator label="Loading source text" /> : readableBody || "The source returned no readable full text. Use the source link to view the record."}
             </div>
 
             {highlights.length > 0 && (
@@ -332,6 +333,8 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
                   <button
                     type="button"
                     disabled={uploadingImage}
+                    aria-busy={uploadingImage || undefined}
+                    data-loop-loader={uploadingImage ? "true" : undefined}
                     onClick={() => fileInputRef.current?.click()}
                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                   >

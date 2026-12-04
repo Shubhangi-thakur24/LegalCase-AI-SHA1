@@ -383,18 +383,19 @@ async def chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
-            ).where(Document.case_id == case_id)
+                func.substr(Document.normalized_text, 1, 4000),
+            ).where(
+                Document.case_id == case_id,
+                Document.processing_status.in_({"PROCESSED", "REVIEW_REQUIRED"}),
+            )
         )
     ).all()
 
     processed_documents = {
         str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
-        for doc_id, doc_status, filename, text_content in document_result
-        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(text_content, str)
+        for doc_id, filename, text_content in document_result
+        if isinstance(text_content, str)
         and text_content.strip()
     }
 
@@ -874,18 +875,19 @@ async def stream_chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
-            ).where(Document.case_id == case_id)
+                func.substr(Document.normalized_text, 1, 4000),
+            ).where(
+                Document.case_id == case_id,
+                Document.processing_status.in_({"PROCESSED", "REVIEW_REQUIRED"}),
+            )
         )
     ).all()
 
     processed_documents = {
         str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
-        for doc_id, doc_status, filename, text_content in document_result
-        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(text_content, str)
+        for doc_id, filename, text_content in document_result
+        if isinstance(text_content, str)
         and text_content.strip()
     }
 
@@ -950,7 +952,7 @@ async def stream_chat_with_case(
             except Exception as web_stream_err:
                 logger.warning("Web research stream error: %s", web_stream_err)
                 if not processed_documents:
-                    yield f"event: token\ndata: {json.dumps({'delta': 'No processed documents available in this case and real-time web research is currently unreachable.'})}\n\n"
+                    yield f"event: error\ndata: {json.dumps({'detail': 'No processed case documents are available and live legal research is unreachable. Please try again or upload case documents.'})}\n\n"
                     yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
                     return
 

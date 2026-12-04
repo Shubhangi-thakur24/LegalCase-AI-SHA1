@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BookOpen, FileText, UploadCloud } from "lucide-react";
+import { BookOpen, FileText, LoaderCircle, UploadCloud } from "lucide-react";
 import {
   fetchPersonalLibraryUploads,
   fetchSavedLibraryDocuments,
@@ -192,9 +192,9 @@ export const LegalLibraryPage: React.FC = () => {
                   <input value={uploadTitle} onChange={(event) => setUploadTitle(event.target.value)} maxLength={500}
                     placeholder="Title (optional)" className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
                   <input ref={uploadInput} type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" className="sr-only" onChange={handleUpload} />
-                  <button type="button" disabled={uploading} onClick={() => uploadInput.current?.click()}
+                  <button type="button" aria-busy={uploading || undefined} data-has-loop-loader={uploading ? "true" : undefined} disabled={uploading} onClick={() => uploadInput.current?.click()}
                     className="btn-primary inline-flex items-center justify-center gap-2 !px-4 !py-2 text-sm disabled:opacity-60">
-                    <UploadCloud className="h-4 w-4" />{uploading ? "Adding…" : "Choose and upload"}
+                    {uploading ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <UploadCloud className="h-4 w-4" />}{uploading ? "Adding…" : "Choose and upload"}
                   </button>
                 </div>
                 {uploadError && <p role="alert" className="mt-3 text-sm text-red-700">{uploadError}</p>}

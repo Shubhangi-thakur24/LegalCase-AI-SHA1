@@ -37,6 +37,11 @@ export function LegalLoadingIndicator({
         className={cn("relative grid place-items-center", cfg.box)}
         style={{ perspective: 560 }}
       >
+        <motion.span
+          className="absolute inset-[-4px] rounded-full border-2 border-brass/30 border-t-brass/90"
+          animate={reduce ? undefined : { rotate: 360 }}
+          transition={{ duration: 1.2, ease: "linear", repeat: Infinity }}
+        />
         <motion.div
           animate={reduce ? undefined : { rotateY: [-14, 14, -14], rotateX: [7, 3, 7], y: [0, -3, 0] }}
           transition={{ duration: 4.8, ease: "easeInOut", repeat: Infinity, repeatType: "loop" }}

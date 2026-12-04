@@ -36,6 +36,7 @@ import {
 } from "@/services/firebase";
 
 export type ServiceNotice = "none" | "unreachable" | "storage" | "firebase_unconfigured";
+const SESSION_RESTORE_TIMEOUT_MS = 5_000;
 
 interface AuthContextValue {
   status: AuthStatus;
@@ -116,9 +117,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    let timeout: number | undefined;
     (async () => {
       try {
-        const me = await authService.getSession();
+        const me = await Promise.race([
+          authService.getSession(controller.signal),
+          new Promise<never>((_, reject) => {
+            timeout = window.setTimeout(() => {
+              const error = Object.assign(new Error("Session check timed out."), { name: "TimeoutError" });
+              controller.abort(error);
+              reject(error);
+            }, SESSION_RESTORE_TIMEOUT_MS);
+          }),
+        ]);
         if (cancelled) return;
         setUser(me);
         setStatus("authenticated");
@@ -129,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const isAuthFailure = err?.status === 401 || err?.status === 403;
         
         // If it's a network glitch or server unavailable (500/503), do not abruptly clear credentials
-        if (err?.code === "network_error" || (err?.status && err.status >= 500)) {
+        if (err?.code === "network_error" || err?.name === "TimeoutError" || (err?.status && err.status >= 500)) {
           setNotice("unreachable");
           // Keep whatever session state or mark unauthenticated without wiping storage immediately
           setStatus("unauthenticated");
@@ -140,10 +152,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           else setNotice(authProviderMode === "local" ? "storage" : "unreachable");
         }
       } finally {
+        window.clearTimeout(timeout);
         if (!cancelled) setInitialised(true);
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.clearTimeout(timeout); controller.abort(); };
   }, []);
 
   useEffect(() => {
