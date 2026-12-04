@@ -895,6 +895,7 @@ async def stream_chat_with_case(
 
     async def event_generator():
         t_stream_start = time.perf_counter()
+        web_research_failed = False
         yield f"event: agent_step\ndata: {json.dumps({'step': 'planning', 'language': payload.language}, ensure_ascii=False)}\n\n"
         # 1. If Web Research mode requested OR (no processed documents and mode is 'all'):
         if payload.mode == "web" or (
@@ -951,8 +952,9 @@ async def stream_chat_with_case(
                 return
             except Exception as web_stream_err:
                 logger.warning("Web research stream error: %s", web_stream_err)
-                if not processed_documents:
-                    yield f"event: error\ndata: {json.dumps({'detail': 'No processed case documents are available and live legal research is unreachable. Please try again or upload case documents.'})}\n\n"
+                web_research_failed = True
+                if not processed_documents and payload.mode == "web":
+                    yield f"event: error\ndata: {json.dumps({'detail': 'Live legal research is unavailable. Retry later, or switch to Case Docs mode and upload processed case documents.'})}\n\n"
                     yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
                     return
 
@@ -983,7 +985,7 @@ async def stream_chat_with_case(
                 user=user,
                 db=db,
                 mode=payload.mode or "all",
-                allow_external_tools=case_security_level != "PRIVATE",
+                allow_external_tools=case_security_level != "PRIVATE" and not web_research_failed,
             ):
                 if kind == "agent_step":
                     yield f"event: agent_step\ndata: {json.dumps(payload_data, ensure_ascii=False)}\n\n"
