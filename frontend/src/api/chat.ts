@@ -4,6 +4,7 @@ import { askLegalAssistant } from "@/services/hybridAdapter";
 import { tokenStorage } from "@/services/tokenStorage";
 import { caseChatStreamRoute } from "./chatRoute";
 import { chatResponseError, parseChatCompletion } from "./chatStream";
+import { apiUrl } from "@/utils/apiUrl";
 
 export type ChatFilterMode = "all" | "rag" | "graph" | "web";
 
@@ -267,7 +268,6 @@ export const chatApi = {
       queryWithContext = `${queryWithContext}\n\n${imgSummaries}`;
     }
 
-    const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(/\/+$/, "");
     const token = tokenStorage.get();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -281,7 +281,7 @@ export const chatApi = {
       const route = caseChatStreamRoute(payload.mode);
       const useWebResearch = route === "web-research";
       const endpoint = `/cases/${encodeURIComponent(caseId)}/${route}/stream`;
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         headers,
         body: JSON.stringify({
