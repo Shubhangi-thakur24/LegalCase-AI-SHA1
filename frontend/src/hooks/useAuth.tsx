@@ -167,25 +167,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
+  const refreshRuntimeFirebaseConfig = useCallback(async (): Promise<boolean> => {
+    if (isFirebaseConfigured()) {
+      initFirebase();
+      if (mounted.current) setFirebaseAvailable(true);
+      return true;
+    }
+    try {
+      const res = await apiRequest<{ configured?: boolean; config?: FirebaseConfig | null }>(
+        endpoints.firebaseConfig,
+        { auth: false },
+      );
+      if (!res?.configured || !res.config) return false;
+      setRuntimeFirebaseConfig(res.config);
+      initFirebase();
+      const configured = isFirebaseConfigured();
+      if (mounted.current) setFirebaseAvailable(configured);
+      return configured;
+    } catch {
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     if (isFirebaseConfigured()) return;
     let cancelled = false;
     (async () => {
-      try {
-        const res = await apiRequest<{ configured?: boolean; config?: FirebaseConfig | null }>(
-          endpoints.firebaseConfig,
-          { auth: false },
-        );
-        if (cancelled || !res?.configured || !res.config) return;
-        setRuntimeFirebaseConfig(res.config);
-        initFirebase();
-        if (mounted.current) setFirebaseAvailable(isFirebaseConfigured());
-      } catch {
-        // Best-effort runtime discovery when build-time VITE_FIREBASE_* is omitted.
+      const ok = await refreshRuntimeFirebaseConfig();
+      if (!cancelled && ok && mounted.current) {
+        setFirebaseAvailable(true);
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [refreshRuntimeFirebaseConfig]);
 
   useEffect(() => {
     const configured = isFirebaseConfigured();
@@ -247,7 +261,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithProvider = useCallback(async (provider: "google" | "apple", options?: { mode?: "login" | "register" }): Promise<AuthUser> => {
     if (!isFirebaseConfigured()) {
-      throw new ApiError("Firebase Authentication is not configured.", { status: 503, code: "service_unavailable" });
+      await refreshRuntimeFirebaseConfig();
+    }
+    if (!isFirebaseConfigured()) {
+      throw new ApiError(
+        "Google Sign-In is not configured on this deployment. Add VITE_FIREBASE_CONFIG (or FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID on the backend) and redeploy.",
+        { status: 503, code: "service_unavailable" },
+      );
     }
     let auth = getFirebaseAuth();
     if (!auth) auth = initFirebase();
@@ -280,7 +300,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("authenticated");
     setNotice("none");
     return authUser;
-  }, []);
+  }, [refreshRuntimeFirebaseConfig]);
 
   const signOut = useCallback(async (options?: { expired?: boolean }) => {
     await run(() => authService.signOut());

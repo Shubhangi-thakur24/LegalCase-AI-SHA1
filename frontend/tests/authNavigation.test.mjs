@@ -23,14 +23,18 @@ test("landing sign-in and explore links target active guest routes", async () =>
 });
 
 test("firebase config supports JSON, individual VITE_FIREBASE_* vars, and trimmed apiClient base URL", async () => {
-  const [firebaseSrc, apiClientSrc, apiUrlSrc] = await Promise.all([
+  const [firebaseSrc, apiClientSrc, apiUrlSrc, loginFormSrc, registerFormSrc] = await Promise.all([
     read("../src/services/firebase.ts"),
     read("../src/services/apiClient.ts"),
     read("../src/utils/apiUrl.ts"),
+    read("../src/components/auth/forms/LoginForm.tsx"),
+    read("../src/components/auth/forms/RegisterForm.tsx"),
   ]);
   assert.match(firebaseSrc, /VITE_FIREBASE_CONFIG/);
   assert.match(firebaseSrc, /VITE_FIREBASE_API_KEY/);
   assert.match(firebaseSrc, /setRuntimeFirebaseConfig/);
   assert.match(apiClientSrc, /API_V1_BASE/);
   assert.match(apiUrlSrc, /\.trim\(\)/);
+  assert.doesNotMatch(loginFormSrc, /\{firebaseAvailable\s*&&/);
+  assert.doesNotMatch(registerFormSrc, /\{firebaseAvailable\s*&&/);
 });
