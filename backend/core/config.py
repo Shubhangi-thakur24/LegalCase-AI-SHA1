@@ -87,6 +87,13 @@ class Settings(BaseSettings):
     # Firebase Authentication configuration
     firebase_admin_credentials_path: str | None = None
     firebase_admin_project_id: str | None = None
+    firebase_api_key: str | None = None
+    firebase_auth_domain: str | None = None
+    firebase_project_id: str | None = None
+    firebase_storage_bucket: str | None = None
+    firebase_messaging_sender_id: str | None = None
+    firebase_app_id: str | None = None
+    firebase_measurement_id: str | None = None
     # Google OAuth / Identity configuration
     google_client_id: str | None = None
     google_project_id: str | None = None

@@ -406,6 +406,32 @@ async def login(
     )
 
 
+@router.get("/firebase-config")
+async def get_firebase_web_config():
+    """Return non-secret Firebase Web SDK config when configured in backend env."""
+    settings = get_settings()
+    api_key = (settings.firebase_api_key or "").strip()
+    auth_domain = (settings.firebase_auth_domain or "").strip()
+    project_id = (settings.firebase_project_id or settings.firebase_admin_project_id or "").strip()
+    if not (api_key and auth_domain and project_id):
+        return {"configured": False, "config": None}
+    config: dict[str, str] = {
+        "apiKey": api_key,
+        "authDomain": auth_domain,
+        "projectId": project_id,
+    }
+    optional_fields = {
+        "storageBucket": settings.firebase_storage_bucket,
+        "messagingSenderId": settings.firebase_messaging_sender_id,
+        "appId": settings.firebase_app_id,
+        "measurementId": settings.firebase_measurement_id,
+    }
+    for key, val in optional_fields.items():
+        if val and val.strip():
+            config[key] = val.strip()
+    return {"configured": True, "config": config}
+
+
 @router.post("/firebase-login", response_model=TokenResponse)
 @limiter.limit("15/minute")
 async def firebase_login(

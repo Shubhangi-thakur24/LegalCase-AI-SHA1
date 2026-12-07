@@ -1,4 +1,4 @@
-import { initializeApp, type FirebaseApp } from "firebase/app";
+import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   getAuth,
   type Auth,
@@ -16,31 +16,61 @@ export interface FirebaseConfig {
   apiKey: string;
   authDomain: string;
   projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
   measurementId?: string;
 }
 
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let initialized = false;
+let runtimeConfig: FirebaseConfig | null = null;
+
+function isValidFirebaseConfig(config: Partial<FirebaseConfig> | null | undefined): config is FirebaseConfig {
+  return Boolean(
+    config &&
+      typeof config.apiKey === "string" && config.apiKey.trim() &&
+      typeof config.authDomain === "string" && config.authDomain.trim() &&
+      typeof config.projectId === "string" && config.projectId.trim()
+  );
+}
+
+export function setRuntimeFirebaseConfig(config: FirebaseConfig | null): void {
+  runtimeConfig = isValidFirebaseConfig(config) ? config : null;
+  if (!auth) initialized = false;
+}
 
 export function getFirebaseConfig(): FirebaseConfig | null {
-  const raw = import.meta.env.VITE_FIREBASE_CONFIG;
-  if (!raw) return null;
-  try {
-    const config = JSON.parse(raw) as FirebaseConfig;
-    const required: (keyof FirebaseConfig)[] = [
-      "apiKey", "authDomain", "projectId", "storageBucket", "messagingSenderId", "appId",
-    ];
-    for (const key of required) {
-      if (!config[key]) return null;
+  if (isValidFirebaseConfig(runtimeConfig)) return runtimeConfig;
+
+  const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
+  const rawJson = (env.VITE_FIREBASE_CONFIG ?? "").trim();
+  if (rawJson) {
+    try {
+      const unwrapped =
+        (rawJson.startsWith("'") && rawJson.endsWith("'")) ||
+        (rawJson.startsWith('"') && rawJson.endsWith('"'))
+          ? rawJson.slice(1, -1).trim()
+          : rawJson;
+      const parsed = JSON.parse(unwrapped) as Partial<FirebaseConfig>;
+      if (isValidFirebaseConfig(parsed)) return parsed;
+    } catch {
+      // Fall through to individual VITE_FIREBASE_* variables.
     }
-    return config;
-  } catch {
-    return null;
   }
+
+  const readEnv = (key: string): string => (env[key] ?? "").trim();
+  const individual: FirebaseConfig = {
+    apiKey: readEnv("VITE_FIREBASE_API_KEY"),
+    authDomain: readEnv("VITE_FIREBASE_AUTH_DOMAIN"),
+    projectId: readEnv("VITE_FIREBASE_PROJECT_ID"),
+    storageBucket: readEnv("VITE_FIREBASE_STORAGE_BUCKET") || undefined,
+    messagingSenderId: readEnv("VITE_FIREBASE_MESSAGING_SENDER_ID") || undefined,
+    appId: readEnv("VITE_FIREBASE_APP_ID") || undefined,
+    measurementId: readEnv("VITE_FIREBASE_MEASUREMENT_ID") || undefined,
+  };
+  return isValidFirebaseConfig(individual) ? individual : null;
 }
 
 export function isFirebaseConfigured(): boolean {
@@ -51,7 +81,7 @@ export function initFirebase(): Auth | null {
   if (initialized && auth) return auth;
   const config = getFirebaseConfig();
   if (!config) { initialized = true; return null; }
-  app = initializeApp(config);
+  app = getApps().length > 0 ? getApp() : initializeApp(config);
   auth = getAuth(app);
   initialized = true;
   return auth;
