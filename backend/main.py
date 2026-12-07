@@ -291,6 +291,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 _is_production = settings.environment == "production"
 
 app = FastAPI(
+    telemetry={"tracing": False, "metrics": False, "logs": False},
     title=settings.app_name,
     description="LegalCase AI: Explainable Bilingual Multi-Agent Legal Intelligence Platform",
     version="0.1.0",
@@ -313,7 +314,7 @@ app.add_exception_handler(
 # Middleware stack (executed in reverse order: RequestID -> Logging -> Auth -> SlowAPI -> CORS)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
+    allow_origins=settings.allowed_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -348,6 +348,27 @@ class Settings(BaseSettings):
     def DATABASE_URL(self) -> str:
         return self.database_url
 
+    @property
+    def allowed_cors_origins(self) -> list[str]:
+        """Normalized explicit origins allowed for CORS and CSRF checks."""
+        origins: list[str] = []
+        seen: set[str] = set()
+        candidates = [
+            origin.strip().rstrip("/")
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
+        frontend_origin = (self.frontend_base_url or "").strip().rstrip("/")
+        if frontend_origin.startswith(("http://", "https://")):
+            candidates.append(frontend_origin)
+        if self.environment == "production":
+            candidates.append("https://legalcase-ai.shubhangithakur2404.workers.dev")
+        for candidate in candidates:
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                origins.append(candidate)
+        return origins
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # type: ignore[call-arg]

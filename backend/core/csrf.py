@@ -48,11 +48,7 @@ def validate_csrf(request: Request) -> None:
             )
         return
 
-    allowed_origins = {
-        origin.strip().rstrip("/")
-        for origin in settings.cors_origins.split(",")
-        if origin.strip()
-    }
+    allowed_origins = set(settings.allowed_cors_origins)
 
     origin = request.headers.get("origin")
     cookie_token = request.cookies.get("csrf_token")
