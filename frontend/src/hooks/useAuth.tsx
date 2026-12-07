@@ -33,6 +33,8 @@ import {
   signInWithGoogle,
   isFirebaseConfigured,
   getFirebaseAuth,
+  setRuntimeFirebaseConfig,
+  type FirebaseConfig,
 } from "@/services/firebase";
 
 export type ServiceNotice = "none" | "unreachable" | "storage" | "firebase_unconfigured";
@@ -163,6 +165,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       try { await handleFirebaseRedirect(); } catch { /* best-effort */ }
     })();
+  }, []);
+
+  useEffect(() => {
+    if (isFirebaseConfigured()) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiRequest<{ configured?: boolean; config?: FirebaseConfig | null }>(
+          endpoints.firebaseConfig,
+          { auth: false },
+        );
+        if (cancelled || !res?.configured || !res.config) return;
+        setRuntimeFirebaseConfig(res.config);
+        initFirebase();
+        if (mounted.current) setFirebaseAvailable(isFirebaseConfigured());
+      } catch {
+        // Best-effort runtime discovery when build-time VITE_FIREBASE_* is omitted.
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {

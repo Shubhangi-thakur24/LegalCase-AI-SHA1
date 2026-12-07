@@ -1,8 +1,9 @@
-const rawBase = (
+const rawEnv = (
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
-  "/api/v1"
-).replace(/\/+$/, "");
+  ""
+).trim();
+const rawBase = (rawEnv || "/api/v1").replace(/\/+$/, "");
 
 export const API_V1_BASE = rawBase.endsWith("/api/v1")
   ? rawBase

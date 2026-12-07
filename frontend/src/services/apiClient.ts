@@ -1,3 +1,4 @@
+import { API_V1_BASE } from "@/utils/apiUrl";
 import { tokenStorage } from "./tokenStorage";
 import { acceptLanguageHeader } from "./preferences";
 import type { AuthErrorCode } from "@/types/auth";
@@ -6,11 +7,11 @@ import type { AuthErrorCode } from "@/types/auth";
  * Thin HTTP client for the LegalCase FastAPI backend.
  *
  * There is no mock transport here: every call is a real `fetch` against
- * `VITE_API_BASE_URL` (default `/api`). When the backend is not running the calls
+ * `VITE_API_BASE_URL` (normalized to `/api/v1`). When the backend is not running the calls
  * fail and the UI surfaces that failure honestly.
  */
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "");
+const BASE_URL = API_V1_BASE;
 
 export function uploadAvatar(file: File, onProgress: (percent: number) => void): Promise<{ avatar_url: string }> {
   return new Promise((resolve, reject) => {
@@ -277,6 +278,7 @@ const AUTH_BASE = "/auth";
 export const endpoints = {
   login: `${AUTH_BASE}/login`,
   register: `${AUTH_BASE}/register`,
+  firebaseConfig: `${AUTH_BASE}/firebase-config`,
   firebaseLogin: `${AUTH_BASE}/firebase-login`,
   refresh: `${AUTH_BASE}/refresh`,
   logout: `${AUTH_BASE}/logout`,
