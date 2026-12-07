@@ -84,7 +84,6 @@ export function LoginForm({ intended }: LoginFormProps) {
     signInWithProvider,
     dismissNotice,
     toAuthError,
-    firebaseAvailable,
   } = useAuth();
 
   const location = useLocation();
@@ -300,54 +299,52 @@ export function LoginForm({ intended }: LoginFormProps) {
           </p>
         </header>
 
-        {firebaseAvailable && (
-          <div className="mb-5">
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={isBusy}
-              aria-busy={socialLoading || undefined}
-              className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {socialLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <GoogleMark />
-              )}
-              <span>Continue with Google</span>
-            </button>
-
-            <p className="mt-1.5 text-center text-[11px] text-muted">
-              Verified Google accounts are automatically provisioned.
-            </p>
-
-            {socialError && (
-              <div className="mt-3">
-                <AuthAlert
-                  tone="error"
-                  show
-                  title="Google sign-in failed"
-                  id="social-error"
-                >
-                  {socialError}
-                  <button
-                    type="button"
-                    onClick={() => setSocialError(null)}
-                    className="mt-2 block text-sm font-semibold underline underline-offset-4"
-                  >
-                    Dismiss
-                  </button>
-                </AuthAlert>
-              </div>
+        <div className="mb-5">
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={isBusy}
+            aria-busy={socialLoading || undefined}
+            className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {socialLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <GoogleMark />
             )}
+            <span>Continue with Google</span>
+          </button>
 
-            <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
-              <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
-              <span>or continue with email</span>
-              <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
+          <p className="mt-1.5 text-center text-[11px] text-muted">
+            Verified Google accounts are automatically provisioned.
+          </p>
+
+          {socialError && (
+            <div className="mt-3">
+              <AuthAlert
+                tone="error"
+                show
+                title="Google sign-in failed"
+                id="social-error"
+              >
+                {socialError}
+                <button
+                  type="button"
+                  onClick={() => setSocialError(null)}
+                  className="mt-2 block text-sm font-semibold underline underline-offset-4"
+                >
+                  Dismiss
+                </button>
+              </AuthAlert>
             </div>
+          )}
+
+          <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
+            <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
+            <span>or continue with email</span>
+            <span className="h-px flex-1 bg-line-soft" aria-hidden="true" />
           </div>
-        )}
+        </div>
 
         <form
           onSubmit={handleSubmit(onSubmit)}

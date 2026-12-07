@@ -27,7 +27,6 @@ function GoogleMark() {
 export function RegisterForm({ onLogin }: RegisterFormProps) {
   const {
     signUp,
-    firebaseAvailable,
     signInWithProvider,
     status,
     user,
@@ -149,37 +148,35 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         <p className="mt-2 text-sm leading-6 text-muted">Create an account to organize documents and explore evidence-backed legal research.</p>
       </header>
 
-      {firebaseAvailable && (
-        <>
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={socialLoading || isSubmitting}
-            className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {socialLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <GoogleMark />}
-            Continue with Google
-          </button>
-          {socialError && (
-            <AuthAlert tone="error" show title="Google sign-in failed" id="register-social-error">
-              {socialError}
-              <div className="mt-2 flex items-center gap-3">
-                <Link to="/login" className="text-sm font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">
-                  Sign In instead
-                </Link>
-                <button type="button" onClick={() => setSocialError(null)} className="text-sm font-semibold underline underline-offset-4 text-muted hover:text-ink">
-                  Dismiss
-                </button>
-              </div>
-            </AuthAlert>
-          )}
-          <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
-            <span className="h-px flex-1 bg-line-soft" />
-            <span>or register with email</span>
-            <span className="h-px flex-1 bg-line-soft" />
-          </div>
-        </>
-      )}
+      <>
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={socialLoading || isSubmitting}
+          className="flex min-h-11 w-full items-center justify-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-2.5 text-sm font-medium text-ink transition hover:border-brass/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/40 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {socialLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <GoogleMark />}
+          Continue with Google
+        </button>
+        {socialError && (
+          <AuthAlert tone="error" show title="Google sign-in failed" id="register-social-error">
+            {socialError}
+            <div className="mt-2 flex items-center gap-3">
+              <Link to="/login" className="text-sm font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">
+                Sign In instead
+              </Link>
+              <button type="button" onClick={() => setSocialError(null)} className="text-sm font-semibold underline underline-offset-4 text-muted hover:text-ink">
+                Dismiss
+              </button>
+            </div>
+          </AuthAlert>
+        )}
+        <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.15em] text-muted">
+          <span className="h-px flex-1 bg-line-soft" />
+          <span>or register with email</span>
+          <span className="h-px flex-1 bg-line-soft" />
+        </div>
+      </>
 
       <AuthAlert tone="error" show={Boolean(formError)} title={formError?.title}>
         {formError?.detail}
