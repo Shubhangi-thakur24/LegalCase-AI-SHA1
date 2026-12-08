@@ -24,11 +24,12 @@ else:
     if not is_local:
         connect_args["ssl"] = "require"
 
-# Strip ssl/sslmode from URL query to avoid asyncpg treating them as unsupported server runtime parameters
+# Strip query parameters unsupported by asyncpg (e.g. ssl, sslmode, pgbouncer, channel_binding)
 database_url = settings.database_url
-if "?" in database_url and ("ssl=" in database_url or "sslmode=" in database_url):
+if "?" in database_url:
     from urllib.parse import parse_qsl, urlencode, urlunparse
-    query_params = [(k, v) for k, v in parse_qsl(parsed.query) if k not in ("ssl", "sslmode")]
+    _strip_params = {"ssl", "sslmode", "pgbouncer", "channel_binding", "connect_timeout"}
+    query_params = [(k, v) for k, v in parse_qsl(parsed.query) if k.lower() not in _strip_params]
     database_url = urlunparse(parsed._replace(query=urlencode(query_params)))
 
 engine_kwargs = {
