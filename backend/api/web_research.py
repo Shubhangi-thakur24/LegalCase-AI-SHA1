@@ -92,6 +92,19 @@ def get_cached_registry() -> ConnectorRegistry:
     return _CACHED_REGISTRY
 
 
+def _effective_registry(search_sources: Optional[list[str]]) -> ConnectorRegistry:
+    registry = get_cached_registry()
+    if search_sources == ["tavily"]:
+        tavily = registry.get("tavily")
+        in_cooldown = bool(tavily and hasattr(tavily, "_in_cooldown") and tavily._in_cooldown())
+        has_key = bool(tavily and hasattr(tavily, "_resolve_api_key") and tavily._resolve_api_key())
+        if tavily is not None and has_key and not in_cooldown:
+            scoped = ConnectorRegistry()
+            scoped.register(tavily)
+            return scoped
+    return registry
+
+
 @router.post(
     "/{case_id}/web-research",
     response_model=WebResearchResponse,
@@ -171,12 +184,7 @@ async def web_research_case(
         logger.warning("The language model is not configured: %s", exc)
         llm = None
 
-    registry = get_cached_registry()
-    if payload.search_sources == ["tavily"]:
-        tavily = registry.get("tavily")
-        registry = ConnectorRegistry()
-        if tavily is not None:
-            registry.register(tavily)
+    registry = _effective_registry(payload.search_sources)
     validator = CitationValidator(registry)
 
     khoj = Khoj(
@@ -420,12 +428,7 @@ def _stream_web_research(
             logger.warning("The language model is not configured: %s", exc)
             llm = None
 
-        registry = get_cached_registry()
-        if payload.search_sources == ["tavily"]:
-            tavily = registry.get("tavily")
-            registry = ConnectorRegistry()
-            if tavily is not None:
-                registry.register(tavily)
+        registry = _effective_registry(payload.search_sources)
         validator = CitationValidator(registry)
         khoj = Khoj(llm=llm, research_service=research_service) if research_service else None
         orchestrator = WebResearchOrchestrator(

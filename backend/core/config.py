@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     # Firebase Authentication configuration
     firebase_admin_credentials_path: str | None = None
     firebase_admin_project_id: str | None = None
+    firebase_client_email: str | None = None
+    firebase_private_key: str | None = None
     firebase_api_key: str | None = None
     firebase_auth_domain: str | None = None
     firebase_project_id: str | None = None

@@ -25,13 +25,29 @@ def initialize_firebase_admin() -> None:
 
         settings = get_settings()
         creds_path = getattr(settings, "firebase_admin_credentials_path", None) or ""
-        project_id = (getattr(settings, "firebase_admin_project_id", None) or "").strip()
+        project_id = (
+            getattr(settings, "firebase_admin_project_id", None)
+            or getattr(settings, "firebase_project_id", None)
+            or ""
+        ).strip()
+        client_email = (getattr(settings, "firebase_client_email", None) or "").strip()
+        private_key = (getattr(settings, "firebase_private_key", None) or "").strip()
 
         if creds_path and os.path.exists(creds_path):
             # Server-side service account credentials (never in frontend).
             cred = credentials.Certificate(creds_path)
             options = {"projectId": project_id} if project_id else None
             _app = firebase_admin.initialize_app(cred, options)
+        elif client_email and private_key and project_id:
+            normalized_key = private_key.replace("\\n", "\n")
+            cred = credentials.Certificate({
+                "type": "service_account",
+                "project_id": project_id,
+                "client_email": client_email,
+                "private_key": normalized_key,
+                "token_uri": "https://oauth2.googleapis.com/token",
+            })
+            _app = firebase_admin.initialize_app(cred, {"projectId": project_id})
         else:
             gac = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
             # In testing or development without explicit credentials, don't block on metadata server timeout
@@ -61,7 +77,11 @@ def get_firebase_app() -> firebase_admin.App:
 def _verify_firebase_claims(id_token: str) -> dict:
     """Verify a Firebase ID token against the configured project and return claims."""
     settings = get_settings()
-    expected_project = (getattr(settings, "firebase_admin_project_id", None) or "").strip()
+    expected_project = (
+        getattr(settings, "firebase_admin_project_id", None)
+        or getattr(settings, "firebase_project_id", None)
+        or ""
+    ).strip()
     if not expected_project:
         raise ValueError("Firebase project ID is not configured")
 

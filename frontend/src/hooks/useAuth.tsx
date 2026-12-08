@@ -295,7 +295,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatar_url: rawUser.avatar_url ?? result.photoURL,
       is_verified: rawUser.is_verified ?? rawUser.email_verified ?? result.emailVerified,
     });
-    authUser.isNewUser = true;
+    authUser.isNewUser = Boolean(rawUser.is_new_user ?? rawUser.isNewUser);
     setUser(authUser);
     setStatus("authenticated");
     setNotice("none");

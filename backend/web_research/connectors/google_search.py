@@ -108,35 +108,39 @@ class GoogleSearchConnector(SearchConnector):
 
         def _run_sync() -> tuple[list[SearchResult], list[str]]:
             client = genai.Client(api_key=api_key)
-            configured_model = getattr(get_settings(), "gemini_model", None) or "gemini-2.5-flash"
-            model_name = "gemini-2.5-flash" if configured_model == "gemini-flash-latest" else configured_model
+            configured_model = (getattr(get_settings(), "gemini_model", None) or "").strip()
+            if configured_model in {"", "gemini-flash-latest", "gemini-2.5-flash"}:
+                configured_model = "gemini-3.5-flash-lite"
             prompt = (
                 "Search Indian legal authorities (Supreme Court of India, High Courts, "
                 "India Code, Indian Kanoon, Constitution of India, BNS/BNSS/BSA, IPC/CrPC/IEA) "
                 f"for: {query}\n"
                 "Provide a concise grounded summary citing the retrieved sources."
             )
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        tools=[types.Tool(google_search=types.GoogleSearch())],
-                        temperature=0.1,
-                    ),
-                )
-            except Exception as exc:
-                if model_name != "gemini-2.5-flash" and ("404" in str(exc) or "NOT_FOUND" in str(exc)):
+            models_to_try = [configured_model]
+            for fallback_model in ("gemini-3.5-flash-lite", "gemini-3.6-flash"):
+                if fallback_model not in models_to_try:
+                    models_to_try.append(fallback_model)
+            response = None
+            last_exc: Exception | None = None
+            for candidate_model in models_to_try:
+                try:
                     response = client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model=candidate_model,
                         contents=prompt,
                         config=types.GenerateContentConfig(
                             tools=[types.Tool(google_search=types.GoogleSearch())],
                             temperature=0.1,
                         ),
                     )
-                else:
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if "404" in str(exc) or "NOT_FOUND" in str(exc):
+                        continue
                     raise
+            if response is None and last_exc is not None:
+                raise last_exc
 
             candidates = getattr(response, "candidates", None) or []
             if not candidates:
