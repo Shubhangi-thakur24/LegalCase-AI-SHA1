@@ -99,7 +99,7 @@ def test_firebase_admin_initializes_from_client_email_and_private_key(monkeypatc
             firebase_admin_project_id=None,
             firebase_project_id="my-proj-id",
             firebase_client_email="firebase-adminsdk@my-proj-id.iam.gserviceaccount.com",
-            firebase_private_key="-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n",
+            firebase_private_key="line-one\\nline-two\\n",
             environment="production",
         ),
     )
