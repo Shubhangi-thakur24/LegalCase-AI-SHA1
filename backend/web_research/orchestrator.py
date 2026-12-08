@@ -485,6 +485,18 @@ class WebResearchOrchestrator(BaseAgent):
         for name, (hits, conn_warnings) in per_connector.items():
             warnings.extend(conn_warnings)
             all_hits.extend(hits)
+
+        if not all_hits and list(per_connector.keys()) == ["tavily"]:
+            from backend.web_research.bootstrap import build_registry
+
+            fallback_registry = build_registry()
+            fallback_registry._connectors.pop("tavily", None)
+            if fallback_registry.all_names():
+                fallback_results = await fallback_registry.search_all(query, top_k=max(1, min(top_k, 20)))
+                for name, (hits, conn_warnings) in fallback_results.items():
+                    if hits:
+                        all_hits.extend(hits)
+                    warnings.extend(conn_warnings)
         # Deduplicate by URL.
         seen_urls: set[str] = set()
         unique: list[SearchResult] = []

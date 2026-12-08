@@ -106,7 +106,23 @@ async def refresh_news() -> bool:
             if warnings and not found:
                 logger.warning("Legal news Tavily query returned no results (%s).", category)
         if not hits:
-            raise RuntimeError("Tavily returned no legal news results")
+            from backend.web_research.connectors.duckduckgo import DuckDuckGoConnector
+            from backend.web_research.connectors.google_search import GoogleSearchConnector
+
+            for fallback in (GoogleSearchConnector(enabled=True), DuckDuckGoConnector(enabled=True)):
+                fb_results = await asyncio.gather(
+                    *(asyncio.wait_for(fallback.search(query, top_k=6), timeout=20) for query in QUERIES.values()),
+                    return_exceptions=True,
+                )
+                for category, result in zip(QUERIES, fb_results):
+                    if isinstance(result, Exception):
+                        continue
+                    found, _ = result
+                    hits.extend((hit, category) for hit in found)
+                if hits:
+                    break
+        if not hits:
+            raise RuntimeError("No live legal news results available from search providers")
         async with SessionLocal() as db:
             server_encoding = (await db.scalar(text("SHOW server_encoding")) or "UTF8").upper()
             text_encoding = POSTGRES_ENCODINGS.get(server_encoding, "utf-8")

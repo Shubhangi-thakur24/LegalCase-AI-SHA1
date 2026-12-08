@@ -604,23 +604,29 @@ async def _enrich_from_web(
 ) -> list[Dict[str, Any]]:
     """Use Tavily Search + DocumentResolutionService to populate live category results when DB is sparse."""
     settings = get_settings()
-    if not (settings.web_search_enabled and settings.tavily_api_key):
+    if not settings.web_search_enabled:
         return []
     from backend.services.document_resolution import DocumentResolutionService
+    from backend.web_research.connectors.duckduckgo import DuckDuckGoConnector
+    from backend.web_research.connectors.google_search import GoogleSearchConnector
     from backend.web_research.connectors.tavily_search import TavilySearchConnector
 
-    connector = TavilySearchConnector()
-    if not connector._resolve_api_key():
-        return []
-
     domain_scoped = category in {"supreme_court", "high_courts", "bare_acts"} or category in _ACT_SHORTCUTS
-    raw_hits, _ = await connector.search(
-        query,
-        top_k=min(max(limit, 4), 8),
-        prioritize_official=domain_scoped,
-    )
-    if not raw_hits and domain_scoped:
-        raw_hits, _ = await connector.search(query, top_k=min(max(limit, 4), 8), prioritize_official=False)
+    raw_hits = []
+    connector = TavilySearchConnector()
+    if connector._resolve_api_key():
+        raw_hits, _ = await connector.search(
+            query,
+            top_k=min(max(limit, 4), 8),
+            prioritize_official=domain_scoped,
+        )
+        if not raw_hits and domain_scoped:
+            raw_hits, _ = await connector.search(query, top_k=min(max(limit, 4), 8), prioritize_official=False)
+    if not raw_hits:
+        for fallback in (GoogleSearchConnector(enabled=True), DuckDuckGoConnector(enabled=True)):
+            raw_hits, _ = await fallback.search(query, top_k=min(max(limit, 4), 8))
+            if raw_hits:
+                break
     if not raw_hits:
         return []
 

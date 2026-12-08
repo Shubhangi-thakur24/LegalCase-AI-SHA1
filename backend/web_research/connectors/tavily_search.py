@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any, Optional
 
 from backend.core.config import get_settings
@@ -16,6 +17,28 @@ from backend.web_research.connectors.base import (
 from backend.web_research.security import default_timeout_seconds
 
 logger = logging.getLogger(__name__)
+_TAVILY_COOLDOWN_SECONDS = 300.0
+# Shared across connector instances: callers construct a new connector per request,
+# so instance-level state would never throttle repeated quota/403 failures.
+_cooldown_state: dict[str, Any] = {"until": 0.0, "reason": None}
+
+
+def _is_access_or_quota_error(exc: BaseException) -> bool:
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return any(
+        token in name or token in msg
+        for token in (
+            "forbiddenerror",
+            "invalidapikey",
+            "usagelimit",
+            "usage limit",
+            "unauthorized",
+            "403",
+            "401",
+            "exceeds your plan",
+        )
+    )
 
 
 _OFFICIAL_INDIAN_DOMAINS = [
@@ -56,14 +79,33 @@ class TavilySearchConnector(SearchConnector):
         self._api_key = api_key
 
     def _resolve_api_key(self) -> str:
-        if self._api_key:
-            return self._api_key.strip()
-        settings = get_settings()
-        return (
-            getattr(settings, "tavily_api_key", None)
+        raw = (
+            self._api_key
+            or getattr(get_settings(), "tavily_api_key", None)
             or os.getenv("TAVILY_API_KEY")
             or ""
         ).strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+            raw = raw[1:-1].strip()
+        return raw
+
+    def _in_cooldown(self) -> bool:
+        if _cooldown_state["until"] <= time.monotonic():
+            _cooldown_state["until"] = 0.0
+            _cooldown_state["reason"] = None
+            return False
+        return True
+
+    def _trip_cooldown(self, exc: BaseException) -> str:
+        reason = (
+            "Tavily access forbidden or plan quota exceeded (verify TAVILY_API_KEY and quota)."
+            if _is_access_or_quota_error(exc)
+            else f"Tavily search error: {type(exc).__name__}"
+        )
+        if _is_access_or_quota_error(exc):
+            _cooldown_state["until"] = time.monotonic() + _TAVILY_COOLDOWN_SECONDS
+            _cooldown_state["reason"] = reason
+        return reason
 
     async def search(
         self,
@@ -78,6 +120,8 @@ class TavilySearchConnector(SearchConnector):
         api_key = self._resolve_api_key()
         if not api_key:
             return [], ["TAVILY_API_KEY is not configured."]
+        if self._in_cooldown():
+            return [], [_cooldown_state["reason"] or "Tavily temporarily unavailable."]
 
         try:
             import asyncio
@@ -127,7 +171,10 @@ class TavilySearchConnector(SearchConnector):
             warnings: list[str] = []
             for resp in responses:
                 if isinstance(resp, Exception):
-                    warnings.append(f"Tavily search error: {type(resp).__name__}")
+                    logger.warning("Tavily search failed (%s): %s", type(resp).__name__, resp)
+                    msg = self._trip_cooldown(resp)
+                    if msg not in warnings:
+                        warnings.append(msg)
                     continue
                 for item in resp.get("results") or []:
                     url = str(item.get("url") or "").strip()
@@ -145,10 +192,10 @@ class TavilySearchConnector(SearchConnector):
                             raw={"score": item.get("score"), "request_id": resp.get("request_id"), "images": item.get("images") or []},
                         )
                     )
-            return results[: max_res * 2], warnings if not results else []
+            return results[: max_res * 2], warnings
         except Exception as exc:
-            logger.warning("Tavily search failed: %s", exc)
-            return [], [f"Tavily search error: {type(exc).__name__}"]
+            logger.warning("Tavily search failed (%s): %s", type(exc).__name__, exc)
+            return [], [self._trip_cooldown(exc)]
 
     async def fetch(self, url: str) -> FetchResult:
         now = self.now_iso()
@@ -193,10 +240,16 @@ class TavilySearchConnector(SearchConnector):
 
     async def health(self) -> ConnectorHealth:
         api_key = self._resolve_api_key()
-        available = bool(self.enabled and api_key)
+        in_cooldown = self._in_cooldown()
+        available = bool(self.enabled and api_key and not in_cooldown)
+        failure_reason = (
+            _cooldown_state["reason"]
+            if in_cooldown
+            else (None if available else "TAVILY_API_KEY is not configured or connector is disabled.")
+        )
         return ConnectorHealth(
             name=self.name,
             available=available,
             last_checked=self.now_iso(),
-            failure_reason=None if available else "TAVILY_API_KEY is not configured or connector is disabled.",
+            failure_reason=failure_reason,
         )

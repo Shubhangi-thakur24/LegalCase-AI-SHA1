@@ -288,9 +288,10 @@ async def register(
         rec.consumed_at = now
         verified_phone = rec.phone
 
+    hashed_pw = await asyncio.to_thread(hash_password, payload.password)
     user = User(
         email=email,
-        password_hash=hash_password(payload.password),
+        password_hash=hashed_pw,
         full_name=payload.full_name,
         role="USER",
         phone=verified_phone,
@@ -350,7 +351,7 @@ async def login(
     )
 
     stored_hash = user.password_hash if user is not None else None
-    password_valid = verify_password(payload.password, stored_hash)
+    password_valid = await asyncio.to_thread(verify_password, payload.password, stored_hash)
 
     if user is None or not password_valid:
         raise HTTPException(
@@ -450,7 +451,7 @@ async def firebase_login(
         )
 
     try:
-        claims = verify_firebase_id_token(id_token)
+        claims = await asyncio.to_thread(verify_firebase_id_token, id_token)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -655,7 +656,12 @@ async def refresh_access_token(
         await db.commit()
         return _refresh_unauthorized_response()
 
-    if session.expires_at <= now:
+    expires_at = (
+        session.expires_at
+        if session.expires_at.tzinfo is not None
+        else session.expires_at.replace(tzinfo=timezone.utc)
+    )
+    if expires_at <= now:
         session.revoked_at = now
         await db.commit()
         return _refresh_unauthorized_response()
@@ -1189,7 +1195,7 @@ async def firebase_phone_verify(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID token is required")
 
     try:
-        phone = verify_firebase_phone_token(id_token)
+        phone = await asyncio.to_thread(verify_firebase_phone_token, id_token)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from None
 
