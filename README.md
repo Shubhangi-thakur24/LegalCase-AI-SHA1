@@ -50,7 +50,7 @@
   <img src="assets/readme/architecture.svg" alt="High-level LegalCase-AI architecture diagram" width="100%" />
 </p>
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 LegalCase-AI/
@@ -79,7 +79,7 @@ LegalCase-AI/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Shubhangi-thakur24/LegalCase-AI.git
+git clone https://github.com/Shubhangi-thakur24/LegalCase-AI-SHA1.git
 cd LegalCase-AI
 ```
 
@@ -143,15 +143,6 @@ pytest
 npm run build
 npm run typecheck
 ```
-
-##  Documentation
-
-- [API endpoints](docs/api-endpoints.md)
-- [Multi-agent architecture](docs/MULTI_AGENT_ARCHITECTURE.md)
-- [Document encryption](docs/DOCUMENT_ENCRYPTION.md)
-- [Firebase setup](docs/FIREBASE_SETUP.md)
-- [Legal evidence protocol](docs/LEGAL_EVIDENCE_PROTOCOL.md)
-
 ##  Security and Privacy
 
 Legal documents may contain sensitive information. Do not upload confidential material to a public deployment unless you have appropriate authorization, encryption, access controls, and data-retention policies in place. Never commit API keys, passwords, or production secrets.
