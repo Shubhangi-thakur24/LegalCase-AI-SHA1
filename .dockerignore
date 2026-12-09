@@ -9,6 +9,9 @@ env
 .env.*
 !.env.example
 !.env.*.example
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
 
 # Python caches & tests
 **/__pycache__
@@ -41,7 +44,11 @@ backups
 .superpowers
 
 # Heavy local models, datasets & runtime storage (mounted or fetched at runtime)
-ml
+ml/*
+!ml/models/
+ml/models/*
+!ml/models/legal_ner/
+!ml/models/legal_ner/**
 storage
 private_storage
 data

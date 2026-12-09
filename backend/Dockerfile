@@ -76,6 +76,7 @@ COPY --from=builder /opt/venv /opt/venv
 
 COPY alembic.ini ./
 COPY backend/ ./backend/
+COPY ml/models/legal_ner/ ./ml/models/legal_ner/
 COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && \
     mkdir -p /app/storage /app/private_storage /app/data && \
