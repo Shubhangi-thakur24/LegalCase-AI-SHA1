@@ -6,6 +6,6 @@ main :where(.grid) > * {
   min-width: 0;
 }
 
-main :where(.grid) > :where([class*="rounded"][class*="border"]) {
+main :where(.grid) > :where([class*="rounded"][class*="border"]):not(button, a, input, select, textarea, [class*="fixed"], [class*="sticky"], [class*="absolute"]) {
   height: 100%;
 }

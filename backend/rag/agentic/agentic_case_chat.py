@@ -533,6 +533,7 @@ class AgenticCaseChatService:
         )
         
         streamed = False
+        streamed_parts: list[str] = []
         if self.llm is not None and hasattr(self.llm, "stream_with_messages"):
             try:
                 async for chunk in self.llm.stream_with_messages(
@@ -545,6 +546,7 @@ class AgenticCaseChatService:
                 ):
                     if chunk:
                         streamed = True
+                        streamed_parts.append(chunk)
                         yield ("token", chunk)
             except Exception as stream_err:
                 logger.warning("Streaming LLM generation failed: %s. Engaging dynamic fallback.", stream_err)
@@ -561,7 +563,9 @@ class AgenticCaseChatService:
                 )
                 if isinstance(full_ans, str) and full_ans.strip():
                     streamed = True
-                    yield ("token", full_ans.strip())
+                    clean_full = full_ans.strip()
+                    streamed_parts.append(clean_full)
+                    yield ("token", clean_full)
             except Exception as gen_err:
                 logger.warning("Fallback non-streaming LLM generation failed: %s", gen_err)
         
@@ -572,8 +576,15 @@ class AgenticCaseChatService:
                 language=language,
                 intent=analysis.intent,
             )
+            streamed_parts.append(answer)
             yield ("token", answer)
         
+        verified_cites = CitationVerifier.verify("".join(streamed_parts), selected_citations)
+        yield ("agent_step", {
+            "step": "verified_citations",
+            "language": analysis.language,
+            "evidence_count": len(verified_cites) if verified_cites else len(selected_citations),
+        })
         suggested_queries = self._build_document_linked_queries(
             query=normalized_query,
             evidence=selected_citations,

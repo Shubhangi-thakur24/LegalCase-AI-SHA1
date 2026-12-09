@@ -164,3 +164,5 @@ private_storage/
 claude-seo/
 backups/
 tests/
+.vercel
+.env*

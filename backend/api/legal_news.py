@@ -48,7 +48,7 @@ def _needs_refresh(articles: list, state: LegalNewsRefresh | None, now: datetime
         return False
     if not retry and not articles and state and state.last_error_at and now - state.last_error_at < RETRY_COOLDOWN:
         return False
-    return not articles or not state or not state.last_success_at or now - state.last_success_at >= REFRESH_INTERVAL
+    return not articles or not state or not state.last_success_at or now - state.last_success_at > REFRESH_INTERVAL
 
 
 async def refresh_if_needed() -> None:

@@ -246,11 +246,16 @@ async def _check_elevenlabs_free_plan(settings) -> None:
         return
 
     try:
-        async with httpx.AsyncClient(timeout=settings.elevenlabs_timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(float(settings.elevenlabs_timeout_seconds), connect=8.0)) as client:
             response = await client.get(
                 "https://api.elevenlabs.io/v1/user/subscription",
                 headers={"xi-api-key": settings.elevenlabs_api_key},
             )
+        if response.status_code in (401, 403):
+            # Scoped keys with speech_to_text permission lack user_read; allow STT directly.
+            logger.warning("ElevenLabs subscription check skipped (%s); proceeding with STT.", response.status_code)
+            _subscription_cache[settings.elevenlabs_api_key] = (now + 300.0, True)
+            return
         response.raise_for_status()
         subscription = response.json()
     except (httpx.HTTPError, ValueError) as exc:

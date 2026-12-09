@@ -183,9 +183,12 @@ async def _run_analysis(
             "The analysis could not be completed.",
         )
 
+        from backend.agents.events import event_bus
+
         try:
             active_llm = llm or _get_llm()
             case_uuid = UUID(str(case_id))
+            await event_bus.publish(case_id, {"type": "analysis_started", "case_id": case_id, "language": language})
 
             context = AgentContext(
                 user_id=user_id,
@@ -234,6 +237,7 @@ async def _run_analysis(
                 },
             )
 
+            await event_bus.publish(case_id, {"type": "analysis_orchestrating", "case_id": case_id, "language": language})
             result = await CaseAnalysisOrchestrator().run(agent_input, context)
 
             if result.status.value == "failed":
@@ -269,6 +273,7 @@ async def _run_analysis(
                                 dr.normalized_text or dr.raw_text or ""
                             )
 
+                    await event_bus.publish(case_id, {"type": "analysis_llm_extracting", "case_id": case_id, "language": language})
                     llm_analyzer = LLMCaseAnalyzer(llm=active_llm)
                     llm_analysis = await llm_analyzer.analyze(
                         case_title=case_context.get("case_title") or "Legal Matter",
@@ -276,6 +281,7 @@ async def _run_analysis(
                         case_number=case_context.get("case_number"),
                         documents_text=docs_text,
                         query=query,
+                        language=language,
                     )
                     if not isinstance(result.structured_data, dict):
                         result.structured_data = {}
@@ -294,6 +300,7 @@ async def _run_analysis(
                 status_value = STATUS_READY
 
             if status_value == STATUS_READY:
+                payload["language"] = language
                 payload = await _attach_similar_cases(
                     payload,
                     precedent_service=precedent_service,
@@ -324,6 +331,10 @@ async def _run_analysis(
                 row.status = status_value
                 row.result = payload
                 await session.commit()
+            await event_bus.publish(
+                case_id,
+                {"type": "analysis_complete" if status_value == STATUS_READY else "analysis_failed", "case_id": case_id, "language": language, "status": status_value},
+            )
         except Exception:
             logger.exception(
                 "Failed to update analysis status for %s", analysis_id
@@ -484,6 +495,7 @@ def _report_from_row(row: Analysis) -> Dict[str, Any]:
 async def get_case_analysis(
     request: Request,
     case_id: UUID,
+    language: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CaseAnalysisReportResponse:
@@ -496,15 +508,26 @@ async def get_case_analysis(
         allowed_roles={"VIEWER", "EDITOR"},
     )
 
-    row = await db.scalar(
-        select(Analysis)
-        .where(
-            Analysis.case_id == case_id,
-            Analysis.analysis_type == ANALYSIS_TYPE,
+    rows = (
+        await db.scalars(
+            select(Analysis)
+            .where(
+                Analysis.case_id == case_id,
+                Analysis.analysis_type == ANALYSIS_TYPE,
+            )
+            .order_by(Analysis.created_at.desc())
+            .limit(10)
         )
-        .order_by(Analysis.created_at.desc())
-        .limit(1)
-    )
+    ).all()
+    row = None
+    if rows:
+        if language:
+            row = next(
+                (r for r in rows if isinstance(r.result, dict) and r.result.get("language") == language),
+                None,
+            )
+        if row is None:
+            row = rows[0]
 
     if row is None:
         raise HTTPException(
@@ -558,7 +581,7 @@ async def start_case_analysis(
         .order_by(Analysis.created_at.desc())
         .limit(1)
     )
-    if pending is not None:
+    if pending is not None and (not isinstance(pending.result, dict) or pending.result.get("language", "en") == payload.language):
         return CaseAnalysisReportResponse.model_validate(
             _report_from_row(pending)
         )
@@ -643,7 +666,7 @@ async def start_case_analysis(
         user_id=user.id,
         analysis_type=ANALYSIS_TYPE,
         status=STATUS_PENDING,
-        result=None,
+        result={"language": payload.language},
     )
 
     try:

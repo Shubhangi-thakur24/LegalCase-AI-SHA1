@@ -293,8 +293,8 @@ async def list_cases(
     """List cases owned by or shared with the authenticated user, with search, status
     filtering, and pagination (`page`/`page_size` or legacy `limit`/`offset`)."""
 
-    effective_limit = page_size if page_size is not None else limit
-    effective_offset = (page - 1) * effective_limit if page is not None else offset
+    effective_limit = page_size if isinstance(page_size, int) else (limit if isinstance(limit, int) else 50)
+    effective_offset = (page - 1) * effective_limit if isinstance(page, int) else (offset if isinstance(offset, int) else 0)
 
     shared_case_ids = select(CaseAccess.case_id).where(
         CaseAccess.user_id == user.id,
@@ -311,10 +311,10 @@ async def list_cases(
             Case.security_level == "PUBLIC",
         )
     ]
-    if q and q.strip():
+    if isinstance(q, str) and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(or_(Case.title.ilike(like), Case.case_number.ilike(like)))
-    if status and status.strip():
+    if isinstance(status, str) and status.strip():
         # Case model only stores ACTIVE/ARCHIVED/CLOSED; an unrecognized status
         # (e.g. the frontend's "draft"/"under_review", which have no backend
         # equivalent today) simply matches zero cases rather than erroring.
@@ -927,6 +927,7 @@ async def stream_chat_with_case(
             not processed_documents and payload.mode == "all" and case_security_level != "PRIVATE"
         ):
             try:
+                yield f"event: agent_step\ndata: {json.dumps({'step': 'tavily_search_started', 'language': payload.language}, ensure_ascii=False)}\n\n"
                 from backend.api.web_research import web_research_case
                 from backend.schemas.web_research import WebResearchRequest
                 web_resp = await web_research_case(
@@ -940,6 +941,8 @@ async def stream_chat_with_case(
                     user=user,
                     db=db,
                 )
+                yield f"event: agent_step\ndata: {json.dumps({'step': 'tavily_search_completed', 'language': payload.language}, ensure_ascii=False)}\n\n"
+                yield f"event: agent_step\ndata: {json.dumps({'step': 'synthesis_started', 'language': payload.language}, ensure_ascii=False)}\n\n"
                 web_citations_payload = [
                     {
                         "id": f"W{i+1}",

@@ -132,6 +132,10 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
     kind: "footnote",
     content: "",
   });
+  const [showFindReplace, setShowFindReplace] = useState(false);
+  const [findTerm, setFindTerm] = useState("");
+  const [replaceTerm, setReplaceTerm] = useState("");
+  const [findMatchCount, setFindMatchCount] = useState<number | null>(null);
 
   // AI & Audit state
   const [aiBusy, setAiBusy] = useState(false);
@@ -210,6 +214,66 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
     const tr = editor.state.tr.setMeta("recomputePagination", true).setMeta("addToHistory", false);
     editor.view.dispatch(tr);
   }, [editor, resolvedDims]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
+        e.preventDefault();
+        setShowFindReplace(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const collectTextMatches = (needle: string): Array<{ from: number; to: number }> => {
+    if (!editor || !needle) return [];
+    const target = needle.toLowerCase();
+    const ranges: Array<{ from: number; to: number }> = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      const lower = node.text.toLowerCase();
+      let idx = lower.indexOf(target);
+      while (idx !== -1) {
+        ranges.push({ from: pos + idx, to: pos + idx + needle.length });
+        idx = lower.indexOf(target, idx + Math.max(1, needle.length));
+      }
+    });
+    return ranges;
+  };
+
+  const handleFindNext = () => {
+    if (!editor || !findTerm.trim()) return;
+    const matches = collectTextMatches(findTerm.trim());
+    setFindMatchCount(matches.length);
+    if (!matches.length) return;
+    const cursorTo = editor.state.selection.to;
+    const next = matches.find((m) => m.from >= cursorTo) || matches[0];
+    editor.chain().focus().setTextSelection(next).scrollIntoView().run();
+  };
+
+  const handleReplaceCurrent = () => {
+    if (!editor || !findTerm.trim()) return;
+    const { from, to } = editor.state.selection;
+    const selected = editor.state.doc.textBetween(from, to);
+    if (selected.toLowerCase() === findTerm.trim().toLowerCase()) {
+      editor.chain().focus().insertContentAt({ from, to }, replaceTerm).run();
+    }
+    handleFindNext();
+  };
+
+  const handleReplaceAll = () => {
+    if (!editor || !findTerm.trim()) return;
+    const matches = collectTextMatches(findTerm.trim());
+    setFindMatchCount(matches.length);
+    if (!matches.length) return;
+    const tr = editor.state.tr;
+    for (let i = matches.length - 1; i >= 0; i -= 1) {
+      tr.insertText(replaceTerm, matches[i].from, matches[i].to);
+    }
+    editor.view.dispatch(tr);
+    setFindMatchCount(0);
+  };
 
   // Load document from backend once per documentId
   const hydratedDocIdRef = useRef<string | null>(null);
@@ -1097,8 +1161,46 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
           onUploadImage={handleUploadImage}
           onInsertLink={() => setLinkDialog({ open: true, url: editor?.getAttributes("link").href || "https://" })}
           onInsertFootnote={(kind) => setNoteDialog({ open: true, kind, content: "" })}
+          onOpenFindReplace={() => setShowFindReplace((v) => !v)}
+          uiLanguage={language}
           onError={(msg) => setActionMessage({ type: "error", text: msg })}
         />
+        {showFindReplace && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper px-3 py-2 text-xs">
+            <input
+              type="text"
+              value={findTerm}
+              onChange={(e) => { setFindTerm(e.target.value); setFindMatchCount(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleFindNext(); } }}
+              placeholder={language === "hi" ? "दस्तावेज़ में खोजें…" : "Find in document…"}
+              className="rounded border border-line bg-white px-2.5 py-1 text-ink"
+            />
+            <input
+              type="text"
+              value={replaceTerm}
+              onChange={(e) => setReplaceTerm(e.target.value)}
+              placeholder={language === "hi" ? "इससे बदलें…" : "Replace with…"}
+              className="rounded border border-line bg-white px-2.5 py-1 text-ink"
+            />
+            <button type="button" onClick={handleFindNext} className="rounded border border-line bg-white px-2.5 py-1 font-medium text-ink hover:bg-ivory">
+              {language === "hi" ? "अगला खोजें" : "Find Next"}
+            </button>
+            <button type="button" onClick={handleReplaceCurrent} className="rounded border border-line bg-white px-2.5 py-1 font-medium text-ink hover:bg-ivory">
+              {language === "hi" ? "बदलें" : "Replace"}
+            </button>
+            <button type="button" onClick={handleReplaceAll} className="rounded border border-brass/50 bg-copper-soft/50 px-2.5 py-1 font-semibold text-courtroom hover:bg-copper-soft">
+              {language === "hi" ? "सभी बदलें" : "Replace All"}
+            </button>
+            {findMatchCount !== null && (
+              <span className="text-muted">
+                {findMatchCount} {language === "hi" ? "परिणाम" : "matches"}
+              </span>
+            )}
+            <button type="button" onClick={() => setShowFindReplace(false)} aria-label="Close find and replace" className="ml-auto rounded p-1 text-muted hover:bg-ivory">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Workspace: Paginated Canvas + Legal AI Sidebar */}
@@ -1210,7 +1312,8 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
 
             {/* Single Continuous Tiptap Document Surface */}
             <div
-              className="relative z-10"
+              lang={language === "hi" ? "hi" : "en"}
+              className={`relative z-10 ${language === "hi" ? "font-notosans leading-relaxed" : ""}`}
               style={{
                 width: `${resolvedDims.pageWidthPx}px`,
                 minHeight: `${totalCanvasHeight}px`,

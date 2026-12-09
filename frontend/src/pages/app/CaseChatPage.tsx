@@ -634,6 +634,11 @@ export default function CaseChatPage() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (messages.length) setShowScrollBottom(true);
+    else setShowScrollBottom(false);
+  }, [messages.length]);
+
   // Textarea auto-resize
   useEffect(() => {
     if (textareaRef.current) {
@@ -644,14 +649,6 @@ export default function CaseChatPage() {
       )}px`;
     }
   }, [draft]);
-
-  // Auto-scroll when new messages arrive or when stream continues
-  useEffect(() => {
-    if (messages.length === 0) return;
-    if (isAtBottomRef.current) {
-      endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-    }
-  }, [messages.length, sending]);
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -800,7 +797,7 @@ export default function CaseChatPage() {
   };
 
   const scrollToBottom = () => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    endRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   };
 
   const send = async (
@@ -934,10 +931,9 @@ export default function CaseChatPage() {
         {
           onAgentStep: (event) => {
             if (typeof event.step !== "string") return;
-            const step = event.step === "verifying_citations"
-              ? `verifying_citations:${event.evidence_count ?? 0}`
+            const step = (event.step === "verifying_citations" || event.step === "verified_citations")
+              ? `${event.step}:${event.evidence_count ?? 0}`
               : event.step;
-            if (!["planning", "retrieving_case_documents"].includes(step) && !step.startsWith("verifying_citations:")) return;
             thread.setData((previous) => ({
               caseId: detail.id,
               messages: (previous?.messages ?? []).map((m) =>
@@ -1142,7 +1138,7 @@ export default function CaseChatPage() {
           type="button"
           onClick={scrollToBottom}
           aria-label="Scroll to newest message"
-          className="fixed bottom-24 right-8 z-40 flex items-center gap-1.5 rounded-full border border-courtroom/20 bg-courtroom px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 active:scale-95 hover:bg-courtroom-deep"
+          className="fixed bottom-24 right-8 z-40 flex h-auto w-fit items-center gap-1.5 rounded-full border border-courtroom/20 bg-courtroom px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 active:scale-95 hover:bg-courtroom-deep"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           <span>Latest</span>
@@ -1514,7 +1510,7 @@ export default function CaseChatPage() {
                     )}
                   >
                     <Scale className="h-3 w-3" />
-                    <span>All</span>
+                    <span>{language === "hi" ? "सभी" : "All"}</span>
                   </button>
 
                   <button
@@ -1529,7 +1525,7 @@ export default function CaseChatPage() {
                     )}
                   >
                     <BookOpen className="h-3 w-3" />
-                    <span>Docs</span>
+                    <span>{language === "hi" ? "दस्तावेज़" : "Docs"}</span>
                   </button>
 
                   <button
@@ -1544,7 +1540,7 @@ export default function CaseChatPage() {
                     )}
                   >
                     <Network className="h-3 w-3" />
-                    <span>Graph</span>
+                    <span>{language === "hi" ? "ग्राफ़" : "Graph"}</span>
                   </button>
 
                   <button
@@ -1559,7 +1555,7 @@ export default function CaseChatPage() {
                     )}
                   >
                     <Globe className="h-3 w-3" />
-                    <span>Web</span>
+                    <span>{language === "hi" ? "वेब" : "Web"}</span>
                   </button>
                 </div>
               </div>
@@ -1571,7 +1567,7 @@ export default function CaseChatPage() {
                   className="inline-flex items-center gap-1.5 rounded border border-danger/40 bg-danger-soft px-3 py-1.5 text-[11.5px] font-semibold text-danger transition-colors hover:bg-danger/20 active:scale-95"
                 >
                   <X className="h-3.5 w-3.5" />
-                  <span>Stop</span>
+                  <span>{language === "hi" ? "रोकें" : "Stop"}</span>
                 </button>
               ) : (
                 <Button
@@ -1585,7 +1581,7 @@ export default function CaseChatPage() {
                   }
                   leadingIcon={<Send className="h-3.5 w-3.5" aria-hidden />}
                 >
-                  Ask Counsel
+                  {language === "hi" ? "अधिवक्ता से पूछें" : "Ask Counsel"}
                 </Button>
               )}
             </div>
@@ -1599,8 +1595,10 @@ export default function CaseChatPage() {
           <div className="lg:sticky lg:top-24">
             <div className="flex items-center justify-between mb-1">
               <SectionTitle
-                title="Cited Sources"
-                description={`Evidence & precedents (${displayedSources.length}). Traceable to a retrieved document — not a check of legal accuracy.`}
+                title={language === "hi" ? "उद्धृत स्रोत" : "Cited Sources"}
+                description={language === "hi"
+                  ? `साक्ष्य व नज़ीरें (${displayedSources.length}) — प्राप्त दस्तावेज़ से सत्यापित।`
+                  : `Evidence & precedents (${displayedSources.length}). Traceable to a retrieved document — not a check of legal accuracy.`}
               />
               {sources.length > 0 && latestSources.length > 0 && (
                 <div className="flex items-center rounded border border-line bg-paper p-0.5 text-[10.5px]">

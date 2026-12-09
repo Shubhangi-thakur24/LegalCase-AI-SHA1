@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import { BRAND } from "@/content/brand";
@@ -12,23 +12,15 @@ interface LandingIntroProps {
 }
 
 export default function LandingIntro({ phase, onSkip, onComplete }: LandingIntroProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const skipRef = useRef<HTMLButtonElement>(null);
   const reduce = useReducedMotion();
   const leaving = phase === "revealing";
 
-  useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, []);
-
   return (
     <motion.div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
+      aria-label="LegalCase AI introduction"
       aria-labelledby="landing-intro-title"
       aria-describedby="landing-intro-tagline"
-      tabIndex={-1}
       initial={false}
       animate={leaving ? "leave" : "hold"}
       variants={{
@@ -38,17 +30,7 @@ export default function LandingIntro({ phase, onSkip, onComplete }: LandingIntro
       onAnimationComplete={(definition) => {
         if (definition === "leave") onComplete();
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onSkip();
-        }
-        if (event.key === "Tab") {
-          event.preventDefault();
-          skipRef.current?.focus();
-        }
-      }}
-      className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-navy text-ivory outline-none"
+      className="pointer-events-none fixed inset-0 z-40 flex flex-col overflow-hidden bg-navy text-ivory outline-none"
     >
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-navy via-navy to-walnut-deep/90" />
@@ -158,7 +140,7 @@ export default function LandingIntro({ phase, onSkip, onComplete }: LandingIntro
             ref={skipRef}
             type="button"
             onClick={onSkip}
-            className="group flex min-h-11 shrink-0 items-center gap-2 px-2 text-[11px] font-semibold text-ivory/85 transition-colors hover:text-brass-light focus-visible:!outline-brass-light"
+            className="pointer-events-auto group flex min-h-11 shrink-0 items-center gap-2 px-2 text-[11px] font-semibold text-ivory/85 transition-colors hover:text-brass-light focus-visible:!outline-brass-light"
           >
             Skip intro
             <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 motion-safe:group-hover:-translate-y-0.5" aria-hidden />

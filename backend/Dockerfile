@@ -47,6 +47,7 @@ LABEL maintainer="LegalCase AI Team"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app" \
     TESSERACT_CMD="/usr/bin/tesseract" \
     OMP_NUM_THREADS=1 \
     OPENBLAS_NUM_THREADS=1 \
@@ -84,8 +85,8 @@ USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD sh -c 'curl -f http://localhost:${PORT:-8000}/api/v1/health/live || exit 1'
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD sh -c 'curl -fsS http://localhost:${PORT:-8000}/ready || exit 1'
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${UVICORN_WORKERS:-1}"]

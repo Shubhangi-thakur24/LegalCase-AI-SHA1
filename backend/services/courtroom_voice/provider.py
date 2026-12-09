@@ -277,8 +277,9 @@ class CourtroomVoiceProvider:
         if clean_mime == "audio/x-wav":
             clean_mime = "audio/wav"
 
-        # 1. Primary: Gemini 2.5 Flash multilingual courtroom transcription + language ID
+        # 1. Primary: configured Gemini Flash model multilingual courtroom transcription + language ID
         if settings.gemini_api_key:
+            stt_model = getattr(settings, "gemini_model", None) or "gemini-3.5-flash-lite"
             try:
                 b64 = base64.b64encode(content).decode("ascii")
                 prompt = (
@@ -288,9 +289,9 @@ class CourtroomVoiceProvider:
                     "and legal terms intact. Output JSON: "
                     '{"transcript": "...", "language": "en|hi|mixed", "confidence": 0.95}.'
                 )
-                async with httpx.AsyncClient(timeout=25) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                     resp = await client.post(
-                        f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={settings.gemini_api_key}",
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{stt_model}:generateContent?key={settings.gemini_api_key}",
                         json={
                             "contents": [{"parts": [{"inlineData": {"mimeType": clean_mime, "data": b64}}, {"text": prompt}]}],
                             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
@@ -319,7 +320,7 @@ class CourtroomVoiceProvider:
                             "language_code": lang,
                             "language_detection_method": method,
                             "confidence": float(parsed.get("confidence") or 0.92),
-                            "provider": "gemini-2.5-flash",
+                            "provider": stt_model,
                         }
             except Exception as exc:
                 logger.warning("Gemini Flash STT failed, falling back to Whisper: %s", exc)
@@ -416,7 +417,7 @@ class CourtroomVoiceProvider:
                 "gemini-3.8-flash-lite-tts",
                 getattr(settings, "gemini_tts_fallback_model", "gemini-2.5-flash-preview-tts"),
             ]
-            async with httpx.AsyncClient(timeout=25) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 for model_name in models_to_try:
                     if self.is_turn_cancelled(session_id, turn_id):
                         return {"cancelled": True, "turn_id": turn_id}

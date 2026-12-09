@@ -2,24 +2,17 @@ import { useMemo, useState, type ComponentType } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
-  ArrowRight,
   BookOpen,
   ChevronRight,
-  Clock3,
-  FileSearch,
-  FileText,
   FolderOpen,
-  Landmark,
   MessageSquareText,
-  PenTool,
   Plus,
   Scale,
   Search,
+  PenTool,
 } from "lucide-react";
 import { casesApi } from "@/api/cases";
 import { documentsApi } from "@/api/documents";
-import { historyApi } from "@/api/history";
-import { DOCUMENT_TYPE_LABELS, legalEditorApi } from "@/api/legalEditor";
 import { fetchPersonalLibraryUploads, fetchSavedLibraryDocuments } from "@/api/library";
 import { dataServiceConnected, documentUploadAvailable } from "@/api/client";
 import { BRAND } from "@/content/brand";
@@ -27,31 +20,31 @@ import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useResource } from "@/hooks/useResource";
 import { resolveCaseSubroute } from "@/components/layout/navigation";
-import { SERVICE_REGISTRY } from "@/components/layout/serviceRegistry";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { LegalNewsSection } from "@/components/dashboard/LegalNewsSection";
 import { CaseStatus } from "@/components/legal/Badges";
-import { ActivityList } from "@/components/legal/Lists";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, NotConnectedState, ResourceBoundary } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
 import { formatRelative, titleCase } from "@/utils/format";
 import { readRecentCaseChats, readRecentResearchSessions } from "@/utils/workspaceSnapshots";
+import { ThreeJusticeIcon } from "@/components/ui/ThreeJusticeIcon";
+import { useLanguage } from "@/services/preferences";
 
-const DOCUMENT_REFRESH_MS = 15_000;
+const DOCUMENT_REFRESH_MS = 60_000;
 
 type IntelligenceTab = "chats" | "research" | "library";
 
 interface QuickAction {
   title: string;
-  description: string;
   to: string;
   Icon: ComponentType<{ className?: string }>;
-  accent?: boolean;
 }
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const [appLang] = useLanguage();
+  const hindi = appLang === "hi";
   const { activeCaseId, activeCase } = useActiveMatter();
   const [activeTab, setActiveTab] = useState<IntelligenceTab>("chats");
 
@@ -59,18 +52,6 @@ export default function DashboardPage() {
     (signal) => casesApi.list({ pageSize: 20, signal }),
     [],
     { enabled: dataServiceConnected, subject: "your cases" }
-  );
-
-  const recentDocs = useResource(
-    (signal) => legalEditorApi.listRecentDocuments({ pageSize: 6, signal }),
-    [],
-    { enabled: dataServiceConnected && documentUploadAvailable, subject: "recently edited documents" }
-  );
-
-  const activity = useResource(
-    (signal) => historyApi.list({ pageSize: 8, signal }),
-    [],
-    { enabled: dataServiceConnected, subject: "recent workspace activity" }
   );
 
   const allCaseDocs = useResource(
@@ -109,99 +90,49 @@ export default function DashboardPage() {
   );
 
   const caseChatTo = resolveCaseSubroute(activeCaseId, caseItems, "chat");
-  const caseAnalysisTo = resolveCaseSubroute(activeCaseId, caseItems, "analysis");
   const firstName = user?.fullName?.trim().split(/\s+/)[0];
+  const resourceCount = savedLibrary.status === "success"
+    ? savedLibrary.data.saved.length + savedLibrary.data.uploads.length
+    : 0;
 
   const quickActions: QuickAction[] = [
     {
-      title: "Create New Case",
-      description: "Open a new matter dossier with intake & AI field extraction.",
+      title: hindi ? "नया वाद बनाएँ" : "Create New Case",
       to: "/cases/new",
       Icon: Plus,
-      accent: true,
     },
     {
-      title: "Open Case Chat",
-      description: activeCase
-        ? `Ask grounded questions on ${activeCase.title}.`
-        : caseItems.length > 0
-          ? "Interrogate case evidence with citations."
-          : "Select a matter to begin grounded AI chat.",
+      title: hindi ? "वाद संवाद खोलें" : "Open Case Chat",
       to: caseChatTo,
       Icon: MessageSquareText,
     },
     {
-      title: "Start Legal Research",
-      description: "Search statutes, judgments, and verified web authorities.",
+      title: hindi ? "विधिक शोध शुरू करें" : "Start Legal Research",
       to: "/research",
       Icon: Search,
     },
-    {
-      title: "Open Legal Library",
-      description: "Browse Open India Law, eCourts records, and saved reads.",
-      to: "/library",
-      Icon: BookOpen,
-    },
-    {
-      title: "Create Legal Document",
-      description: "Draft petitions, bail applications, notices, and contracts.",
-      to: "/drafting",
-      Icon: PenTool,
-    },
-    {
-      title: "Start Courtroom Simulation",
-      description: "Rehearse oral arguments before judicial & opposing agents.",
-      to: "/courtroom",
-      Icon: Landmark,
-    },
+    { title: hindi ? "विधिक पुस्तकालय खोलें" : "Open Legal Library", to: "/library", Icon: BookOpen },
   ];
-
-  const shortcuts = [
-    { ...SERVICE_REGISTRY.find((service) => service.id === "editor")!, label: "Legal Drafting", detail: "Editor & templates" },
-    { ...SERVICE_REGISTRY.find((service) => service.id === "case_analysis")!, to: caseAnalysisTo, label: "Case Analysis", detail: "Issues, risk & precedents" },
-    { ...SERVICE_REGISTRY.find((service) => service.id === "research")!, label: "Legal Research", detail: "AI & statutory lookup" },
-    { ...SERVICE_REGISTRY.find((service) => service.id === "documents")!, label: "Document Management", detail: "All uploaded case files" },
-  ];
-
-  const resourceCount =
-    savedLibrary.status === "success"
-      ? savedLibrary.data.saved.length + savedLibrary.data.uploads.length
-      : 0;
-
-  const emptyRecentDocs = (
-    <EmptyState
-      compact
-      className="mt-4"
-      icon={<PenTool className="h-4 w-4" />}
-      title="No edited documents yet"
-      description="Draft petitions, notices, affidavits, or contracts in the Legal Editor to resume them here."
-      action={
-        <ButtonLink to="/drafting" size="sm" variant="secondary">
-          Create Legal Document
-        </ButtonLink>
-      }
-    />
-  );
 
   const emptyLibrary = (
     <EmptyState
       compact
       icon={<BookOpen className="h-4 w-4" />}
-      title="No saved legal resources"
-      description="Bookmark judgments, statutes, or upload reference papers in Legal Library."
+      title={hindi ? "कोई सहेजा गया विधिक संसाधन नहीं" : "No saved legal resources"}
+      description={hindi ? "विधिक पुस्तकालय में निर्णय, अधिनियम या शोध पत्र सहेजें।" : "Bookmark judgments, statutes, or upload reference papers in Legal Library."}
       action={
         <ButtonLink to="/library" size="sm" variant="secondary">
-          Open Legal Library
+          {hindi ? "पुस्तकालय खोलें" : "Open Legal Library"}
         </ButtonLink>
       }
     />
   );
 
   return (
-    <ContentContainer wide className="py-7 sm:py-9 lg:py-10">
+    <ContentContainer wide className="py-3 sm:py-4 lg:py-4">
       {/* 1. Welcome Section */}
-      <section aria-labelledby="workspace-welcome-heading" className="border-b border-line pb-7">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      <section aria-labelledby="workspace-welcome-heading" className="border-b border-line pb-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-brass">
@@ -218,20 +149,29 @@ export default function DashboardPage() {
                   to={`/cases/${activeCase.id}`}
                   className="inline-flex items-center gap-1.5 rounded-[3px] border border-brass/40 bg-paper px-2.5 py-0.5 text-[11px] font-semibold text-walnut transition-colors hover:border-brass hover:text-ink"
                 >
-                  Active matter: {activeCase.title}
+                  Active: {activeCase.title}
                   <ChevronRight className="h-3 w-3" aria-hidden />
                 </Link>
               )}
             </div>
 
-            <h1 id="workspace-welcome-heading" className="display mt-3 text-[2rem] sm:text-[2.5rem]">
-              {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
-            </h1>
-            <p className="mt-2 font-serif text-[1.15rem] italic text-walnut">
-              Your legal workspace is ready.
-            </p>
-            <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">
-              Organize matter dossiers, verify statutes and precedents, draft court-ready instruments, and test arguments in simulation from one unified workspace.
+            <div className="mt-1 flex items-center gap-2.5 sm:gap-3">
+              <ThreeJusticeIcon size={64} className="h-10 w-10 sm:h-14 sm:w-14" />
+              <div className="min-w-0">
+                <h1 id="workspace-welcome-heading" className="display text-[1.7rem] sm:text-[2rem]">
+                  {hindi
+                    ? (firstName ? `वापस स्वागत है, ${firstName}` : "वापस स्वागत है")
+                    : (firstName ? `Welcome back, ${firstName}` : "Welcome back")}
+                </h1>
+                <p className="mt-1 font-serif text-base italic text-walnut">
+                  {hindi ? "आपका विधिक कार्यक्षेत्र तैयार है।" : "Your legal workspace is ready."}
+                </p>
+              </div>
+            </div>
+            <p className="mt-1 hidden max-w-2xl text-[13px] leading-relaxed text-muted sm:block lg:hidden">
+              {hindi
+                ? "वाद फाइलें व्यवस्थित करें, धाराएँ व नज़ीरें जाँचें, न्यायालय-तैयार ड्राफ्ट बनाएं और सिमुलेशन में तर्क परखें।"
+                : "Organize matter dossiers, verify statutes and precedents, draft court-ready instruments, and test arguments in simulation from one unified workspace."}
             </p>
           </div>
 
@@ -241,7 +181,7 @@ export default function DashboardPage() {
               size="md"
               leadingIcon={<Plus className="h-4 w-4" aria-hidden />}
             >
-              Create New Case
+              {hindi ? "नया वाद बनाएँ" : "Create New Case"}
             </ButtonLink>
             <ButtonLink
               to="/drafting"
@@ -249,49 +189,41 @@ export default function DashboardPage() {
               variant="secondary"
               leadingIcon={<PenTool className="h-4 w-4" aria-hidden />}
             >
-              Open Legal Editor
+              {hindi ? "विधिक संपादक खोलें" : "Open Legal Editor"}
             </ButtonLink>
           </div>
         </div>
+
+        <div className="mt-3"><LegalNewsSection /></div>
 
         {/* 2. Legal Intelligence Overview (Real Data Only) */}
         {dataServiceConnected && (
           <div
             aria-label="Legal intelligence overview"
-            className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line-soft shadow-paper sm:grid-cols-4"
+            className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line-soft shadow-paper"
           >
-            <Link to="/cases" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Total Cases</p>
+            <Link to="/cases" className="group bg-paper px-3 py-2 transition-colors hover:bg-ivory/60 sm:px-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{hindi ? "कुल वाद" : "Total Cases"}</p>
               <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
                 {cases.status === "success" ? cases.data.total : "—"}
               </p>
             </Link>
-            <Link to="/drafting" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Documents Created</p>
-              <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
-                {recentDocs.status === "success" ? recentDocs.data.total : "—"}
-              </p>
-            </Link>
-            <Link to="/research" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Research Sessions</p>
-              <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
-                {recentResearch.length}
-              </p>
-            </Link>
-            <Link to="/history" className="group bg-paper px-4 py-3.5 transition-colors hover:bg-ivory/60 sm:px-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Recent Activity</p>
-              <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">
-                {activity.status === "success" ? activity.data.total : "—"}
-              </p>
+            <Link to="/research" className="group bg-paper px-3 py-2 transition-colors hover:bg-ivory/60 sm:px-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{hindi ? "शोध सत्र" : "Research Sessions"}</p>
+              <p className="mt-1 font-serif text-[1.5rem] font-semibold tabular-nums text-ink group-hover:text-brass">{recentResearch.length}</p>
             </Link>
           </div>
         )}
+
+        <nav aria-label="Dashboard shortcuts" className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          {quickActions.slice(0, 4).map(({ title, to, Icon }) => <Link key={title} to={to} className="inline-flex shrink-0 items-center gap-1.5 rounded border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:border-brass"><Icon className="h-3.5 w-3.5 text-brass" aria-hidden />{title}</Link>)}
+        </nav>
       </section>
 
       {!dataServiceConnected ? (
-        <NotConnectedState className="mt-8" />
+        <NotConnectedState className="mt-4" />
       ) : (
-        <div className="mt-8 space-y-10">
+        <div className="mt-3 space-y-3">
           {/* Attention banner when case documents require review */}
           {attentionItems.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-warning/40 border-l-[3px] border-l-warning bg-warning-soft/80 px-4 py-3 text-[13.5px] text-ink">
@@ -311,85 +243,27 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* 3. Quick Actions */}
-          <section aria-labelledby="quick-actions-heading">
-            <div className="mb-4 flex items-end justify-between gap-4">
-              <div>
-                <p className="eyebrow">Practice Launchpad</p>
-                <h2 id="quick-actions-heading" className="mt-1 font-serif text-xl text-ink">
-                  Quick actions
-                </h2>
-              </div>
-            </div>
-            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-              {quickActions.map(({ title, description, to, Icon, accent }) => (
-                <Link
-                  key={title}
-                  to={to}
-                  className={cn(
-                    "group flex items-start gap-3.5 rounded-[6px] border p-4 transition-all duration-200 hover:shadow-paper",
-                    accent
-                      ? "border-courtroom/30 bg-courtroom text-ivory hover:bg-courtroom-deep"
-                      : "border-line bg-paper text-ink hover:border-brass/70"
-                  )}
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border transition-colors",
-                      accent
-                        ? "border-ivory/20 bg-ivory/10 text-brass-light"
-                        : "border-line-soft bg-ivory text-brass group-hover:border-brass/40"
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-serif text-[17px] font-semibold leading-snug">{title}</span>
-                      <ArrowRight
-                        className={cn(
-                          "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5",
-                          accent ? "text-brass-light" : "text-muted group-hover:text-brass"
-                        )}
-                        aria-hidden
-                      />
-                    </div>
-                    <p
-                      className={cn(
-                        "mt-1 text-[13px] leading-snug",
-                        accent ? "text-ivory/80" : "text-muted"
-                      )}
-                    >
-                      {description}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-
-          {/* 4. Main Workspace Section + 5. Recent Activity */}
-          <div className="grid gap-8 lg:grid-cols-12">
+          {/* Main Workspace */}
+          <div className="grid items-stretch gap-3 lg:grid-cols-2">
             {/* Primary Workspace Column */}
-            <div className="space-y-8 lg:col-span-7">
+            <div className="min-w-0">
               {/* Recent Cases */}
-              <section aria-labelledby="recent-cases-heading" className="rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-6">
+              <section aria-labelledby="recent-cases-heading" className="flex h-full min-w-0 flex-col rounded-[6px] border border-line bg-paper p-4 shadow-paper">
                 <div className="flex items-center justify-between border-b border-line-soft pb-3.5">
                   <div>
-                    <p className="eyebrow">Active Docket</p>
+                    <p className="eyebrow">{hindi ? "सक्रिय वाद-सूची" : "Active Docket"}</p>
                     <h2 id="recent-cases-heading" className="mt-0.5 font-serif text-xl text-ink">
-                      Recent cases
+                      {hindi ? "हाल के वाद" : "Recent cases"}
                     </h2>
                   </div>
                   <Link to="/cases" className="link-brass">
-                    All cases →
+                    {hindi ? "सभी वाद →" : "All cases →"}
                   </Link>
                 </div>
 
                 <ResourceBoundary
                   resource={cases}
-                  loadingLabel="Loading recent cases"
+                  loadingLabel={hindi ? "हाल के वाद लोड हो रहे हैं" : "Loading recent cases"}
                   compact
                   isEmpty={(data) => data.items.length === 0}
                   empty={
@@ -397,11 +271,11 @@ export default function DashboardPage() {
                       compact
                       className="mt-4"
                       icon={<FolderOpen className="h-4 w-4" />}
-                      title="No cases in your workspace yet"
-                      description="Create your first case matter to upload documents, run analysis, and chat with grounded citations."
+                      title={hindi ? "अभी कोई वाद नहीं है" : "No cases in your workspace yet"}
+                      description={hindi ? "दस्तावेज़ अपलोड व एआई विश्लेषण के लिए अपना पहला वाद बनाएं।" : "Create your first case matter to upload documents, run analysis, and chat with grounded citations."}
                       action={
                         <ButtonLink to="/cases/new" size="sm">
-                          Create New Case
+                          {hindi ? "नया वाद बनाएँ" : "Create New Case"}
                         </ButtonLink>
                       }
                     />
@@ -458,70 +332,12 @@ export default function DashboardPage() {
                 </ResourceBoundary>
               </section>
 
-              {/* Recently Edited Documents */}
-              <section aria-labelledby="recent-docs-heading" className="rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-6">
-                <div className="flex items-center justify-between border-b border-line-soft pb-3.5">
-                  <div>
-                    <p className="eyebrow">Drafting Studio</p>
-                    <h2 id="recent-docs-heading" className="mt-0.5 font-serif text-xl text-ink">
-                      Recently edited documents
-                    </h2>
-                  </div>
-                  <Link to="/drafting" className="link-brass">
-                    All drafts →
-                  </Link>
-                </div>
-
-                <ResourceBoundary
-                  resource={recentDocs}
-                  loadingLabel="Loading recent drafts"
-                  compact
-                  isEmpty={(data) => data.items.length === 0}
-                  idle={emptyRecentDocs}
-                  empty={emptyRecentDocs}
-                >
-                  {(data) => (
-                    <ul className="divide-y divide-line-soft">
-                      {data.items.slice(0, 4).map((doc) => (
-                        <li key={doc.id}>
-                          <Link
-                            to={`/drafting/doc/${encodeURIComponent(doc.id)}`}
-                            className="group flex items-center justify-between gap-4 py-3.5 transition-colors hover:text-brass"
-                          >
-                            <div className="flex min-w-0 items-start gap-3">
-                              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[4px] border border-line-soft bg-ivory text-brass">
-                                <FileText className="h-4 w-4" aria-hidden />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="truncate font-serif text-[16px] font-medium text-ink transition-colors group-hover:text-brass">
-                                  {doc.title}
-                                </p>
-                                <p className="mt-0.5 truncate text-[12.5px] text-muted">
-                                  {[
-                                    DOCUMENT_TYPE_LABELS[doc.documentType] ?? titleCase(doc.documentType),
-                                    doc.caseTitle,
-                                    `${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`,
-                                    formatRelative(doc.lastOpenedAt || doc.updatedAt),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </p>
-                              </div>
-                            </div>
-                            <ChevronRight className="h-4 w-4 shrink-0 text-muted/60 transition-transform group-hover:translate-x-0.5 group-hover:text-brass" aria-hidden />
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </ResourceBoundary>
-              </section>
             </div>
 
-            {/* Secondary Workspace Column: Chats / Research / Library + Chronological Activity */}
-            <div className="space-y-8 lg:col-span-5">
+            {/* Secondary Workspace Column: Chats / Research / Library */}
+            <div className="min-w-0">
               {/* Workspace Sessions & Saved Legal Resources */}
-              <section aria-labelledby="workspace-intel-heading" className="rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-6">
+              <section aria-labelledby="workspace-intel-heading" className="flex h-full min-w-0 flex-col rounded-[6px] border border-line bg-paper p-4 shadow-paper">
                 <div className="border-b border-line-soft pb-3.5">
                   <p className="eyebrow">Intelligence &amp; Sources</p>
                   <h2 id="workspace-intel-heading" className="mt-0.5 font-serif text-xl text-ink">
@@ -690,73 +506,8 @@ export default function DashboardPage() {
                 </div>
               </section>
 
-              {/* 6. Recent Activity */}
-              <section aria-labelledby="recent-activity-heading" className="rounded-[6px] border border-line bg-paper p-5 shadow-paper sm:p-6">
-                <div className="flex items-center justify-between border-b border-line-soft pb-3.5">
-                  <div>
-                    <p className="eyebrow">Chronology</p>
-                    <h2 id="recent-activity-heading" className="mt-0.5 font-serif text-xl text-ink">
-                      Recent activity
-                    </h2>
-                  </div>
-                  <Link to="/history" className="link-brass">
-                    Full history →
-                  </Link>
-                </div>
-
-                <div className="mt-4">
-                  <ResourceBoundary
-                    resource={activity}
-                    loadingLabel="Loading recent activity"
-                    compact
-                    isEmpty={(data) => data.items.length === 0}
-                    empty={
-                      <div className="flex items-start gap-2.5 py-2 text-[13.5px] text-muted">
-                        <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-brass" aria-hidden />
-                        <p>Activity will appear here chronologically as you create cases, update documents, or run research.</p>
-                      </div>
-                    }
-                  >
-                    {(data) => <ActivityList entries={data.items} compact />}
-                  </ResourceBoundary>
-                </div>
-              </section>
             </div>
           </div>
-
-          {/* 7. Helpful Shortcuts */}
-          <section aria-labelledby="helpful-shortcuts-heading" className="border-t border-line pt-6">
-            <div className="mb-3.5 flex items-center justify-between gap-4">
-              <h2 id="helpful-shortcuts-heading" className="font-serif text-lg text-ink">
-                Helpful shortcuts
-              </h2>
-              <span className="hidden items-center gap-1.5 text-[12px] text-muted sm:inline-flex">
-                <FileSearch className="h-3.5 w-3.5 text-brass" aria-hidden />
-                Direct workspace utilities
-              </span>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {shortcuts.map(({ label, detail, to, Icon }) => (
-                <Link
-                  key={label}
-                  to={to}
-                  className="group flex items-center justify-between gap-3 rounded-[4px] border border-line bg-paper px-4 py-3 transition-colors hover:border-brass"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[3px] border border-line-soft bg-ivory text-brass">
-                      <Icon className="h-4 w-4" aria-hidden />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[13.5px] font-semibold text-ink group-hover:text-brass">{label}</p>
-                      <p className="truncate text-[12px] text-muted">{detail}</p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted/50 transition-transform group-hover:translate-x-0.5 group-hover:text-brass" aria-hidden />
-                </Link>
-              ))}
-            </div>
-          </section>
-          <LegalNewsSection />
         </div>
       )}
     </ContentContainer>

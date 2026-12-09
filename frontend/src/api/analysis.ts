@@ -6,8 +6,9 @@ import type { AnalysisReport } from "./types";
  * POST /cases/{id}/analysis   → AnalysisReport with status "pending" | "ready"
  */
 export const analysisApi = {
-  get(caseId: string, signal?: AbortSignal): Promise<AnalysisReport> {
-    return request<AnalysisReport>(`/cases/${encodeURIComponent(caseId)}/analysis`, { signal });
+  get(caseId: string, signal?: AbortSignal, language?: "en" | "hi"): Promise<AnalysisReport> {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : "";
+    return request<AnalysisReport>(`/cases/${encodeURIComponent(caseId)}/analysis${qs}`, { signal });
   },
 
   generate(caseId: string, language: "en" | "hi"): Promise<AnalysisReport> {

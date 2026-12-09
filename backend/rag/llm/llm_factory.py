@@ -147,10 +147,14 @@ class LLMFactory:
 
     @classmethod
     def _chain_providers(cls, providers: list[Any]) -> Any:
-        """Chain non-None providers into a FailoverLLM hierarchy."""
+        """Chain non-None providers into a FailoverLLM with zero-wait primary failover."""
         valid = [p for p in providers if p is not None]
         if not valid:
             return None
+        # Disable retry sleep on primary providers when a fallback exists so failover is immediate.
+        for p in valid[:-1]:
+            if hasattr(p, "max_retries"):
+                p.max_retries = 0
         chain = valid[-1]
         for p in reversed(valid[:-1]):
             chain = FailoverLLM(primary=p, fallback=chain)

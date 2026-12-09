@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import Pool
 from urllib.parse import urlparse
@@ -36,12 +39,14 @@ engine_kwargs = {
     "connect_args": connect_args,
     "pool_pre_ping": True,
     "pool_recycle": getattr(settings, "db_pool_recycle", 300),
+    "pool_reset_on_return": "rollback",
 }
 if not is_sqlite:
     engine_kwargs.update({
         "pool_size": getattr(settings, "db_pool_size", 20),
         "max_overflow": getattr(settings, "db_max_overflow", 10),
         "pool_timeout": getattr(settings, "db_pool_timeout", 10),
+        "pool_use_lifo": True,
     })
 
 engine = create_async_engine(database_url, **engine_kwargs)
@@ -65,5 +70,18 @@ def get_db_pool_metrics() -> dict:
 
 
 async def get_db():
-    async with SessionLocal() as session:
+    session = SessionLocal()
+    try:
         yield session
+    except BaseException:
+        try:
+            await asyncio.shield(session.rollback())
+        except Exception:
+            pass
+        raise
+    finally:
+        # Shield close from task cancellation so asyncpg sends a clean Terminate packet
+        try:
+            await asyncio.shield(session.close())
+        except Exception:
+            pass

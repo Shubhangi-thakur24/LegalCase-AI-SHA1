@@ -336,6 +336,8 @@ export default function OnboardingPage() {
               type="button"
               onClick={handleComplete}
               disabled={!canContinue}
+              aria-busy={submitting || undefined}
+              data-loop-loader={submitting ? "true" : undefined}
               className="flex items-center gap-2 rounded-md bg-navy px-5 py-2.5 text-[13px] font-semibold text-ivory shadow-sm transition-all duration-200 hover:bg-navy/90 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <span>{submitting ? "Saving preferences..." : "Continue to Dashboard"}</span>

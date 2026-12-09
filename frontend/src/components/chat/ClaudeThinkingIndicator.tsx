@@ -17,10 +17,19 @@ interface Props {
 function progressLabel(step: string, hindi: boolean) {
   if (step === "planning") return hindi ? "प्रश्न का वर्गीकरण और स्रोत चयन" : "Classified the question and selected research sources";
   if (step === "retrieving_case_documents") return hindi ? "मामले के दस्तावेज़ और कानूनी स्रोत खोजे जा रहे हैं" : "Searching case documents and legal sources";
+  if (step === "tavily_search_started") return hindi ? "वेब और आधिकारिक कानूनी पोर्टल खोजे जा रहे हैं" : "Searching official legal portals and live web sources";
+  if (step === "tavily_search_completed") return hindi ? "लाइव वेब कानूनी स्रोत प्राप्त हुए" : "Retrieved live web legal sources";
+  if (step === "local_retrieval_completed") return hindi ? "मामले के अपलोड किए गए दस्तावेज़ जाँचे गए" : "Retrieved matching case document passages";
+  if (step === "fusion_completed") return hindi ? "स्थानीय और वेब साक्ष्यों का मिलान किया गया" : "Ranked and fused local + web evidence";
+  if (step === "synthesis_started" || step === "generating_realtime_answer") return hindi ? "प्रमाण-आधारित कानूनी उत्तर तैयार किया जा रहा है" : "Synthesizing grounded legal answer";
   if (step === "streaming_answer") return hindi ? "उत्तर लिखना शुरू किया" : "Started streaming the answer";
   if (step.startsWith("verifying_citations:")) {
     const count = step.split(":")[1] || "0";
     return hindi ? `उद्धरणों की जाँच की (${count} साक्ष्य)` : `Checked citations (${count} evidence items)`;
+  }
+  if (step.startsWith("verified_citations:")) {
+    const count = step.split(":")[1] || "0";
+    return hindi ? `उत्तर में ${count} उद्धरण सत्यापित किए गए` : `Verified ${count} inline citations against retrieved evidence`;
   }
   if (step.startsWith("sources:")) {
     const count = Number(step.split(":")[1]) || 0;
@@ -28,7 +37,7 @@ function progressLabel(step: string, hindi: boolean) {
       ? (count ? `${count} स्रोत उत्तर से जोड़े गए` : "कोई समर्थक स्रोत नहीं मिला")
       : (count ? `${count} sources attached to the answer` : "No supporting sources were found");
   }
-  return step;
+  return step.replace(/_/g, " ");
 }
 
 export function ClaudeThinkingIndicator({

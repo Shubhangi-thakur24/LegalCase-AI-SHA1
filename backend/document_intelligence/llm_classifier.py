@@ -185,29 +185,25 @@ class LLMClassifier:
         ]
 
         try:
-            coro = self.llm.generate_with_messages(
-                messages,
-                max_tokens=1500,
-                temperature=0.1,
-                response_format={"type": "json_object"},
-            )
-            try:
-                while True:
-                    try:
-                        coro.send(None)
-                    except StopIteration as exc:
-                        raw = exc.value
-                        break
-            except Exception:
-                import asyncio
-                from concurrent.futures import ThreadPoolExecutor
+            import asyncio
+            from concurrent.futures import ThreadPoolExecutor
 
-                try:
-                    asyncio.get_running_loop()
-                    with ThreadPoolExecutor(max_workers=1) as executor:
-                        raw = executor.submit(lambda: asyncio.run(coro)).result()
-                except RuntimeError:
-                    raw = asyncio.run(coro)
+            def _call() -> Any:
+                return asyncio.run(
+                    self.llm.generate_with_messages(
+                        messages,
+                        max_tokens=1500,
+                        temperature=0.1,
+                        response_format={"type": "json_object"},
+                    )
+                )
+
+            try:
+                asyncio.get_running_loop()
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    raw = executor.submit(_call).result()
+            except RuntimeError:
+                raw = _call()
         except Exception as exc:  # noqa: BLE001 - explicit error state
             logger.exception(
                 "LLM classification call failed",

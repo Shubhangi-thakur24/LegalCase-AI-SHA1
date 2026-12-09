@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, Landmark, Pause, Play, RefreshCw } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, Landmark, RefreshCw } from "lucide-react";
 import { legalNewsApi, type LegalNewsResponse } from "@/api/legalNews";
 import { useAuth } from "@/hooks/useAuth";
 import { LoadingState, WorkingIndicator } from "@/components/ui/States";
@@ -25,37 +25,83 @@ export function LegalNewsSection() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [newStories, setNewStories] = useState(0);
   const [failedImage, setFailedImage] = useState<string | null>(null);
+  const [pausedCarousel, setPausedCarousel] = useState(false);
+  const dataRef = useRef<LegalNewsResponse | null>(null);
+  const selectedStoryRef = useRef<string | null>(null);
   const load = useCallback(singleFlight<void, [signal?: AbortSignal, retry?: boolean]>(async (signal, retry = false) => {
     try {
       const result = await legalNewsApi.latest(signal, retry);
       if (signal?.aborted) return;
-      setData(result);
-      setError(!result.items.length && result.status !== "refreshing");
+      const previous = dataRef.current?.items ?? [];
+      const previousIds = new Set(previous.map((item) => item.id));
+      const freshCount = previous.length ? result.items.filter((item) => !previousIds.has(item.id)).length : 0;
+      const resultIds = new Set(result.items.map((item) => item.id));
+      const seenImages = new Set<string>();
+      const merged = [...result.items, ...previous.filter((item) => !resultIds.has(item.id))]
+        .slice(0, 30)
+        .map((item) => {
+          const url = safeNewsImageUrl(item.imageUrl);
+          if (!url || seenImages.has(url)) return { ...item, imageUrl: null };
+          seenImages.add(url);
+          return item;
+        });
+      const next = { ...result, items: merged };
+      dataRef.current = next;
+      setData(next);
+      if (freshCount) setNewStories((count) => count + freshCount);
+      const selectedIndex = selectedStoryRef.current
+        ? merged.findIndex((item) => item.id === selectedStoryRef.current)
+        : 0;
+      const nextIndex = selectedIndex < 0 ? 0 : selectedIndex;
+      selectedStoryRef.current = merged[nextIndex]?.id ?? null;
+      setIndex(nextIndex);
+      setError(!merged.length && result.status !== "refreshing");
     } catch { if (!signal?.aborted) setError(true); }
     finally { if (!signal?.aborted) setLoading(false); }
   }), []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
-    const timer = window.setInterval(() => void load(), data?.status === "refreshing" || (!data && !error) ? 2500 : REFRESH_MS);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [data, error, load]);
+    let timer: number | undefined;
+    const poll = async () => {
+      await load(controller.signal);
+      const waitingForRefresh = dataRef.current?.status === "refreshing";
+      timer = window.setTimeout(poll, waitingForRefresh ? 2500 : REFRESH_MS);
+    };
+    void poll();
+    return () => { controller.abort(); if (timer !== undefined) window.clearTimeout(timer); };
+  }, [load]);
 
   const items = data?.items ?? [];
   const article = items[index];
   const imageUrl = safeNewsImageUrl(article?.imageUrl);
-  useEffect(() => setIndex((current) => items.length ? current % items.length : 0), [items.length]);
   useEffect(() => setFailedImage(null), [article?.id]);
-  useEffect(() => {
-    if (paused || reduce || items.length < 2) return;
-    const timer = window.setInterval(() => setIndex((current) => nextNewsIndex(current, items.length)), 8000);
-    return () => window.clearInterval(timer);
-  }, [items.length, paused, reduce]);
 
-  const move = (direction: number) => setIndex((current) => nextNewsIndex(current, items.length, direction));
+  useEffect(() => {
+    if (pausedCarousel || items.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setIndex((curr) => {
+        const next = nextNewsIndex(curr, items.length, 1);
+        selectedStoryRef.current = items[next]?.id ?? null;
+        return next;
+      });
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, [pausedCarousel, items]);
+
+  const selectStory = (nextIndex: number) => {
+    const normalized = items.length ? (nextIndex + items.length) % items.length : 0;
+    selectedStoryRef.current = items[normalized]?.id ?? null;
+    setIndex(normalized);
+  };
+  const move = (direction: number) => selectStory(nextNewsIndex(index, items.length, direction));
+  const showNewest = () => {
+    selectedStoryRef.current = items[0]?.id ?? null;
+    setIndex(0);
+    setNewStories(0);
+  };
   const refresh = async () => {
     setRefreshing(true);
     try { await legalNewsApi.refresh(); await load(); }
@@ -63,14 +109,21 @@ export function LegalNewsSection() {
     finally { setRefreshing(false); }
   };
 
-  return <section aria-labelledby="legal-news-heading" className="rounded-[6px] border border-line bg-paper p-3 shadow-paper sm:p-4" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}>
+  return <section
+    aria-labelledby="legal-news-heading"
+    onMouseEnter={() => setPausedCarousel(true)}
+    onMouseLeave={() => setPausedCarousel(false)}
+    onFocusCapture={() => setPausedCarousel(true)}
+    onBlurCapture={() => setPausedCarousel(false)}
+    className="rounded-[6px] border border-line bg-paper p-3 shadow-paper sm:p-4"
+  >
     <div className="mb-2 flex items-center justify-between gap-3">
       <div className="min-w-0"><p className="eyebrow">{hindi ? "भारत · न्यायालय · विधान" : "India · Courts · Legislation"}</p><h2 id="legal-news-heading" className="mt-0.5 truncate font-serif text-lg text-ink">{hindi ? "ताज़ा विधिक समाचार" : "Latest legal news"}</h2></div>
       <div className="flex shrink-0 items-center gap-1.5">
         {user?.role === "super_admin" && <button type="button" onClick={() => void refresh()} disabled={refreshing} aria-label={hindi ? "विधिक समाचार ताज़ा करें" : "Refresh legal news"} className="grid h-8 w-8 place-items-center rounded border border-line text-muted hover:text-ink disabled:opacity-50">{refreshing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden />}</button>}
         {items.length > 1 && <>
+          {newStories > 0 && <button type="button" onClick={showNewest} className="rounded border border-brass/40 bg-ivory px-2 py-1 text-xs font-semibold text-walnut">{hindi ? `${newStories} नई खबरें` : `${newStories} new stories`}</button>}
           <button type="button" onClick={() => move(-1)} aria-label={hindi ? "पिछली खबर" : "Previous legal news story"} className="grid h-8 w-8 place-items-center rounded border border-line text-muted hover:text-ink"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
-          <button type="button" onClick={() => setPaused((value) => !value)} aria-label={paused ? (hindi ? "समाचार बदलना फिर शुरू करें" : "Resume automatic news rotation") : (hindi ? "समाचार बदलना रोकें" : "Pause automatic news rotation")} className="grid h-8 w-8 place-items-center rounded border border-line text-muted hover:text-ink">{paused ? <Play className="h-3.5 w-3.5" aria-hidden /> : <Pause className="h-3.5 w-3.5" aria-hidden />}</button>
           <button type="button" onClick={() => move(1)} aria-label={hindi ? "अगली खबर" : "Next legal news story"} className="grid h-8 w-8 place-items-center rounded border border-line text-muted hover:text-ink"><ChevronRight className="h-4 w-4" aria-hidden /></button>
         </>}
       </div>

@@ -396,28 +396,25 @@ class LLMNERClient:
         return overall
 
     def _call_llm(self, messages: list[dict[str, str]]) -> str:
-        coro = self.llm.generate_with_messages(
-            messages,
-            max_tokens=2000,
-            temperature=0.1,
-            response_format={"type": "json_object"},
-        )
-        try:
-            while True:
-                try:
-                    coro.send(None)
-                except StopIteration as exc:
-                    return exc.value
-        except Exception:
-            import asyncio
-            from concurrent.futures import ThreadPoolExecutor
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
 
-            try:
-                asyncio.get_running_loop()
-                with ThreadPoolExecutor(max_workers=1) as executor:
-                    return executor.submit(lambda: asyncio.run(coro)).result()
-            except RuntimeError:
-                return asyncio.run(coro)
+        def _call() -> str:
+            return asyncio.run(
+                self.llm.generate_with_messages(
+                    messages,
+                    max_tokens=2000,
+                    temperature=0.1,
+                    response_format={"type": "json_object"},
+                )
+            )
+
+        try:
+            asyncio.get_running_loop()
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                return executor.submit(_call).result()
+        except RuntimeError:
+            return _call()
 
 
 def _language_from_code(code: str) -> Language:

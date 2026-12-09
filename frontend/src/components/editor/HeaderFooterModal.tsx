@@ -147,7 +147,7 @@ export const HeaderFooterModal: React.FC<HeaderFooterModalProps> = ({
                 <div>
                   <label className="mb-1 block font-medium text-muted">Header Logo / Seal</label>
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-line bg-white px-3 py-1.5 font-medium text-ink hover:bg-ivory">
+                    <label aria-busy={uploadingLogo || undefined} data-loop-loader={uploadingLogo ? "true" : undefined} className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-line bg-white px-3 py-1.5 font-medium text-ink hover:bg-ivory">
                       <ImagePlus className="h-3.5 w-3.5" />
                       {uploadingLogo ? "Uploading..." : "Upload Logo"}
                       <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleLogoUpload} />

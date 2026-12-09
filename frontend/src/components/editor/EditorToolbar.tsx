@@ -29,6 +29,7 @@ import {
   Quote,
   RemoveFormatting,
   Rows,
+  Search,
   Settings,
   SlidersHorizontal,
   Split,
@@ -52,6 +53,8 @@ interface EditorToolbarProps {
   onUploadImage: (file: File, asSignature?: boolean) => Promise<void>;
   onInsertLink: () => void;
   onInsertFootnote: (kind: "footnote" | "endnote") => void;
+  onOpenFindReplace?: () => void;
+  uiLanguage?: "en" | "hi" | "bilingual";
   onError: (msg: string) => void;
 }
 
@@ -64,7 +67,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   onUploadImage,
   onInsertLink,
   onInsertFootnote,
+  onOpenFindReplace,
+  uiLanguage = "en",
 }) => {
+  const hindi = uiLanguage === "hi";
   const [openMenu, setOpenMenu] = useState<"paragraph" | "legal" | "table" | "insert" | "highlight" | "color" | null>(null);
   const [gridHover, setGridHover] = useState<{ r: number; c: number }>({ r: 3, c: 3 });
   const [lineSpacingCustom, setLineSpacingCustom] = useState("1.5");
@@ -764,13 +770,24 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         <span className="mx-1 h-4 w-px bg-line" aria-hidden />
 
         {/* Page Actions */}
+        {onOpenFindReplace && (
+          <button
+            type="button"
+            title="Ctrl+F / Ctrl+H"
+            onClick={onOpenFindReplace}
+            className="inline-flex items-center gap-1 rounded border border-line bg-white px-2 py-1 text-xs font-medium text-ink hover:bg-parchment"
+          >
+            <Search className="h-3.5 w-3.5" />
+            {hindi ? "खोजें और बदलें" : "Find & Replace"}
+          </button>
+        )}
         <button
           type="button"
           onClick={onAddPage}
           className="inline-flex items-center gap-1 rounded border border-brass/50 bg-copper-soft/50 px-2.5 py-1 text-xs font-semibold text-courtroom hover:bg-copper-soft"
         >
           <FilePlus className="h-3.5 w-3.5" />
-          Add Page
+          {hindi ? "नया पृष्ठ" : "Add Page"}
         </button>
         <button
           type="button"
@@ -778,21 +795,21 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           className="inline-flex items-center gap-1 rounded border border-line bg-white px-2 py-1 text-xs font-medium text-ink hover:bg-parchment"
         >
           <Settings className="h-3.5 w-3.5" />
-          Page Setup
+          {hindi ? "पृष्ठ सेटअप" : "Page Setup"}
         </button>
         <button
           type="button"
           onClick={() => onOpenHeaderFooter("header")}
           className="rounded border border-line bg-white px-2 py-1 text-xs font-medium text-ink hover:bg-parchment"
         >
-          Header & Footer
+          {hindi ? "हेडर व फुटर" : "Header & Footer"}
         </button>
         <button
           type="button"
           onClick={() => onOpenHeaderFooter("pageNumbers")}
           className="rounded border border-line bg-white px-2 py-1 text-xs font-medium text-ink hover:bg-parchment"
         >
-          Page Numbers
+          {hindi ? "पृष्ठ संख्या" : "Page Numbers"}
         </button>
       </div>
 

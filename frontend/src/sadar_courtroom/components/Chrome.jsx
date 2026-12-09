@@ -48,7 +48,7 @@ export function AppBar() {
       <div className="appbar-meta">
         <div className="meta-chip">
           <span className="k">Matter</span>
-          <span className="v">{caseData ? caseData.title : 'Not yet on the file'}</span>
+          <span className="v">{caseData ? caseData.title : stage === 1 ? 'Prepared brief preview' : 'Not yet on the file'}</span>
         </div>
         <div className="meta-chip">
           <span className="k">Appearing for</span>

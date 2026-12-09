@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoadingState, WorkingIndicator } from "@/components/ui/States";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 import { apiUrl } from "@/utils/apiUrl";
 import {
   AlertTriangle,
@@ -421,6 +423,8 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
                   <button
                     type="button"
                     disabled={saving || saved}
+                    aria-busy={saving || undefined}
+                    data-loop-loader={saving ? "true" : undefined}
                     onClick={() => void handleSaveToLibrary()}
                     className={cn(
                       "inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-semibold",
@@ -436,6 +440,8 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
                     <button
                       type="button"
                       disabled={addingToCase || addedToCase}
+                      aria-busy={addingToCase || undefined}
+                      data-loop-loader={addingToCase ? "true" : undefined}
                       onClick={() => void handleAddToCase()}
                       className={cn(
                         "inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-semibold",
@@ -555,7 +561,7 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {loading && <p className="py-12 text-center text-sm text-muted">Loading official document &amp; metadata…</p>}
+          {loading && <LoadingState label="Loading official document and metadata" compact />}
           {error && (
             <div role="alert" className="rounded border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
               {error}
@@ -720,10 +726,12 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
                 <button
                   type="submit"
                   disabled={asking || !question.trim()}
+                  aria-busy={asking || undefined}
+                  data-loop-loader={asking ? "true" : undefined}
                   className="inline-flex items-center gap-1.5 rounded bg-navy px-4 py-2 text-sm font-semibold text-ivory disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  {asking ? "Analyzing…" : "Ask"}
+                  {asking ? <WorkingIndicator label="Analyzing document" size="xs" /> : "Ask"}
                 </button>
               </form>
               {qaError && <div className="rounded border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">{qaError}</div>}
@@ -735,8 +743,8 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
               {qaHistory.map((item, idx) => (
                 <div key={idx} className="space-y-3 rounded border border-line bg-white p-4 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-wider text-walnut">Q: {item.q}</p>
-                  <div className="whitespace-pre-wrap font-serif text-[15px] leading-relaxed text-ink">
-                    {item.res.answer}
+                  <div className="font-serif text-[15px] leading-relaxed text-ink">
+                    <SafeMarkdown markdown={item.res.answer} citations={item.res.citations.map((citation, citationIndex) => ({ id: citation.doc_id, label: String(citationIndex + 1), documentName: citation.document, page: citation.page_number, excerpt: citation.passage, url: citation.citation_link }))} />
                   </div>
                   {item.res.citations.length > 0 && (
                     <div className="space-y-1.5 border-t border-line pt-2">

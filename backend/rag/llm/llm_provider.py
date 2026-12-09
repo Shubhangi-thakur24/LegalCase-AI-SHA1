@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, AsyncIterator, cast
 
+import httpx
 from backend.core.config import get_settings
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
@@ -20,6 +21,7 @@ class OpenAICompatibleLLM:
         model: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
+        max_retries: int | None = None,
     ) -> None:
         settings = get_settings()
         provider = (settings.llm_provider or "localai").lower()
@@ -66,11 +68,11 @@ class OpenAICompatibleLLM:
 
         self.model: str = resolved_model
         self.timeout = settings.llm_timeout_seconds
-        self.max_retries = settings.llm_max_retries
+        self.max_retries = settings.llm_max_retries if max_retries is None else max_retries
         self.client = AsyncOpenAI(
             api_key=resolved_key,
             base_url=resolved_url,
-            timeout=self.timeout,
+            timeout=httpx.Timeout(float(self.timeout), connect=8.0),
             max_retries=0,
         )
 

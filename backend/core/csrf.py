@@ -38,10 +38,13 @@ def clear_csrf_cookie(response: Response) -> None:
 
 def validate_csrf(request: Request) -> None:
     settings = get_settings()
+    cookie_token = request.cookies.get("csrf_token")
+    header_token = request.headers.get("x-csrf-token")
+
     if settings.environment == "development":
-        cookie_token = request.cookies.get("csrf_token")
-        header_token = request.headers.get("x-csrf-token")
-        if cookie_token and header_token and not hmac.compare_digest(cookie_token, header_token):
+        if not cookie_token:
+            return
+        if not header_token or not hmac.compare_digest(cookie_token, header_token):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="CSRF validation failed",
@@ -51,8 +54,6 @@ def validate_csrf(request: Request) -> None:
     allowed_origins = set(settings.allowed_cors_origins)
 
     origin = request.headers.get("origin")
-    cookie_token = request.cookies.get("csrf_token")
-    header_token = request.headers.get("x-csrf-token")
 
     if not origin or origin.rstrip("/") not in allowed_origins:
         raise HTTPException(

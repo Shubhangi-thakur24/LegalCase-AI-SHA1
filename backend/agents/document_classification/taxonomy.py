@@ -60,3 +60,84 @@ BILINGUAL_KEYWORDS: Dict[LegalDocumentCategory, List[str]] = {
         "विधिक सूचना", "कानूनी नोटिस",
     ],
 }
+
+_LABEL_TO_DOCUMENT_TYPE: Dict[str, str] = {
+    "judgment": "judgment",
+    "judgement": "judgment",
+    "order": "order",
+    "interim_order": "order",
+    "court_order_judgment": "judgment",
+    "writ": "writ",
+    "writ_petition": "writ",
+    "petition": "petition",
+    "legal_petition": "petition",
+    "pleading_petition": "petition",
+    "written_statement": "petition",
+    "written_statement_reply": "petition",
+    "bail_application": "bail_application",
+    "fir": "fir",
+    "first_information_report": "fir",
+    "fir_or_complaint": "fir",
+    "charge_sheet": "charge_sheet",
+    "affidavit": "affidavit",
+    "affidavit_vakalatnama": "affidavit",
+    "notice": "notice",
+    "legal_notice": "notice",
+    "contract": "contract",
+    "agreement": "agreement",
+    "legal_opinion": "legal_opinion",
+    "witness_deposition": "other",
+    "evidence_forensic_exhibit": "other",
+    "client_handwritten_note": "other",
+    "statute_or_precedent": "other",
+    "legal_document": "other",
+    "other": "other",
+}
+
+_LABEL_TO_CATEGORY: Dict[str, LegalDocumentCategory] = {
+    "fir": LegalDocumentCategory.FIR_OR_COMPLAINT,
+    "first_information_report": LegalDocumentCategory.FIR_OR_COMPLAINT,
+    "fir_or_complaint": LegalDocumentCategory.FIR_OR_COMPLAINT,
+    "charge_sheet": LegalDocumentCategory.CHARGE_SHEET,
+    "bail_application": LegalDocumentCategory.BAIL_APPLICATION,
+    "writ": LegalDocumentCategory.PLEADING_PETITION,
+    "writ_petition": LegalDocumentCategory.PLEADING_PETITION,
+    "petition": LegalDocumentCategory.PLEADING_PETITION,
+    "legal_petition": LegalDocumentCategory.PLEADING_PETITION,
+    "pleading_petition": LegalDocumentCategory.PLEADING_PETITION,
+    "written_statement": LegalDocumentCategory.WRITTEN_STATEMENT_REPLY,
+    "written_statement_reply": LegalDocumentCategory.WRITTEN_STATEMENT_REPLY,
+    "judgment": LegalDocumentCategory.COURT_ORDER_JUDGMENT,
+    "judgement": LegalDocumentCategory.COURT_ORDER_JUDGMENT,
+    "order": LegalDocumentCategory.COURT_ORDER_JUDGMENT,
+    "court_order_judgment": LegalDocumentCategory.COURT_ORDER_JUDGMENT,
+    "witness_deposition": LegalDocumentCategory.WITNESS_DEPOSITION,
+    "evidence_forensic_exhibit": LegalDocumentCategory.EVIDENCE_FORENSIC_EXHIBIT,
+    "affidavit": LegalDocumentCategory.AFFIDAVIT_VAKALATNAMA,
+    "affidavit_vakalatnama": LegalDocumentCategory.AFFIDAVIT_VAKALATNAMA,
+    "notice": LegalDocumentCategory.LEGAL_NOTICE,
+    "legal_notice": LegalDocumentCategory.LEGAL_NOTICE,
+    "client_handwritten_note": LegalDocumentCategory.CLIENT_HANDWRITTEN_NOTE,
+    "statute_or_precedent": LegalDocumentCategory.STATUTE_OR_PRECEDENT,
+    "contract": LegalDocumentCategory.OTHER,
+    "agreement": LegalDocumentCategory.OTHER,
+    "legal_opinion": LegalDocumentCategory.OTHER,
+    "legal_document": LegalDocumentCategory.OTHER,
+    "other": LegalDocumentCategory.OTHER,
+}
+
+
+def document_type_for_label(label: str | None) -> str | None:
+    """Resolve any classification label into its canonical document_type string."""
+    if not isinstance(label, str) or not label.strip():
+        return None
+    key = label.strip().lower().replace("-", "_").replace(" ", "_")
+    return _LABEL_TO_DOCUMENT_TYPE.get(key)
+
+
+def legal_category_for_label(label: str | None) -> LegalDocumentCategory:
+    """Map a classification label into the closest LegalDocumentCategory enum."""
+    if not isinstance(label, str) or not label.strip():
+        return LegalDocumentCategory.OTHER
+    key = label.strip().lower().replace("-", "_").replace(" ", "_")
+    return _LABEL_TO_CATEGORY.get(key, LegalDocumentCategory.OTHER)

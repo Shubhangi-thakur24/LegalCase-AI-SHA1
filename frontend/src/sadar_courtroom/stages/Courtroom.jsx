@@ -152,11 +152,13 @@ export default function Courtroom() {
   const [overrun, setOverrun] = useState(false)
   const [recState, setRecState] = useState({ status: 'idle', mode: null, message: '' })
   const [closed, setClosed] = useState(false)
+  const [pipExpanded, setPipExpanded] = useState(false)
   const [activeDocModal, setActiveDocModal] = useState(null)
   const [docLoading, setDocLoading] = useState(false)
   const [transcribingMic, setTranscribingMic] = useState(false)
   const [endingHearing, setEndingHearing] = useState(false)
   const [micNote, setMicNote] = useState('')
+  const [showTranscriptLatest, setShowTranscriptLatest] = useState(false)
 
   const lenses = useMemo(() => selectLenses(caseData, '', 9), [caseData])
   const round = session.roundIndex
@@ -322,6 +324,18 @@ export default function Courtroom() {
       } catch {
         return
       }
+      if (msg.type === 'agent_status') {
+        if (msg.state === 'working' && msg.agent_id && msg.agent_id !== 'user') {
+          chamberRef.current?.setSpeaker(chamberSeatOf(msg.agent_id))
+          setSpeaking({
+            actor: msg.agent_id,
+            label: msg.speaker_label || actorLabel(msg.agent_id),
+            text: '',
+            voice: '',
+          })
+        }
+        return
+      }
       if (msg.type === 'speaker.turn_started') {
         currentTurnRef.current = { turnId: msg.turn_id, messageId: msg.message_id }
         chamberRef.current?.setSpeaker(chamberSeatOf(msg.speaker))
@@ -482,8 +496,13 @@ export default function Courtroom() {
   const lastMsgText = session.transcript[session.transcript.length - 1]?.text || ''
   useEffect(() => {
     const el = transcriptRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) setShowTranscriptLatest(el.scrollHeight - el.scrollTop - el.clientHeight > 96)
   }, [session.transcript.length, lastMsgText, speaking])
+
+  const updateTranscriptPosition = () => {
+    const el = transcriptRef.current
+    if (el) setShowTranscriptLatest(el.scrollHeight - el.scrollTop - el.clientHeight > 96)
+  }
 
   /* --------------------------------------------- dictation + backend STT */
 
@@ -707,6 +726,7 @@ export default function Courtroom() {
     if (caseId && sessionId) {
       try {
         dispatch({ type: 'SET_HEARING_STATE', hearingState: 'JUDGE_SPEAKING' })
+        setSpeaking({ actor: 'opposing_counsel', label: actorLabel('opposing_counsel'), text: '' })
         const updated = await courtroomApi.submitArgument(caseId, sessionId, {
           content: body,
           requestId: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
@@ -771,7 +791,8 @@ export default function Courtroom() {
         entries: [{ id: `${Date.now()}-${b.actor}`, actor: b.actor, label: actorLabel(b.actor), text: b.text, at: Date.now(), round }],
       })
       if (config.voiceEnabled && !audioMuted && b.actor !== 'procedure') {
-        speak(b.text, { rate: voicePreferences.speakingRate || 0.95 })
+        const pitchByRole = { bench: 0.88, judge: 0.88, opposing: 1.04, opposing_counsel: 1.04, witness: 1.12 }
+        speak(b.text, { rate: voicePreferences.speakingRate || 0.95, pitch: pitchByRole[b.actor] ?? 1.0 })
       }
       await sleep(1100)
     }
@@ -991,15 +1012,25 @@ export default function Courtroom() {
                     ? speaking.text.length > 210
                       ? `${speaking.text.slice(0, 210)}…`
                       : speaking.text
-                    : <span>Formulating response<span className="typing-dots" aria-label="Thinking"><i /><i /><i /></span></span>}
+                    : <span>{hindi ? 'सोच रहे हैं' : 'Thinking'}<span className="typing-dots" aria-label={hindi ? 'सोच रहे हैं' : 'Thinking'}><i /><i /><i /></span></span>}
                 </div>
               </div>
             ) : null}
 
             {recState.status === 'live' && recState.mode === 'video' ? (
-              <div className="pip">
+              <div className={`pip${pipExpanded ? ' expanded' : ''}`}>
                 <video ref={videoRef} autoPlay muted playsInline />
-                <span className="pip-lbl">Counsel camera</span>
+                <div className="pip-lbl">
+                  <span>{hindi ? 'अधिवक्ता कैमरा' : 'Counsel camera'}</span>
+                  <button
+                    type="button"
+                    className="pip-toggle"
+                    onClick={() => setPipExpanded((v) => !v)}
+                    aria-label={pipExpanded ? (hindi ? 'वीडियो छोटा करें' : 'Shrink video') : (hindi ? 'वीडियो बड़ा करें' : 'Expand video')}
+                  >
+                    {pipExpanded ? (hindi ? 'छोटा' : 'Compact') : (hindi ? 'बड़ा स्क्रीन' : 'Large')}
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -1040,7 +1071,7 @@ export default function Courtroom() {
             </span>
           </div>
 
-          <div className="transcript" ref={transcriptRef}>
+          <div className="transcript" ref={transcriptRef} onScroll={updateTranscriptPosition}>
             {session.transcript.map((t) => (
               <div
                 key={t.id}
@@ -1060,9 +1091,26 @@ export default function Courtroom() {
                     })}
                   </span>
                 </div>
-                <div className="t-text">{cleanBubbleText(t.text) || '…'}</div>
+                <div className="t-text">
+                  {cleanBubbleText(t.text) || (t.streaming
+                    ? <span className="thinking-inline">{hindi ? 'सोच रहे हैं' : 'Thinking'}<span className="typing-dots" aria-label={hindi ? 'सोच रहे हैं' : 'Thinking'}><i /><i /><i /></span></span>
+                    : '…')}
+                </div>
               </div>
             ))}
+            {speaking && !speaking.text && !session.transcript.some((t) => t.streaming && !cleanBubbleText(t.text)) && (
+              <div className={`chat-bubble ${speaking.actor || 'judge'} thinking`}>
+                <div className="t-who">
+                  <span className="bar" />
+                  <span className="name">{speaking.label || actorLabel(speaking.actor)}</span>
+                  <span className="badge-mini">{hindi ? 'विचार जारी' : 'Thinking'}</span>
+                </div>
+                <div className="t-text">
+                  <span className="thinking-inline">{hindi ? 'सोच रहे हैं' : 'Thinking'}<span className="typing-dots" aria-label={hindi ? 'सोच रहे हैं' : 'Thinking'}><i /><i /><i /></span></span>
+                </div>
+              </div>
+            )}
+            {showTranscriptLatest && <button type="button" className="transcript-latest" onClick={() => { const el = transcriptRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); setShowTranscriptLatest(false) }}>{hindi ? '↓ नवीनतम' : '↓ Latest'}</button>}
           </div>
 
           <div className="composer">

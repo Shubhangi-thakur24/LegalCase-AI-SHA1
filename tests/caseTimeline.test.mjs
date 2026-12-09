@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { transform } from "./frontendEsbuild.mjs";
 
-const source = await readFile(new URL("../src/utils/caseTimeline.ts", import.meta.url), "utf8");
+const source = await readFile(new URL("../frontend/src/utils/caseTimeline.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm", target: "node20" });
 const { buildCaseTimeline } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
 
@@ -37,17 +37,15 @@ test("orders verified case and document events chronologically and links to thei
   assert.deepEqual(
     events.map((event) => event.title),
     [
-      "Case record created",
-      "Document uploaded",
-      "Document uploaded",
-      "Document processing marked processed",
+      "Digital Matter Initialized",
+      "Earlier filing.pdf",
+      "Later order.pdf",
     ]
   );
   assert.deepEqual(events.map((event) => event.occurredAt), [
     "2025-02-10T10:00:00Z",
     "2025-02-11T09:00:00Z",
     "2025-02-12T09:00:00Z",
-    "2025-02-12T09:05:00Z",
   ]);
   assert.equal(events[1].source.href, "/cases/case-1/documents/doc-1");
   assert.equal(missingDateCount, 0);
@@ -74,7 +72,7 @@ test("omits undated events, counts incomplete timestamps, and preserves supporte
   );
 
   assert.deepEqual(events, []);
-  assert.equal(missingDateCount, 4);
+  assert.equal(missingDateCount, 3);
 });
 
 test("returns a genuinely empty timeline when no dated records or document events exist", () => {
@@ -100,7 +98,7 @@ test("orders the case's recorded incident, filing, creation, and later update da
 
   assert.deepEqual(
     events.map((event) => event.title),
-    ["Incident date recorded", "Filing date recorded", "Case record created", "Case record updated"]
+    ["Cause of Action / Incident Date", "Matter Filed in Court", "Digital Matter Initialized", "Matter Record Synchronized"]
   );
   assert.ok(events.every((event) => event.source.href === "/cases/case-1"));
   assert.equal(missingDateCount, 0);
@@ -112,6 +110,6 @@ test("omits impossible calendar dates rather than normalizing them", () => {
     []
   );
 
-  assert.deepEqual(events.map((event) => event.title), ["Case record created"]);
+  assert.deepEqual(events.map((event) => event.title), ["Digital Matter Initialized"]);
   assert.equal(missingDateCount, 1);
 });

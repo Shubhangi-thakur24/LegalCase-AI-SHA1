@@ -13,16 +13,9 @@ import { EmptyState, NotConnectedState, ResourceBoundary } from "@/components/ui
 import { CasesLoading } from "@/components/cases/CasesLoading";
 import { CasesWorkspaceList } from "@/components/cases/CasesWorkspaceList";
 import { CreateCaseCard } from "@/components/cases/CreateCaseCard";
+import { useLanguage } from "@/services/preferences";
 
 const CASE_STATUSES: CaseStatusValue[] = ["active", "draft", "under_review", "closed", "archived"];
-const STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
-  { value: "active", label: "Active" },
-  { value: "draft", label: "Draft" },
-  { value: "under_review", label: "Under review" },
-  { value: "closed", label: "Closed" },
-  { value: "archived", label: "Archived" },
-];
 const PAGE_SIZE = 20;
 
 function isCaseStatus(value: string): value is CaseStatusValue {
@@ -30,6 +23,16 @@ function isCaseStatus(value: string): value is CaseStatusValue {
 }
 
 export default function CasesPage() {
+  const [appLang] = useLanguage();
+  const hindi = appLang === "hi";
+  const STATUS_OPTIONS = [
+    { value: "", label: hindi ? "सभी स्थितियाँ" : "All statuses" },
+    { value: "active", label: hindi ? "सक्रिय" : "Active" },
+    { value: "draft", label: hindi ? "प्रारूप" : "Draft" },
+    { value: "under_review", label: hindi ? "समीक्षाधीन" : "Under review" },
+    { value: "closed", label: hindi ? "निस्तारित" : "Closed" },
+    { value: "archived", label: hindi ? "अभिलेखित" : "Archived" },
+  ];
   const [params, setParams] = useSearchParams();
   const query = params.get("q")?.trim() ?? "";
   const rawStatus = params.get("status") ?? "";
@@ -99,9 +102,9 @@ export default function CasesPage() {
   return (
     <ContentContainer>
       <PageHeader
-        eyebrow="Case workspace"
-        title="Cases"
-        description="Manage active legal matters and private case workspaces."
+        eyebrow={hindi ? "वाद कार्यक्षेत्र" : "Case workspace"}
+        title={hindi ? "वाद / मुकदमे" : "Cases"}
+        description={hindi ? "सक्रिय विधिक प्रकरणों और निजी कार्यक्षेत्रों का प्रबंधन करें।" : "Manage active legal matters and private case workspaces."}
       />
 
       <div className="mt-6 max-w-2xl"><CreateCaseCard /></div>
@@ -116,10 +119,10 @@ export default function CasesPage() {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
           <input
             type="search"
-            aria-label="Search cases"
+            aria-label={hindi ? "वाद खोजें" : "Search cases"}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Search cases…"
+            placeholder={hindi ? "वाद खोजें…" : "Search cases…"}
             className="field-input !py-2.5 pl-11 pr-11 text-[14px]"
           />
           {draft && (
@@ -147,7 +150,7 @@ export default function CasesPage() {
         />
 
         <Button type="submit" variant="secondary" size="sm">
-          Search
+          {hindi ? "खोजें" : "Search"}
         </Button>
       </form>
 
@@ -159,23 +162,23 @@ export default function CasesPage() {
         ) : (
           <ResourceBoundary
             resource={resource}
-            loadingLabel="Loading cases"
+            loadingLabel={hindi ? "वाद लोड हो रहे हैं" : "Loading cases"}
             isEmpty={(data) => data.items.length === 0}
             empty={
               filtered ? (
                 <EmptyState
-                  title="No cases match your search"
-                  description="Try a different search or clear the status filter."
+                  title={hindi ? "कोई मिलता-जुलता वाद नहीं मिला" : "No cases match your search"}
+                  description={hindi ? "अन्य शब्द आज़माएं या फ़िल्टर हटाएं।" : "Try a different search or clear the status filter."}
                   action={
                     <Button variant="secondary" size="sm" onClick={clearFilters}>
-                      Clear search and filters
+                      {hindi ? "खोज व फ़िल्टर हटाएं" : "Clear search and filters"}
                     </Button>
                   }
                 />
               ) : (
                 <EmptyState
-                  title="Your workspace is ready"
-                  description="Use the Create a case card above to start organising documents and case-specific legal intelligence."
+                  title={hindi ? "आपका कार्यक्षेत्र तैयार है" : "Your workspace is ready"}
+                  description={hindi ? "दस्तावेज़ व विधिक विश्लेषण शुरू करने के लिए ऊपर नया वाद बनाएं।" : "Use the Create a case card above to start organising documents and case-specific legal intelligence."}
                 />
               )
             }
@@ -184,11 +187,11 @@ export default function CasesPage() {
               <>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-[12px] text-muted">
                   <p aria-live="polite">
-                    Showing {data.items.length} of {data.total} {data.total === 1 ? "case" : "cases"}
+                    {hindi ? `कुल ${data.total} में से ${data.items.length} वाद दिख रहे हैं` : `Showing ${data.items.length} of ${data.total} ${data.total === 1 ? "case" : "cases"}`}
                   </p>
                   {filtered && (
                     <Button variant="ghost" size="sm" onClick={clearFilters}>
-                      Clear filters
+                      {hindi ? "फ़िल्टर हटाएं" : "Clear filters"}
                     </Button>
                   )}
                 </div>
@@ -203,10 +206,10 @@ export default function CasesPage() {
                       disabled={page <= 1}
                       onClick={() => updateParams({ page: String(page - 1) }, { keepPage: true })}
                     >
-                      Previous
+                      {hindi ? "पिछला" : "Previous"}
                     </Button>
                     <p className="text-center text-[12.5px] text-muted" aria-live="polite">
-                      Page {page} of {totalPages}
+                      {hindi ? `पृष्ठ ${page} / ${totalPages}` : `Page ${page} of ${totalPages}`}
                     </p>
                     <Button
                       variant="secondary"
@@ -214,7 +217,7 @@ export default function CasesPage() {
                       disabled={page >= totalPages}
                       onClick={() => updateParams({ page: String(page + 1) }, { keepPage: true })}
                     >
-                      Next
+                      {hindi ? "अगला" : "Next"}
                     </Button>
                   </nav>
                 )}

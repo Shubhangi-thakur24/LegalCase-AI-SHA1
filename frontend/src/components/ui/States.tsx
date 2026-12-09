@@ -15,7 +15,7 @@ export function LoadingState({
   label = "Loading",
   detail,
   compact = false,
-  variant = "scale",
+  variant = "service",
   className,
 }: {
   label?: string;
@@ -44,12 +44,13 @@ export function LoadingState({
         className
       )}
     >
-      <AnimatedWorkingIcon variant={variant} size={compact ? "sm" : "md"} />
+      <AnimatedWorkingIcon variant={variant} size={compact ? "sm" : "md"} label={label} />
       <div className="max-w-md">
         <p className="font-serif text-[15px] italic text-ink">{label}…</p>
         {detail && <p className="mt-1 text-[12px] text-muted">{detail}</p>}
         {isSlow && (
           <motion.p
+            aria-live="off"
             initial={reduce ? false : { opacity: 0, y: 3 }}
             animate={{ opacity: 1, y: 0 }}
             className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] italic text-amber-800"

@@ -7,7 +7,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const TMP = await mkdtemp(path.join(tmpdir(), "legalcase-firebase-test-"));
+const TMP = await mkdtemp(path.join(ROOT, "frontend/.tmp-firebase-test-"));
 after(() => rm(TMP, { recursive: true, force: true }));
 
 let loadCounter = 0;
@@ -20,7 +20,7 @@ async function loadFromDisk(tsPath) {
 }
 
 test("Firebase config is not detected when no Firebase env vars are set", async () => {
-  const { isConfigured } = await loadFromDisk(path.join(ROOT, "src/services/firebaseAuth.ts"));
+  const { isConfigured } = await loadFromDisk(path.join(ROOT, "frontend/src/services/firebaseAuth.ts"));
   assert.strictEqual(isConfigured(), false);
 });
 
@@ -28,7 +28,7 @@ test("Firebase config is detected when required env vars are present", async () 
   process.env.VITE_FIREBASE_API_KEY = "test-key";
   process.env.VITE_FIREBASE_AUTH_DOMAIN = "proj.firebaseapp.com";
   process.env.VITE_FIREBASE_PROJECT_ID = "proj";
-  const { isConfigured } = await loadFromDisk(path.join(ROOT, "src/services/firebaseAuth.ts"));
+  const { isConfigured } = await loadFromDisk(path.join(ROOT, "frontend/src/services/firebaseAuth.ts"));
   assert.strictEqual(isConfigured(), true);
   delete process.env.VITE_FIREBASE_API_KEY;
   delete process.env.VITE_FIREBASE_AUTH_DOMAIN;
@@ -36,7 +36,7 @@ test("Firebase config is detected when required env vars are present", async () 
 });
 
 test("signInWithFirebase throws not_configured when Firebase is not configured", async () => {
-  const { signInWithFirebase } = await loadFromDisk(path.join(ROOT, "src/services/firebaseAuth.ts"));
+  const { signInWithFirebase } = await loadFromDisk(path.join(ROOT, "frontend/src/services/firebaseAuth.ts"));
   await assert.rejects(
     signInWithFirebase("google.com"),
     (err) => err.code === "not_configured" && /configured/.test(err.message)
@@ -44,7 +44,7 @@ test("signInWithFirebase throws not_configured when Firebase is not configured",
 });
 
 test("classifyError maps known Firebase error codes", async () => {
-  const { classifyError } = await loadFromDisk(path.join(ROOT, "src/services/firebaseAuth.ts"));
+  const { classifyError } = await loadFromDisk(path.join(ROOT, "frontend/src/services/firebaseAuth.ts"));
   assert.deepStrictEqual(classifyError({ code: "auth/popup-blocked" }), {
     code: "popup_blocked",
     message: "A popup blocker prevented the sign-in window. Please allow popups for this site and try again.",
@@ -67,7 +67,7 @@ test("classifyError maps known Firebase error codes", async () => {
   });
 });
 test("social sign-in error classification includes provider_failure for invalid-verification-code", async () => {
-  const { classifyError } = await loadFromDisk(path.join(ROOT, "src/services/firebaseAuth.ts"));
+  const { classifyError } = await loadFromDisk(path.join(ROOT, "frontend/src/services/firebaseAuth.ts"));
   const result = classifyError({ code: "auth/invalid-verification-code" });
   assert.strictEqual(result.code, "provider_failure");
 });

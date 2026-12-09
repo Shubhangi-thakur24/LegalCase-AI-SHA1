@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BookOpen, FileText, UploadCloud } from "lucide-react";
+import { BookOpen, LoaderCircle, UploadCloud } from "lucide-react";
 import {
   fetchPersonalLibraryUploads,
   fetchSavedLibraryDocuments,
@@ -12,12 +12,15 @@ import {
   uploadPersonalLibraryDocument,
 } from "../../api/library";
 import { useActiveMatter } from "../../context/ActiveMatterContext";
-import { LegalCatalogBrowser } from "../../components/library/LegalCatalogBrowser";
+import { DocumentCover, LegalCatalogBrowser } from "../../components/library/LegalCatalogBrowser";
 import { IntegratedLegalReaderModal } from "../../components/research/IntegratedLegalReaderModal";
+import { useLanguage } from "../../services/preferences";
 
 const PAGE_SIZE = 24;
 
 export const LegalLibraryPage: React.FC = () => {
+  const [appLang] = useLanguage();
+  const hindi = appLang === "hi";
   const { activeCaseId } = useActiveMatter();
   const [params] = useSearchParams();
   const initialQuery = params.get("q") ?? "";
@@ -157,16 +160,16 @@ export const LegalLibraryPage: React.FC = () => {
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            My Library
+            {hindi ? "मेरा विधिक पुस्तकालय" : "My Library"}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Upload and read your research papers, books, and case documents, or browse the legal catalog.
+            {hindi ? "अपने शोध पत्र, पुस्तकें व वाद दस्तावेज़ अपलोड करें या विधिक सूची ब्राउज़ करें।" : "Upload and read your research papers, books, and case documents, or browse the legal catalog."}
           </p>
         </div>
       </div>
 
       <div className="flex gap-2 border-b border-line pb-3" role="tablist" aria-label="Library sections">
-        {([ ["my_library", "My Library"], ["catalog", "Legal Catalog"] ] as const).map(([id, label]) => (
+        {([ ["my_library", hindi ? "मेरा पुस्तकालय" : "My Library"], ["catalog", hindi ? "विधिक सूची" : "Legal Catalog"] ] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}
             className={`rounded-full px-4 py-2 text-sm font-semibold ${section === id ? "bg-courtroom text-ivory" : "border border-line bg-paper text-ink hover:bg-parchment"}`}>
             {label}
@@ -180,21 +183,21 @@ export const LegalLibraryPage: React.FC = () => {
             <div className="flex items-start gap-3">
               <UploadCloud className="mt-1 h-5 w-5 text-brass" />
               <div className="flex-1">
-                <h2 className="font-serif text-lg font-semibold text-ink">Add a document to read</h2>
-                <p className="mt-1 text-sm text-muted">PDF, DOCX, and TXT files are supported. Your uploads stay private to your account.</p>
+                <h2 className="font-serif text-lg font-semibold text-ink">{hindi ? "पढ़ने के लिए दस्तावेज़ जोड़ें" : "Add a document to read"}</h2>
+                <p className="mt-1 text-sm text-muted">{hindi ? "PDF, DOCX और TXT समर्थित हैं। आपके अपलोड निजी रहते हैं।" : "PDF, DOCX, and TXT files are supported. Your uploads stay private to your account."}</p>
                 <div className="mt-4 grid gap-3 sm:grid-cols-[180px_1fr_auto]">
                   <select value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value as PersonalLibraryUpload["category"])}
                     className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink">
-                    <option value="research_paper">Research paper</option>
-                    <option value="book">Book</option>
-                    <option value="case">Case document</option>
+                    <option value="research_paper">{hindi ? "शोध पत्र" : "Research paper"}</option>
+                    <option value="book">{hindi ? "पुस्तक" : "Book"}</option>
+                    <option value="case">{hindi ? "वाद दस्तावेज़" : "Case document"}</option>
                   </select>
                   <input value={uploadTitle} onChange={(event) => setUploadTitle(event.target.value)} maxLength={500}
-                    placeholder="Title (optional)" className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
+                    placeholder={hindi ? "शीर्षक (वैकल्पिक)" : "Title (optional)"} className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
                   <input ref={uploadInput} type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" className="sr-only" onChange={handleUpload} />
-                  <button type="button" disabled={uploading} onClick={() => uploadInput.current?.click()}
+                  <button type="button" aria-busy={uploading || undefined} data-has-loop-loader={uploading ? "true" : undefined} disabled={uploading} onClick={() => uploadInput.current?.click()}
                     className="btn-primary inline-flex items-center justify-center gap-2 !px-4 !py-2 text-sm disabled:opacity-60">
-                    <UploadCloud className="h-4 w-4" />{uploading ? "Adding…" : "Choose and upload"}
+                    {uploading ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <UploadCloud className="h-4 w-4" />}{uploading ? (hindi ? "जोड़ा जा रहा है…" : "Adding…") : (hindi ? "फ़ाइल चुनें और अपलोड करें" : "Choose and upload")}
                   </button>
                 </div>
                 {uploadError && <p role="alert" className="mt-3 text-sm text-red-700">{uploadError}</p>}
@@ -208,31 +211,26 @@ export const LegalLibraryPage: React.FC = () => {
             <div className="space-y-3">
               <h3 className="font-serif text-base font-semibold text-ink">Saved from Legal Research ({savedDocs.length})</h3>
               <div className="grid gap-4 md:grid-cols-2">
-                {savedDocs.map((doc) => (
+                {savedDocs.map((doc, idx) => (
                   <button
                     key={doc.doc_id}
                     type="button"
                     onClick={() => setIntegratedDocId(doc.doc_id)}
-                    className="group rounded-2xl border border-line bg-white p-5 text-left shadow-sm transition hover:border-brass hover:shadow-md"
+                    className="group space-y-3 rounded-2xl border border-line bg-white p-4 text-left shadow-sm transition hover:border-brass hover:shadow-md"
                   >
-                    <div className="flex items-start gap-3">
-                      <span className="rounded-xl bg-ivory p-3 text-navy"><FileText className="h-5 w-5" /></span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-wide text-walnut">
-                            {(doc.source_classification || "UNVERIFIED").replace(/_/g, " ")}
-                          </span>
-                          <span className="rounded bg-ivory px-1.5 py-0.5 text-[10px] font-semibold text-muted">
-                            {(doc.retrieval_status || "VERIFIED").replace(/_/g, " ")}
-                          </span>
-                        </div>
-                        <h4 className="mt-1 line-clamp-2 font-serif text-lg font-semibold text-ink group-hover:text-courtroom">{doc.title}</h4>
-                        <p className="mt-1 truncate text-xs text-muted">
-                          {[doc.court, doc.citation || doc.case_number, doc.page_count ? `${doc.page_count} pages` : null].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
+                    <DocumentCover
+                      title={doc.title}
+                      category={doc.source_classification || "case_judgment"}
+                      subtitle={[doc.court, doc.citation || doc.case_number, doc.page_count ? `${doc.page_count} pages` : null].filter(Boolean).join(" · ")}
+                      compact
+                      variantIndex={idx}
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-ivory px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        {(doc.retrieval_status || "VERIFIED").replace(/_/g, " ")}
+                      </span>
                     </div>
-                    {doc.excerpt && <p className="mt-4 line-clamp-3 border-t border-line-soft pt-3 text-sm leading-relaxed text-slate-600">{doc.excerpt}</p>}
+                    {doc.excerpt && <p className="line-clamp-2 text-sm leading-relaxed text-slate-600">{doc.excerpt}</p>}
                   </button>
                 ))}
               </div>
@@ -241,27 +239,25 @@ export const LegalLibraryPage: React.FC = () => {
 
           {myUploads.length ? (
             <div className="grid gap-4 md:grid-cols-2">
-              {myUploads.map((upload) => (
+              {myUploads.map((upload, idx) => (
                 <button key={upload.id} type="button" onClick={() => void openUploadedDocument(upload)}
-                  className="group rounded-2xl border border-line bg-white p-5 text-left shadow-sm transition hover:border-brass hover:shadow-md">
-                  <div className="flex items-start gap-3">
-                    <span className="rounded-xl bg-ivory p-3 text-courtroom"><BookOpen className="h-5 w-5" /></span>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-walnut">{upload.category.replace(/_/g, " ")}</span>
-                      <h3 className="mt-1 line-clamp-2 font-serif text-lg font-semibold text-ink group-hover:text-courtroom">{upload.title}</h3>
-                      <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-muted"><FileText className="h-3.5 w-3.5" />{upload.filename}</p>
-                      <p className="mt-2 text-xs text-muted">{upload.page_count ? `${upload.page_count} pages · ` : ""}{upload.truncated ? "Text is partial · " : ""}Select to open reader</p>
-                    </div>
-                  </div>
-                  {upload.excerpt && <p className="mt-4 line-clamp-3 border-t border-line-soft pt-3 text-sm leading-relaxed text-slate-600">{upload.excerpt}</p>}
+                  className="group space-y-3 rounded-2xl border border-line bg-white p-4 text-left shadow-sm transition hover:border-brass hover:shadow-md">
+                  <DocumentCover
+                    title={upload.title}
+                    category={upload.category}
+                    subtitle={`${upload.filename}${upload.page_count ? ` · ${upload.page_count} pages` : ""}`}
+                    compact
+                    variantIndex={idx + 1}
+                  />
+                  {upload.excerpt && <p className="line-clamp-2 text-sm leading-relaxed text-slate-600">{upload.excerpt}</p>}
                 </button>
               ))}
             </div>
           ) : !libraryError && savedDocs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-line bg-paper p-10 text-center">
               <BookOpen className="mx-auto h-8 w-8 text-brass" />
-              <h2 className="mt-3 font-serif text-lg font-semibold text-ink">Your reading library is empty</h2>
-              <p className="mt-1 text-sm text-muted">Choose a PDF, DOCX, or text file to add your first paper, book, or case.</p>
+              <h2 className="mt-3 font-serif text-lg font-semibold text-ink">{hindi ? "आपका पठन पुस्तकालय खाली है" : "Your reading library is empty"}</h2>
+              <p className="mt-1 text-sm text-muted">{hindi ? "पहला शोध पत्र, पुस्तक या वाद जोड़ने के लिए PDF, DOCX या टेक्स्ट फ़ाइल चुनें।" : "Choose a PDF, DOCX, or text file to add your first paper, book, or case."}</p>
             </div>
           ) : null}
         </section>

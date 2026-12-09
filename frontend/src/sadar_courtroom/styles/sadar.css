@@ -1988,20 +1988,32 @@
   position: absolute;
   right: 20px;
   bottom: 74px;
-  width: 240px;
-  border: 1px solid rgba(246, 239, 228, 0.28);
+  width: 300px;
+  z-index: 4;
+  border: 1px solid rgba(246, 239, 228, 0.34);
   background: #1a1009;
   overflow: hidden;
   box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.7);
+  transition: width 0.2s ease;
+}
+
+.sadar-root .pip.expanded {
+  width: min(500px, calc(100% - 40px));
+  z-index: 8;
 }
 
 .sadar-root .pip video {
   display: block;
   width: 100%;
-  height: 150px;
+  height: 188px;
   object-fit: cover;
   transform: scaleX(-1);
-  opacity: 0.92;
+  opacity: 0.94;
+  transition: height 0.2s ease;
+}
+
+.sadar-root .pip.expanded video {
+  height: 310px;
 }
 
 .sadar-root .pip .pip-lbl {
@@ -2009,12 +2021,35 @@
   left: 0;
   right: 0;
   bottom: 0;
-  font-size: 8px;
-  letter-spacing: 0.16em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  padding: 3px 6px;
-  background: rgba(20, 12, 8, 0.75);
-  color: rgba(246, 239, 228, 0.7);
+  padding: 4px 8px;
+  background: rgba(20, 12, 8, 0.8);
+  color: rgba(246, 239, 228, 0.85);
+}
+
+.sadar-root .pip .pip-toggle {
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.14);
+  color: #f6efe4;
+  padding: 2px 6px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sadar-root .thinking-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted, #6f5f4f);
+  font-style: italic;
 }
 
 .sadar-root .speaking-now {
@@ -2078,7 +2113,21 @@
   overflow-y: auto;
   padding: 16px 20px;
   min-height: 0;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
+}
+
+.sadar-root .transcript-latest {
+  position: sticky;
+  bottom: 4px;
+  align-self: flex-end;
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-100);
+  color: var(--ink-900);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(43, 27, 18, 0.12);
 }
 
 .sadar-root .t-item {
@@ -2807,7 +2856,19 @@
   }
 
   .sadar-root .pip {
-    width: 160px;
+    width: 190px;
+  }
+
+  .sadar-root .pip video {
+    height: 120px;
+  }
+
+  .sadar-root .pip.expanded {
+    width: calc(100% - 24px);
+  }
+
+  .sadar-root .pip.expanded video {
+    height: 220px;
   }
 
   .sadar-root .speaking-now {

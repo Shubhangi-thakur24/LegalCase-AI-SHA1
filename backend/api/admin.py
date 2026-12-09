@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import time
@@ -20,15 +21,15 @@ from backend.database.models.library_catalog import LibraryCatalogDocument
 from backend.database.session import get_db
 from backend.knowledge_graph.connection import verify_neo4j_connection
 from backend.rag.llm.llm_factory import LLMFactory
+from backend.services.alert_remediation import auto_remediate_system_alerts, get_last_remediation_report
 from backend.services.ecourts_factory import get_ecourts_client
 
-from backend.core.dependencies import require_super_admin
-from backend.core.exception_handlers import RECENT_ERRORS
 from backend.core.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", tags=["Super Admin"])
 _TAVILY_HEALTH_CACHE: tuple[float, str] = (0.0, "unavailable")
+_LLM_HEALTH_CACHE: dict[str, tuple[float, str]] = {}
 
 
 @router.get("/analytics/performance")
@@ -56,7 +57,7 @@ async def _llm_status() -> str:
     llm: Any | None = None
     try:
         llm = LLMFactory.create()
-        return "healthy" if await llm.health_check() else "unhealthy"
+        return "healthy" if await asyncio.wait_for(llm.health_check(), timeout=8) else "unhealthy"
     except Exception as exc:
         logger.warning("Admin LLM health check failed (%s).", type(exc).__name__)
         return "unavailable"
@@ -66,6 +67,27 @@ async def _llm_status() -> str:
             result = close()
             if inspect.isawaitable(result):
                 await result
+
+
+async def _provider_status(provider: str) -> str:
+    checked_at, status_value = _LLM_HEALTH_CACHE.get(provider, (0.0, "unavailable"))
+    if time.monotonic() - checked_at < 60:
+        return status_value
+    llm: Any | None = None
+    try:
+        llm = LLMFactory.create_provider(provider)
+        status_value = "healthy" if await asyncio.wait_for(llm.health_check(), timeout=8) else "unavailable"
+    except Exception as exc:
+        logger.warning("Admin %s health check failed (%s).", provider, type(exc).__name__)
+        status_value = "unavailable"
+    finally:
+        close = getattr(llm, "aclose", None) or getattr(llm, "close", None)
+        if callable(close):
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+    _LLM_HEALTH_CACHE[provider] = (time.monotonic(), status_value)
+    return status_value
 
 
 async def _tavily_status(*, probe: bool = False) -> str:
@@ -83,7 +105,9 @@ async def _tavily_status(*, probe: bool = False) -> str:
         checked_at, cached_status = _TAVILY_HEALTH_CACHE
         if time.monotonic() - checked_at < 60:
             return cached_status
-        hits, warnings = await connector.search("site:indiacode.nic.in India Code", top_k=1)
+        hits, warnings = await asyncio.wait_for(
+            connector.search("site:indiacode.nic.in India Code", top_k=1), timeout=8
+        )
         status_value = "healthy" if hits and not warnings else ("degraded" if warnings else "healthy")
         _TAVILY_HEALTH_CACHE = (time.monotonic(), status_value)
         return status_value
@@ -142,8 +166,10 @@ async def admin_overview(
     except Exception:
         services["knowledge_graph"] = "unavailable"
 
-    services["ai_provider"] = await _llm_status()
-    services["tavily"] = await _tavily_status()
+
+    services["ai_provider"], services["gemini"], services["kodekey"], services["tavily"] = await asyncio.gather(
+        _llm_status(), _provider_status("gemini"), _provider_status("kodekey"), _tavily_status()
+    )
 
     try:
         ec_client = get_ecourts_client(request)
@@ -356,10 +382,18 @@ async def list_customers(
 async def list_admin_errors(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
+    auto_fix: bool = Query(True),
+    force_fix: bool = Query(False),
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """Retrieve real-time platform errors, failed jobs, and infrastructure alerts for Super Admin."""
+    """Retrieve real-time platform errors after running automatic remediation for recoverable failures."""
+    if auto_fix:
+        try:
+            await auto_remediate_system_alerts(request.app.state, db, force=force_fix)
+        except Exception as heal_exc:
+            logger.warning("Pre-fetch alert auto-remediation failed: %s", type(heal_exc).__name__)
+
     errors: list[dict[str, Any]] = []
     now = datetime.now(timezone.utc)
 
@@ -466,6 +500,35 @@ async def list_admin_errors(
         logger.warning("Failed to query failed documents (%s).", type(exc).__name__)
 
     return errors[:limit]
+
+
+@router.get("/errors/remediation-status")
+async def admin_error_remediation_status(
+    _: User = Depends(require_super_admin),
+) -> dict[str, Any]:
+    """Return telemetry from the latest automatic alert remediation pass."""
+    return get_last_remediation_report()
+
+
+@router.post("/errors/auto-fix")
+@limiter.limit("20/minute")
+async def run_admin_error_autofix(
+    request: Request,
+    limit: int = Query(50, ge=1, le=100),
+    admin_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Force an immediate automatic remediation pass across recoverable alerts and return fresh ledger."""
+    report = await auto_remediate_system_alerts(request.app.state, db, force=True)
+    remaining = await list_admin_errors(
+        request=request,
+        limit=limit,
+        auto_fix=False,
+        force_fix=False,
+        _=admin_user,
+        db=db,
+    )
+    return {"report": report, "errors": remaining}
 
 
 class CustomerStatusUpdate(BaseModel):

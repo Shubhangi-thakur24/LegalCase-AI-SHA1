@@ -227,9 +227,12 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
     }
   }
 
-  // A single silent retry on temporary 503 service unavailable (e.g. database pooler reconnecting)
-  if (response.status === 503 && !options._isRetry) {
-    await new Promise((resolve) => setTimeout(resolve, 600));
+  // Fast single retry on transient gateway/pooler errors (503, or idempotent GET 502/504)
+  const retryable =
+    response.status === 503 ||
+    (method === "GET" && (response.status === 502 || response.status === 504));
+  if (retryable && !options._isRetry) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
     return apiRequest<TResponse>(path, { ...options, _isRetry: true });
   }
 

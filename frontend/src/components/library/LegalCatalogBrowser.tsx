@@ -5,27 +5,51 @@ import researchCover from "@/assets/library-research.svg";
 import casesCover from "@/assets/library-cases.svg";
 import booksCover from "@/assets/library-books.svg";
 
-function CatalogCover({ item }: { item: LegalCatalogItem }) {
-  const category = item.category.toLowerCase();
-  const isResearch = /research|scholarly|article|paper/.test(category);
-  const isCase = /judgment|court|case|citation|ecourt/.test(category);
+const COVER_TINTS = [
+  "from-[#182b31]/90 via-[#182b31]/30 to-black/15",
+  "from-[#2d1e15]/90 via-[#2d1e15]/30 to-black/15",
+  "from-[#1c2538]/90 via-[#1c2538]/30 to-black/15",
+  "from-[#1f2e22]/90 via-[#1f2e22]/30 to-black/15",
+];
+
+export function DocumentCover({
+  title,
+  category,
+  subtitle,
+  compact = false,
+  variantIndex = 0,
+}: {
+  title: string;
+  category: string;
+  subtitle?: string | null;
+  compact?: boolean;
+  variantIndex?: number;
+}) {
+  const lower = category.toLowerCase();
+  const isResearch = /research|scholarly|article|paper/.test(lower);
+  const isCase = /judgment|court|case|citation|ecourt|petition|pleading/.test(lower);
   const image = isResearch ? researchCover : isCase ? casesCover : booksCover;
+  const tint = COVER_TINTS[Math.abs(variantIndex) % COVER_TINTS.length];
   return (
-    <div className="relative h-48 overflow-hidden rounded-lg border border-line bg-paper sm:h-52">
+    <div className={`relative overflow-hidden rounded-lg border border-line bg-paper ${compact ? "h-36" : "h-48 sm:h-52"}`}>
       <img src={image} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
-      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#182b31]/90 via-[#182b31]/25 to-black/10" />
+      <div aria-hidden="true" className={`absolute inset-0 bg-gradient-to-t ${tint}`} />
       <div className="relative flex h-full flex-col justify-between p-4 text-white">
         <div className="flex items-center justify-between border-b border-white/30 pb-2">
-          <span className="text-sm font-semibold uppercase tracking-[0.12em]">{item.category.replace(/_/g, " ")}</span>
-          <span aria-hidden className="font-serif text-2xl text-[#ead7ad]">{isResearch ? "¶" : isCase ? "⚖" : "§"}</span>
+          <span className="truncate text-xs font-semibold uppercase tracking-[0.12em]">{category.replace(/_/g, " ")}</span>
+          <span aria-hidden className="font-serif text-xl text-[#ead7ad]">{isResearch ? "¶" : isCase ? "⚖" : "§"}</span>
         </div>
         <div>
-          <h3 className="line-clamp-2 font-serif text-xl font-semibold leading-tight drop-shadow-sm">{item.title}</h3>
-          {item.citation_or_number && <p className="mt-2 text-sm text-white/80">{item.citation_or_number}</p>}
+          <h3 className={`line-clamp-2 font-serif font-semibold leading-tight drop-shadow-sm ${compact ? "text-base" : "text-xl"}`}>{title}</h3>
+          {subtitle && <p className="mt-1.5 truncate text-xs text-white/80">{subtitle}</p>}
         </div>
       </div>
     </div>
   );
+}
+
+function CatalogCover({ item, index = 0 }: { item: LegalCatalogItem; index?: number }) {
+  return <DocumentCover title={item.title} category={item.category} subtitle={item.citation_or_number} variantIndex={index} />;
 }
 
 interface LegalCatalogBrowserProps {
@@ -253,7 +277,7 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
             )}
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const hasText = Boolean(item.full_text?.trim());
             const retStatus = (item.retrieval_status || "").toUpperCase();
             const isUnavailable = retStatus === "UNAVAILABLE" || retStatus === "FAILED";
@@ -298,7 +322,7 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
                 className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-300"
               >
                 <div>
-                  <CatalogCover item={item} />
+                  <CatalogCover item={item} index={idx} />
                   <div className="mb-2 mt-3 flex flex-wrap items-center gap-2">
                     <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-700">
                       {item.category.replace(/_/g, " ")}

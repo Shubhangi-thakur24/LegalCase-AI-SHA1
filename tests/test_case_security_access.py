@@ -161,6 +161,7 @@ def test_list_cases_includes_public_cases():
         return FakeResult()
 
     db = MagicMock()
+    db.scalar = AsyncMock(return_value=0)
     db.scalars = AsyncMock(side_effect=fake_scalars)
 
     asyncio.run(list_cases(request=_make_request(), limit=50, offset=0, user=user, db=db))
@@ -214,6 +215,7 @@ def test_document_listing_excludes_private_shared_cases_and_includes_public_case
         return FakeResult()
 
     db = MagicMock()
+    db.scalar = AsyncMock(return_value=0)
     db.scalars = AsyncMock(side_effect=fake_scalars)
     request = Request({"type": "http", "method": "GET", "path": "/api/v1/documents", "headers": [], "client": ("127.0.0.1", 12345)})
 

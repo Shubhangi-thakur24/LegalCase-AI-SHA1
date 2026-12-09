@@ -4,6 +4,7 @@ import { ContentContainer } from "@/components/layout/ContentContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/States";
+import { WorkingIndicator } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
 import { qaApi } from "@/api/qa";
 import { legalSourcesApi } from "@/api/legalSources";
@@ -115,7 +116,7 @@ export default function QADashboardPage() {
             <Button variant="secondary" size="sm" onClick={() => void fetchStatus()} disabled={running}>
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
-            <Button variant="primary" size="sm" onClick={() => void runAll()} disabled={running}>
+            <Button variant="primary" size="sm" onClick={() => void runAll()} disabled={running} loading={running}>
               <Play className="h-3.5 w-3.5" /> {running ? "Running..." : "Run all checks"}
             </Button>
           </div>
@@ -197,7 +198,7 @@ export default function QADashboardPage() {
       </div>
     <section className="mt-8">
       <h2 className="text-lg font-semibold mb-3">Legal Sources</h2>
-      {sourcesLoading && <p className="text-sm text-muted">Loading sources...</p>}
+      {sourcesLoading && <WorkingIndicator label="Loading sources" />}
       {!sourcesLoading && sources.length === 0 && <p className="text-sm text-muted">No sources registered.</p>}
       {!sourcesLoading && sources.length > 0 && (
         <ul className="space-y-2">

@@ -109,10 +109,6 @@ async def delete_account(
         (doc_owner_col == current_user.id) | Document.case_id.in_(owned_case_ids)
     ))).all()
 
-    resp = Response(status_code=status.HTTP_204_NO_CONTENT)
-    clear_refresh_cookie(resp)
-    clear_csrf_cookie(resp)
-    return resp
     avatar = current_user.avatar_url
     qdrant = getattr(request.app.state, "qdrant_client", None)
     if documents and qdrant is None:
@@ -175,7 +171,11 @@ async def delete_account(
         delete_user_library_media(str(current_user.id))
     except Exception as exc:
         logger.warning("Library media cleanup failed (%s).", type(exc).__name__)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    resp = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_refresh_cookie(resp)
+    clear_csrf_cookie(resp)
+    return resp
 
 
 def _weak_password_error() -> HTTPException:
@@ -336,6 +336,15 @@ async def register(
     )
 
 
+LOGIN_LOCKOUT_MAX_ATTEMPTS = 5
+LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60
+
+
+def _login_lockout_key(email: str) -> str:
+    digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+    return f"auth:login:failed:{digest}"
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("15/minute")
 async def login(
@@ -345,6 +354,22 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ):
     email = str(payload.email).lower()
+    lockout_key = _login_lockout_key(email)
+    redis_client = getattr(request.app.state, "redis_client", None)
+
+    if redis_client is not None:
+        try:
+            attempts = await redis_client.get(lockout_key)
+            if attempts is not None and int(attempts) >= LOGIN_LOCKOUT_MAX_ATTEMPTS:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many failed sign-in attempts. Try again in a few minutes.",
+                )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("Login lockout check failed (%s); continuing without per-account lockout.", type(exc).__name__)
+            redis_client = None
 
     user = await db.scalar(
         select(User).where(User.email == email)
@@ -354,11 +379,24 @@ async def login(
     password_valid = await asyncio.to_thread(verify_password, payload.password, stored_hash)
 
     if user is None or not password_valid:
+        if redis_client is not None:
+            try:
+                new_count = await redis_client.incr(lockout_key)
+                if new_count == 1:
+                    await redis_client.expire(lockout_key, LOGIN_LOCKOUT_WINDOW_SECONDS)
+            except Exception as exc:
+                logger.warning("Login failure counter update failed (%s).", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if redis_client is not None:
+        try:
+            await redis_client.delete(lockout_key)
+        except Exception as exc:
+            logger.warning("Login failure counter reset failed (%s).", type(exc).__name__)
 
     if not user.is_active:
         raise HTTPException(
@@ -817,10 +855,19 @@ async def verify_email(
 
 def _is_delivery_preview_enabled() -> bool:
     settings = get_settings()
-    is_non_prod = str(getattr(settings, "environment", "development")).strip().lower() != "production"
+    env = str(getattr(settings, "environment", "development")).strip().lower()
+    if env == "production":
+        return False
     explicitly_enabled = bool(getattr(settings, "auth_delivery_preview_enabled", False))
-    smtp_missing = not bool(getattr(settings, "smtp_host", None))
-    return is_non_prod and (explicitly_enabled or smtp_missing)
+    if explicitly_enabled:
+        return True
+    # Only plain local development may fall back to preview mode just because
+    # SMTP isn't configured. Any other non-production environment (staging,
+    # test, etc.) must opt in explicitly via AUTH_DELIVERY_PREVIEW_ENABLED.
+    if env == "development":
+        smtp_missing = not bool(getattr(settings, "smtp_host", None))
+        return smtp_missing
+    return False
 
 
 @router.post("/resend-verification")

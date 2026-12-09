@@ -75,15 +75,19 @@ services:
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:?Set SUPER_ADMIN_PASSWORD}
       - CORS_ORIGINS=${CORS_ORIGINS:-https://legalcase.ai}
       - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
-      - KODEKEY_API_KEY=${KODEKEY_API_KEY:?Set KODEKEY_API_KEY}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      - KODEKEY_API_KEY=${KODEKEY_API_KEY:-}
       - KODEKEY_BASE_URL=${KODEKEY_BASE_URL:-https://api.ai.kodekloud.com/v1}
-      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-haiku-5-5}
-      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-45}
-      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
+      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-sonnet-5-5}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-180}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-1}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
+      - KANOON_API_KEY=${KANOON_API_KEY:-}
+      - ECOURTSINDIA_ENABLED=${ECOURTSINDIA_ENABLED:-true}
+      - ECOURTSINDIA_API_KEY=${ECOURTSINDIA_API_KEY:-}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
       - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-https://app.legalcase.ai}
       - AUTH_DELIVERY_PREVIEW_ENABLED=false
       - SMTP_HOST=${SMTP_HOST:?Set SMTP_HOST}
@@ -132,7 +136,7 @@ services:
       legalcase-backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:80/health || exit 1"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/health"]
       interval: 20s
       timeout: 5s
       retries: 3

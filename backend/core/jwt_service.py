@@ -7,10 +7,8 @@ import jwt
 from backend.core.config import get_settings
 
 
-settings = get_settings()
-
-
 def create_access_token(user_id: UUID, role: str) -> str:
+    settings = get_settings()
     now = datetime.now(timezone.utc)
     return jwt.encode(
         {
@@ -26,6 +24,7 @@ def create_access_token(user_id: UUID, role: str) -> str:
         algorithm=getattr(settings, "jwt_algorithm"),
     )
 def decode_access_token(token: str) -> dict:
+    settings = get_settings()
     payload = jwt.decode(
         token,
         settings.jwt_secret_key,

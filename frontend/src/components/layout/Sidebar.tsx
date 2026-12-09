@@ -105,7 +105,7 @@ export function Sidebar({
 
   const caseChatRoute = resolveCaseSubroute(activeCaseId, cases, "chat");
   const caseAnalysisRoute = resolveCaseSubroute(activeCaseId, cases, "analysis");
-  const boundCaseHint = !activeCaseId && cases.length === 0 ? "Select case" : undefined;
+  const boundCaseHint = !activeCaseId && cases.length === 0 ? (t("lang_toggle_en") === "Switch to English" ? "वाद चुनें" : "Select case") : undefined;
 
   const serviceKeys: Record<string, TranslationKey> = {
     home: "nav_home", case_chat: "nav_case_chat", research: "nav_legal_research",
@@ -325,7 +325,7 @@ export function Sidebar({
             className="mb-2 flex w-full items-center justify-center gap-2 rounded-[4px] border border-line-soft bg-paper px-2.5 py-2 text-[12px] font-medium text-ink/85 transition-colors hover:border-brass/50 hover:text-ink sm:hidden"
           >
             <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-brass" aria-hidden />
-            <span>Lock workspace</span>
+            <span>{t("lang_toggle_en") === "Switch to English" ? "कार्यक्षेत्र लॉक करें" : "Lock workspace"}</span>
           </button>
         )}
         <div className="mb-2 grid grid-cols-2 gap-1.5">

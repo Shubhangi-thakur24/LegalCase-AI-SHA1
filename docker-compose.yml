@@ -16,16 +16,25 @@ services:
       - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the Supabase PostgreSQL connection string}
       - REDIS_URL=redis://legalcase-redis:6379/0
       - QDRANT_URL=http://legalcase-qdrant:6333
+      - NEO4J_ENABLED=true
+      - NEO4J_URI=bolt://legalcase-neo4j:7687
+      - NEO4J_USERNAME=neo4j
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      - NEO4J_DATABASE=neo4j
       - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       - KODEKEY_API_KEY=${KODEKEY_API_KEY:-}
       - KODEKEY_BASE_URL=${KODEKEY_BASE_URL:-https://api.ai.kodekloud.com/v1}
-      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-haiku-5-5}
-      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-45}
-      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
+      - KODEKEY_MODEL=${KODEKEY_MODEL:-claude-sonnet-5-5}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-180}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-1}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY:-}
+      - KANOON_API_KEY=${KANOON_API_KEY:-}
+      - ECOURTSINDIA_ENABLED=${ECOURTSINDIA_ENABLED:-true}
+      - ECOURTSINDIA_API_KEY=${ECOURTSINDIA_API_KEY:-}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
       - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:3000}
       - AUTH_DELIVERY_PREVIEW_ENABLED=${AUTH_DELIVERY_PREVIEW_ENABLED:-true}
       - SMTP_HOST=${SMTP_HOST:-}
@@ -53,10 +62,12 @@ services:
         condition: service_healthy
       legalcase-qdrant:
         condition: service_started
+      legalcase-neo4j:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/health/live || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/ready || exit 1"]
       interval: 20s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 25s
     restart: unless-stopped
@@ -67,9 +78,9 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - VITE_API_BASE_URL=http://localhost:8000/api/v1
+        - VITE_API_BASE_URL=/api/v1
     ports:
-      - "3000:80"
+      - "80:80"
     mem_limit: 128m
     logging:
       driver: "json-file"
@@ -80,7 +91,7 @@ services:
       legalcase-backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:80/health || exit 1"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/health"]
       interval: 20s
       timeout: 5s
       retries: 3
@@ -155,6 +166,31 @@ services:
     # always fails. The backend checks Qdrant when it handles requests.
     restart: unless-stopped
 
+  legalcase-neo4j:
+    container_name: legalcase-ai-neo4j
+    image: neo4j:5-community
+    restart: unless-stopped
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      - NEO4J_server_memory_heap_initial__size=128m
+      - NEO4J_server_memory_heap_max__size=256m
+      - NEO4J_server_memory_pagecache_size=128m
+    volumes:
+      - neo4j_data:/data
+    mem_limit: 512m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -a bolt://localhost:7687 -u neo4j -p \"$${NEO4J_PASSWORD}\" 'RETURN 1' >/dev/null 2>&1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
 volumes:
   postgres_data:
   qdrant_data:
+  neo4j_data:

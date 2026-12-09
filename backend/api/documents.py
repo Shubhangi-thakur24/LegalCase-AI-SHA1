@@ -388,10 +388,8 @@ async def get_case_document_canonical(
         case_id=case_id,
         user=user,
         db=db,
-        allowed_roles={"EDITOR"},
+        allowed_roles={"VIEWER", "EDITOR"},
     )
-    extension, size = await validate_upload_file(file)
-    stored = await store_upload(file, validated_info=(extension, size))
     document = await db.scalar(
         select(Document).where(Document.id == document_id, Document.case_id == case_id)
     )
@@ -451,6 +449,19 @@ async def upload_document(
     )
 
     stored = await store_upload(file)
+
+    existing_document = await db.scalar(
+        select(Document).where(
+            Document.case_id == case_id,
+            Document.filename == stored.original_filename[:255],
+        )
+    )
+    if existing_document is not None:
+        Path(stored.storage_path).unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A document with this name already exists in this case. Rename the file or remove the existing one before uploading again.",
+        )
 
     document = Document(
         case_id=case_id,
@@ -599,6 +610,12 @@ async def process_document_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found in this case.",
+        )
+
+    if document.status == "PROCESSING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This document is already being processed. Please wait for it to finish.",
         )
 
     try:

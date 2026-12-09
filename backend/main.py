@@ -236,9 +236,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("LegalCase AI application startup complete.")
         if settings.legal_news_scheduler_enabled:
             legal_news_task = asyncio.create_task(scheduled_legal_news_refresh())
+        from backend.services.alert_remediation import scheduled_alert_remediation
+        remediation_task = asyncio.create_task(scheduled_alert_remediation(app))
         yield
 
     finally:
+        if "remediation_task" in locals():
+            remediation_task.cancel()
+            try:
+                await remediation_task
+            except asyncio.CancelledError:
+                pass
         if "legal_news_task" in locals():
             legal_news_task.cancel()
             try:
@@ -271,6 +279,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info("Neo4j driver closed.")
         except Exception:
             logger.exception("Error while closing Neo4j driver.")
+
+        try:
+            from backend.core.middleware import flush_pending_metrics
+            await flush_pending_metrics()
+        except Exception:
+            pass
 
         try:
             from backend.database.session import engine

@@ -69,31 +69,24 @@ def check_postgres_ready(
     port: int = 5432,
     timeout: float = 0.5,
 ) -> bool:
-    """Verify PostgreSQL is accepting queries (not just an open TCP socket during startup)."""
-    if not check_postgres_socket(host=host, port=port, timeout=timeout):
-        return False
+    """Verify PostgreSQL is accepting queries without leaving aborted raw TCP sockets."""
+    if host in ("127.0.0.1", "localhost", "::1"):
+        install = find_local_postgres_installation()
+        if install:
+            pg_isready = install[0].parent / "pg_isready.exe"
+            if pg_isready.exists():
+                try:
+                    res = subprocess.run(
+                        [str(pg_isready), "-h", host, "-p", str(port), "-q"],
+                        timeout=max(1.0, timeout + 1.0),
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        check=False,
+                    )
+                    return res.returncode == 0
+                except Exception:
+                    return False
 
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        return True
-
-    install = find_local_postgres_installation()
-    if not install:
-        return True
-
-    pg_isready = install[0].parent / "pg_isready.exe"
-    if not pg_isready.exists():
-        return True
-
-    try:
-        res = subprocess.run(
-            [str(pg_isready), "-h", host, "-p", str(port), "-q"],
-            timeout=max(1.0, timeout + 1.0),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            check=False,
-        )
-        return res.returncode == 0
-    except Exception:
-        return False
+    return check_postgres_socket(host=host, port=port, timeout=timeout)
 
 
 def ensure_database_running(

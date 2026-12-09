@@ -23,6 +23,8 @@ import type { CaseSummary } from "@/api/types";
 import { describeError } from "@/api/client";
 import { LEGAL_DRAFT_TEMPLATES } from "@/utils/legalDraftTemplates";
 import { formatDate } from "@/utils/format";
+import { LoadingState } from "@/components/ui/States";
+import { useLanguage } from "@/services/preferences";
 
 interface DocumentDashboardProps {
   mode: "recent" | "all";
@@ -41,6 +43,9 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
   onModeChange,
   onOpenDocument,
 }) => {
+  const [appLang] = useLanguage();
+  const hindi = appLang === "hi";
+  const [templateLang, setTemplateLang] = useState<"en" | "hi">(hindi ? "hi" : "en");
   const [items, setItems] = useState<LegalDocumentSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -286,9 +291,13 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
                 <BookTemplate className="h-6 w-6" />
               </div>
               <div className="mt-4">
-                <h3 className="font-serif text-lg font-semibold text-ink">Indian Legal Templates</h3>
+                <h3 className="font-serif text-lg font-semibold text-ink">
+                  {hindi ? "भारतीय विधिक टेम्पलेट्स" : "Indian Legal Templates"}
+                </h3>
                 <p className="mt-1 text-xs text-muted">
-                  Start from {LEGAL_DRAFT_TEMPLATES.length} BNSS/BNS/CPC prescribed drafts.
+                  {hindi
+                    ? `${LEGAL_DRAFT_TEMPLATES.length} BNSS/BNS/CPC प्रारूपों से शुरुआत करें।`
+                    : `Start from ${LEGAL_DRAFT_TEMPLATES.length} BNSS/BNS/CPC prescribed drafts.`}
                 </p>
               </div>
             </button>
@@ -296,15 +305,35 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
 
           {showTemplatesDrawer && (
             <div className="mt-4 rounded-xl border border-line bg-paper p-4 shadow-paper">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink">Select a Legal Draft Template</span>
-                <button
-                  type="button"
-                  onClick={() => setShowTemplatesDrawer(false)}
-                  className="rounded p-1 text-muted hover:bg-ivory"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink">
+                  {hindi ? "विधिक ड्राफ्ट टेम्पलेट चुनें" : "Select a Legal Draft Template"}
+                </span>
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded border border-line bg-white p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setTemplateLang("en")}
+                      className={`rounded px-2 py-0.5 font-semibold ${templateLang === "en" ? "bg-walnut text-white" : "text-muted"}`}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTemplateLang("hi")}
+                      className={`rounded px-2 py-0.5 font-semibold ${templateLang === "hi" ? "bg-walnut text-white" : "text-muted"}`}
+                    >
+                      हिन्दी
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTemplatesDrawer(false)}
+                    className="rounded p-1 text-muted hover:bg-ivory"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
                 {LEGAL_DRAFT_TEMPLATES.slice(0, 12).map((tpl) => (
@@ -312,8 +341,9 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
                     key={tpl.id}
                     type="button"
                     onClick={() => {
-                      const generated = tpl.generateDraft({}, "en");
-                      setNewTitle(tpl.titleEn.split("(")[0].trim());
+                      const generated = tpl.generateDraft({}, templateLang);
+                      const chosenTitle = templateLang === "hi" ? tpl.titleHi : tpl.titleEn;
+                      setNewTitle(chosenTitle.split("(")[0].trim());
                       setNewDocType(tpl.id);
                       setPendingTemplateText(generated);
                       setShowTemplatesDrawer(false);
@@ -321,7 +351,9 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
                     }}
                     className="rounded-lg border border-line bg-ivory/40 p-3 text-left transition hover:border-brass hover:bg-white"
                   >
-                    <p className="text-xs font-semibold text-ink line-clamp-1">{tpl.titleEn}</p>
+                    <p className="text-xs font-semibold text-ink line-clamp-1">
+                      {templateLang === "hi" ? tpl.titleHi : tpl.titleEn}
+                    </p>
                     <p className="mt-0.5 text-[11px] text-muted">{tpl.actReference}</p>
                   </button>
                 ))}
@@ -389,11 +421,7 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
         )}
 
         {loading ? (
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="h-44 animate-pulse rounded-xl border border-line bg-paper/70 p-4" />
-            ))}
-          </div>
+          <LoadingState label="Loading legal documents" compact className="mt-6" />
         ) : items.length === 0 ? (
           <div className="mt-6 rounded-xl border border-dashed border-line bg-paper px-6 py-12 text-center">
             <FileText className="mx-auto h-10 w-10 text-brass/60" />
@@ -649,6 +677,8 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
               <button
                 type="submit"
                 disabled={creating}
+                aria-busy={creating || undefined}
+                data-loop-loader={creating ? "true" : undefined}
                 className="rounded-lg bg-courtroom px-4 py-2 text-xs font-semibold text-white hover:bg-courtroom-deep disabled:opacity-50"
               >
                 {creating ? "Creating..." : "Create & Open"}
@@ -676,7 +706,7 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
               <button type="button" onClick={() => setRenameTarget(null)} className="rounded border border-line px-3 py-1.5 text-xs font-semibold">
                 Cancel
               </button>
-              <button type="submit" disabled={busyAction} className="rounded bg-courtroom px-3.5 py-1.5 text-xs font-semibold text-white">
+              <button type="submit" disabled={busyAction} aria-busy={busyAction || undefined} data-loop-loader={busyAction ? "true" : undefined} className="rounded bg-courtroom px-3.5 py-1.5 text-xs font-semibold text-white">
                 {busyAction ? "Saving..." : "Rename"}
               </button>
             </div>
@@ -696,7 +726,7 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
               <button type="button" onClick={() => setDeleteTarget(null)} className="rounded border border-line px-3 py-1.5 text-xs font-semibold">
                 Cancel
               </button>
-              <button type="button" disabled={busyAction} onClick={() => void handleConfirmDelete()} className="rounded bg-danger px-3.5 py-1.5 text-xs font-semibold text-white">
+              <button type="button" disabled={busyAction} aria-busy={busyAction || undefined} data-loop-loader={busyAction ? "true" : undefined} onClick={() => void handleConfirmDelete()} className="rounded bg-danger px-3.5 py-1.5 text-xs font-semibold text-white">
                 {busyAction ? "Deleting..." : "Delete Document"}
               </button>
             </div>

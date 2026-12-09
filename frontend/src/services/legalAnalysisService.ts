@@ -108,11 +108,11 @@ export async function getEnhancedCaseAnalysis(
   try {
     let raw = forceRegenerate || !cached
       ? await analysisApi.generate(caseDetail.id, language)
-      : await analysisApi.get(caseDetail.id);
+      : await analysisApi.get(caseDetail.id, undefined, language);
 
     for (let attempt = 0; attempt < 20 && ["pending", "running"].includes(raw.status.toLowerCase()); attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
-      raw = await analysisApi.get(caseDetail.id);
+      raw = await analysisApi.get(caseDetail.id, undefined, language);
     }
 
     if (raw) {

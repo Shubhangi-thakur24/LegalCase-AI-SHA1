@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { transform } from "./frontendEsbuild.mjs";
 
-const source = await readFile(new URL("../src/utils/caseTeamAccess.ts", import.meta.url), "utf8");
+const source = await readFile(new URL("../frontend/src/utils/caseTeamAccess.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "esm", target: "node20" });
 const { getKnownCaseAccess } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
 

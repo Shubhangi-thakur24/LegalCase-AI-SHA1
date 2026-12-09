@@ -1,6 +1,7 @@
 services:
   - type: web
     name: legalcase-backend
+    # Upgrade to 'starter' or 'standard' in Render Dashboard for zero cold-starts and heavy OCR workloads
     plan: free
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
@@ -26,14 +27,32 @@ services:
         value: none
       - key: COOKIE_HTTP_ONLY
         value: "true"
-      - key: NEO4J_ENABLED
+      - key: AUTH_DELIVERY_PREVIEW_ENABLED
         value: "false"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: KODEKEY_MODEL
+        value: claude-sonnet-5-5
+      - key: LLM_TIMEOUT_SECONDS
+        value: "180"
+      - key: LLM_MAX_RETRIES
+        value: "1"
       - key: WEB_SEARCH_ENABLED
         value: "true"
-      - key: WEB_SEARCH_PROVIDER
-        value: tavily
-      - key: LLM_PROVIDER
-        value: kk_kodekey
+      - key: WEB_SEARCH_TIMEOUT_SECONDS
+        value: "30"
+      - key: ECOURTSINDIA_TIMEOUT_SECONDS
+        value: "15"
+      - key: ELEVENLABS_TIMEOUT_SECONDS
+        value: "60"
+      - key: WHISPER_TIMEOUT_SECONDS
+        value: "60"
+      - key: QDRANT_COLLECTION_NAME
+        value: legal_chunks_e5
+      - key: CACHE_ENABLED
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
@@ -50,11 +69,47 @@ services:
         sync: false
       - key: QDRANT_API_KEY
         sync: false
-      - key: KODEKEY_API_KEY
+      - key: NEO4J_ENABLED
+        sync: false
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USERNAME
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: NEO4J_DATABASE
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: KODEKEY_API_KEY
+        sync: false
       - key: TAVILY_API_KEY
+        sync: false
+      - key: HUGGINGFACE_API_KEY
+        sync: false
+      - key: ECOURTSINDIA_ENABLED
+        sync: false
+      - key: ECOURTSINDIA_API_KEY
+        sync: false
+      - key: KANOON_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: SUPER_ADMIN_EMAIL
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
         sync: false
       - key: FIREBASE_ADMIN_PROJECT_ID
         sync: false

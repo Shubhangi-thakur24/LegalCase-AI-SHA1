@@ -20,7 +20,7 @@ export const documentUploadAvailable = authProviderMode === "http";
 
 export { NotConnectedError };
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 90_000;
 
 export interface DataRequestOptions extends RequestOptions {
   timeoutMs?: number;

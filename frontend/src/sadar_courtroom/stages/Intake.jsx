@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { useStore } from '../store.jsx'
 import { PRESETS, CUSTOM_TEMPLATE, FICTIONAL_NOTICE } from '../data/presets.js'
 import { casesApi } from '@/api/cases'
@@ -327,11 +328,11 @@ export default function Intake() {
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <span className="eyebrow">
-              The docket
+              Case files &amp; prepared briefs
               {existingCases.length ? ` · ${existingCases.length} case files` : ''}
             </span>
             <span className="tiny">
-              {loadingCases ? 'Loading docket…' : `${existingCases.length} active · ${PRESETS.length} briefs · 1 custom`}
+              {loadingCases ? <span className="inline-flex items-center gap-1.5"><LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />Loading case files…</span> : `${existingCases.length} active · ${PRESETS.length} briefs · 1 custom`}
             </span>
           </div>
 
@@ -537,6 +538,8 @@ export default function Intake() {
                 style={{ width: '100%' }}
                 onClick={takeBrief}
                 disabled={!customValid || submitting}
+                aria-busy={submitting || undefined}
+                data-loop-loader={submitting ? 'true' : undefined}
               >
                 {submitting ? 'Filing matter…' : 'Take the brief'}
                 <MarkArrow className="ic" />
@@ -552,6 +555,8 @@ export default function Intake() {
                   style={{ width: '100%' }}
                   onClick={takeBrief}
                   disabled={submitting || (isBackendCase && !loadedCaseDetail?.mapped)}
+                  aria-busy={submitting || undefined}
+                  data-loop-loader={submitting ? 'true' : undefined}
                 >
                   {submitting ? 'Preparing chamber record…' : 'Take the brief'}
                   <MarkArrow className="ic" />

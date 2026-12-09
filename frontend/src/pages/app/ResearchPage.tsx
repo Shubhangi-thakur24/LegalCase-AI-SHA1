@@ -16,30 +16,31 @@ import { EmptyState, ResourceBoundary } from "@/components/ui/States";
 import { ConfidenceIndicator, LanguageBadge, LegalProvisionBadge, Pill, PrivacyBadge, type Tone } from "@/components/legal/Badges";
 import { LegalDocumentReaderDrawer } from "@/components/research/LegalDocumentReaderDrawer";
 import { ResearchResultView, formatResearchError } from "@/components/research/ResearchResultView";
+import { useLanguage } from "@/services/preferences";
 import type { LegalCaseResearchResult } from "@/api/types";
-
-const TYPES = [
-  { value: "", label: "All sources" },
-  { value: "judgment", label: "Judgments" },
-  { value: "statute", label: "Statutes & sections" },
-  { value: "article", label: "Articles" },
-  { value: "commentary", label: "Commentary" },
-];
-
-const LANGUAGES = [
-  { value: "", label: "Any language" },
-  { value: "en", label: "English" },
-  { value: "hi", label: "हिन्दी" },
-];
 
 const TYPE_TONE: Record<string, Tone> = { judgment: "walnut", statute: "navy", article: "navy", commentary: "brass" };
 
 export default function ResearchPage() {
+  const [appLang] = useLanguage();
+  const hindi = appLang === "hi";
+  const TYPES = [
+    { value: "", label: hindi ? "सभी स्रोत" : "All sources" },
+    { value: "judgment", label: hindi ? "निर्णय (Judgments)" : "Judgments" },
+    { value: "statute", label: hindi ? "अधिनियम व धाराएँ" : "Statutes & sections" },
+    { value: "article", label: hindi ? "लेख (Articles)" : "Articles" },
+    { value: "commentary", label: hindi ? "टीका (Commentary)" : "Commentary" },
+  ];
+  const LANGUAGES = [
+    { value: "", label: hindi ? "कोई भी भाषा" : "Any language" },
+    { value: "en", label: "English" },
+    { value: "hi", label: "हिन्दी" },
+  ];
   const [params, setParams] = useSearchParams();
   const { activeCaseId } = useActiveMatter();
   const q = params.get("q") ?? "";
   const type = params.get("type") ?? "";
-  const language = params.get("language") ?? "";
+  const language = params.get("language") ?? (hindi ? "hi" : "");
   const [draft, setDraft] = useState({ q, type, language });
   const [savingId, setSavingId] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -91,13 +92,13 @@ export default function ResearchPage() {
   return (
     <ContentContainer>
       <PageHeader
-        eyebrow="Legal research"
-        title="Find the law by meaning."
-        description="Judgments, statutes, articles and commentary from public sources — retrieved semantically and shown with the passage that matched."
+        eyebrow={hindi ? "विधिक शोध" : "Legal research"}
+        title={hindi ? "अर्थ के आधार पर कानून खोजें।" : "Find the law by meaning."}
+        description={hindi ? "सार्वजनिक स्रोतों से निर्णय, अधिनियम, लेख व प्रासंगिक अंश तुरंत प्राप्त करें।" : "Judgments, statutes, articles and commentary from public sources — retrieved semantically and shown with the passage that matched."}
         meta={
           <>
             <PrivacyBadge level="public" />
-            <span className="text-[12px] text-muted">Public sources only. Your case material is never searched or shared here.</span>
+            <span className="text-[12px] text-muted">{hindi ? "केवल सार्वजनिक स्रोत। आपके निजी वाद दस्तावेज़ यहाँ साझा नहीं होते।" : "Public sources only. Your case material is never searched or shared here."}</span>
           </>
         }
       />
@@ -114,15 +115,15 @@ export default function ResearchPage() {
         }}
         className="paper-sheet mt-8 p-4 sm:p-5"
       >
-        <p className="text-[11px] font-semibold tracking-[0.06em] text-walnut">Semantic legal search</p>
+        <p className="text-[11px] font-semibold tracking-[0.06em] text-walnut">{hindi ? "सिमेंटिक विधिक खोज" : "Semantic legal search"}</p>
         <div className="mt-3 flex items-center gap-3 rounded-[4px] border border-line bg-paper px-4 py-1 transition-all focus-within:border-courtroom focus-within:ring-2 focus-within:ring-courtroom/10">
           <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />
           <input
             type="search"
-            aria-label="Research question"
+            aria-label={hindi ? "शोध प्रश्न" : "Research question"}
             value={draft.q}
             onChange={(event) => setDraft((prev) => ({ ...prev, q: event.target.value }))}
-            placeholder="What must be shown for interim relief in a tenancy dispute?"
+            placeholder={hindi ? "किरायेदारी विवाद में अंतरिम राहत के लिए क्या प्रमाण आवश्यक हैं?" : "What must be shown for interim relief in a tenancy dispute?"}
             className="h-12 w-full bg-transparent font-serif text-[17px] text-ink outline-none placeholder:italic placeholder:text-muted/70"
           />
         </div>
@@ -136,11 +137,11 @@ export default function ResearchPage() {
           <div className="sm:ml-auto flex flex-wrap gap-2">
             {activeCaseId && (
               <Button type="button" variant="secondary" size="sm" loading={caseResearchBusy} disabled={!draft.q.trim()} onClick={() => void runCaseResearch()}>
-                Research active matter
+                {hindi ? "सक्रिय वाद पर शोध करें" : "Research active matter"}
               </Button>
             )}
             <Button type="submit" size="sm" disabled={!draft.q.trim()}>
-              Search sources
+              {hindi ? "स्रोत खोजें" : "Search sources"}
             </Button>
           </div>
         </div>
@@ -241,6 +242,7 @@ export default function ResearchPage() {
                           type="button"
                           size="sm"
                           className="mt-3"
+                          loading={savingId === item.id}
                           disabled={!activeCaseId || savingId === item.id}
                           onClick={() => void saveToMatter(item)}
                           title={activeCaseId ? "Import this authority into the active matter" : "Select an active matter first"}

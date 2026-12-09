@@ -18,7 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { chatApi, type ChatFilterMode } from "@/api/chat";
-import type { ChatMessage, CaseDetail } from "@/api/types";
+import type { ChatMessage, CaseDetail, Citation } from "@/api/types";
 import { useLanguage } from "@/services/preferences";
 import { cn } from "@/utils/cn";
 import { CitationBadge } from "@/components/legal/Badges";
@@ -45,20 +45,30 @@ export function CaseAssistantWidget({ caseDetail }: CaseAssistantWidgetProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
+  const [widgetProgress, setWidgetProgress] = useState<string[]>([]);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesFeedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messagesFeedRef.current) messagesFeedRef.current.scrollTop = messagesFeedRef.current.scrollHeight;
   };
 
   useEffect(() => {
     if (isOpen) {
-      scrollToBottom();
+      const feed = messagesFeedRef.current;
+      if (feed) setShowLatest(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 96);
       inputRef.current?.focus();
     }
   }, [isOpen, messages.length]);
+
+  const updateMessagesPosition = () => {
+    const feed = messagesFeedRef.current;
+    if (feed) {
+      setShowLatest(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 96);
+    }
+  };
 
   const resetChat = () => {
     setMessages([]);
@@ -130,26 +140,65 @@ export function CaseAssistantWidget({ caseDetail }: CaseAssistantWidgetProps) {
     };
 
     setMessages((prev) => [...prev, userMsg]);
+    setWidgetProgress([]);
     setDraft("");
     setSending(true);
 
+    const assistantId = `assistant-${Date.now()}`;
+    let accText = "";
+    let accCitations: Citation[] = [];
+    let addedPlaceholder = false;
+    const ensureAssistant = () => {
+      if (addedPlaceholder) return;
+      addedPlaceholder = true;
+      setMessages((prev) => [
+        ...prev,
+        { id: assistantId, role: "assistant", language: language === "hi" ? "hi" : "en", content: "", citations: [], createdAt: new Date().toISOString() },
+      ]);
+    };
+
     try {
-      const replies = await chatApi.send(caseDetail.id, {
-        content: text,
-        language,
-        mode,
-        caseTitle: caseDetail.title,
-        history: messages.filter((message) => !message.status).slice(-6).map(({ role, content }) => ({ role, content })),
-      });
-
-      const assistantReplies: ExtendedChatMessage[] = replies
-        .filter((m) => m.role !== "user")
-        .map((m) => ({
-          ...m,
-          followUpSuggestions: extractFollowUps(m.content),
-        }));
-
-      setMessages((prev) => [...prev, ...assistantReplies]);
+      await chatApi.stream(
+        caseDetail.id,
+        {
+          content: text,
+          language,
+          mode,
+          caseTitle: caseDetail.title,
+          history: messages.filter((message) => !message.status).slice(-6).map(({ role, content }) => ({ role, content })),
+        },
+        {
+          onAgentStep: (ev) => {
+            if (typeof ev.step !== "string") return;
+            const s = ev.step === "verifying_citations" || ev.step === "verified_citations" ? `${ev.step}:${ev.evidence_count ?? 0}` : ev.step;
+            setWidgetProgress((prev) => (prev.includes(s) ? prev : [...prev, s]));
+          },
+          onCitations: (cites) => {
+            accCitations = cites;
+            setWidgetProgress((prev) => (prev.some((x) => x.startsWith("sources:")) ? prev : [...prev, `sources:${cites.length}`]));
+            ensureAssistant();
+            setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, citations: accCitations } : m)));
+          },
+          onToken: (delta) => {
+            accText += delta;
+            ensureAssistant();
+            setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: accText, citations: accCitations } : m)));
+          },
+          onDone: (meta) => {
+            ensureAssistant();
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, content: accText, citations: accCitations, followUpSuggestions: meta?.suggestedQueries?.length ? meta.suggestedQueries : extractFollowUps(accText) }
+                  : m
+              )
+            );
+          },
+          onError: (err) => {
+            throw err;
+          },
+        }
+      );
     } catch (error) {
       setMessages((prev) => [
         ...prev,
@@ -570,7 +619,7 @@ ${draftingSummary}
           </div>
 
           {/* Messages Container */}
-          <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 text-[13.5px]">
+          <div ref={messagesFeedRef} onScroll={updateMessagesPosition} className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 text-[13.5px]">
             {/* Initial Welcome Greeting */}
             <div className="flex justify-start">
               <div className="max-w-[90%] rounded-2xl rounded-tl-sm border border-kd-line bg-white px-3.5 py-3 shadow-xs">
@@ -728,6 +777,7 @@ ${draftingSummary}
                   <ClaudeThinkingIndicator
                     isGenerating={true}
                     language={language}
+                    progress={widgetProgress}
                     defaultExpanded={true}
                     compact={true}
                   />
@@ -735,7 +785,7 @@ ${draftingSummary}
               </div>
             )}
 
-            <div ref={messagesEndRef} />
+            {showLatest && <button type="button" onClick={() => { scrollToBottom(); setShowLatest(false); }} className="sticky bottom-2 ml-auto flex items-center gap-1 rounded-full border border-kd-line bg-white px-3 py-1.5 text-xs font-semibold text-ink shadow-paper"><span aria-hidden>↓</span>Latest</button>}
           </div>
 
           {/* Composer Footer */}

@@ -11,44 +11,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ----------------------------------------------------------------------------
-  # 1. Secret Scanning & Security Audit
-  # ----------------------------------------------------------------------------
   security-and-secrets:
     name: Secret Scan & Config Validation
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: Run Secret Scanner
-        run: |
-          python scripts/check_secrets.py
+        run: python scripts/check_secrets.py
 
-  # ----------------------------------------------------------------------------
-  # 2. Backend Linting & Unit Tests
-  # ----------------------------------------------------------------------------
+      - name: Verify Single Alembic Head
+        run: |
+          pip install alembic sqlalchemy
+          HEAD_COUNT=$(alembic -c alembic.ini heads | wc -l)
+          echo "Alembic heads count: $HEAD_COUNT"
+          test "$HEAD_COUNT" -eq 1
+
   backend-test:
     name: Backend Test Suite
     runs-on: ubuntu-latest
     env:
       ENVIRONMENT: testing
-      DATABASE_URL: sqlite+aiosqlite:///:memory:
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
       JWT_SECRET_KEY: test_dummy_jwt_secret_key_minimum_32_chars_long
-      REDIS_URL: memory://
+      REDIS_URL: "memory://"
       COOKIE_SECURE: false
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
           cache: "pip"
@@ -58,13 +58,30 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Backend Unit Tests
+      - name: Run Backend Test Suite
         run: |
-          pytest tests/test_health.py tests/test_security.py tests/test_agent_runtime_gaps.py -v
+          pytest \
+            tests/test_health.py \
+            tests/test_security.py \
+            tests/test_agent_runtime_gaps.py \
+            tests/test_case_chat_security.py \
+            tests/test_case_security_access.py \
+            tests/test_document_storage_encryption.py \
+            tests/test_super_admin_security_gate.py \
+            tests/test_database_resilience.py \
+            tests/test_ecourts_agent.py \
+            tests/test_ecourts_api.py \
+            tests/test_kanoon_ecourts_fallback.py \
+            backend/test_case_chat_stream_fallback.py \
+            backend/test_firebase_config.py \
+            backend/test_legal_news.py \
+            backend/test_render_health.py \
+            backend/test_knowledge_chat_retrieval.py \
+            backend/test_llm_retry_and_failover.py \
+            backend/test_profile_and_metrics_contracts.py \
+            -v
 
-  # ----------------------------------------------------------------------------
-  # 3. Frontend Build & Static Analysis
-  # ----------------------------------------------------------------------------
+  
   frontend-build:
     name: Frontend Client Build
     runs-on: ubuntu-latest
@@ -73,10 +90,10 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "20"
           cache: "npm"
@@ -87,14 +104,16 @@ jobs:
 
       - name: Type-check Frontend
         run: npm run typecheck
+
       - name: Run Frontend Contract Tests
         working-directory: .
         run: node --test tests/*.test.mjs
+
       - name: Build Web Application Bundle
         run: npm run build
         env:
           VITE_API_BASE_URL: /api/v1
-          VITE_AUTH_PROVIDER: local
+          VITE_AUTH_PROVIDER: http
 
   courtroom-simulator-build:
     name: Courtroom Simulator Build
@@ -104,9 +123,9 @@ jobs:
         working-directory: extracted_courtroom/courtroom-sim
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "20"
           cache: "npm"
@@ -116,29 +135,34 @@ jobs:
       - name: Build Courtroom Simulator
         run: npm run build
 
-  # ----------------------------------------------------------------------------
-  # 4. Docker Compose & Container Configurations Validation
-  # ----------------------------------------------------------------------------
+  
   docker-validation:
     name: Docker & Compose Syntax Validation
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Validate Local Compose File
         run: |
+          DATABASE_URL=postgresql+asyncpg://legaluser:legalpass@legalcase-postgres:5432/legaldb \
+          NEO4J_PASSWORD=dummy_neo4j_pass \
           docker compose -f docker-compose.yml config > /dev/null
 
       - name: Validate Staging Compose File
         run: |
+          DATABASE_URL=postgresql+asyncpg://legaluser:legalpass@legalcase-postgres:5432/legaldb \
           SUPER_ADMIN_EMAIL=admin@example.test \
           SUPER_ADMIN_PASSWORD=dummy_staging_password \
           docker compose -f docker-compose.staging.yml config > /dev/null
 
       - name: Validate Production Compose File
         run: |
+          DATABASE_URL=postgresql+asyncpg://legaluser:legalpass@legalcase-postgres:5432/legaldb \
           JWT_SECRET_KEY=dummy_ci_secret_key_at_least_32_characters \
+          DOCUMENT_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+          SUPER_ADMIN_EMAIL=admin@example.test \
+          SUPER_ADMIN_PASSWORD=dummy_prod_password \
           POSTGRES_USER=legaluser \
           POSTGRES_PASSWORD=legalpass \
           POSTGRES_DB=legaldb \

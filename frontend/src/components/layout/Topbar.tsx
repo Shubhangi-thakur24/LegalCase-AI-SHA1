@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Briefcase, ChevronRight, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
+import { ArrowUpRight, Briefcase, ChevronRight, LoaderCircle, LockKeyhole, Menu, Search, Settings2, UnlockKeyhole } from "lucide-react";
 import { useLanguage, type UiLanguage } from "@/services/preferences";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
 import { useTranslation } from "@/context/LanguageContext";
@@ -117,7 +117,7 @@ export function Topbar({
     activeCase && !cases.some((item) => item.id === activeCase.id)
       ? [{ id: activeCase.id, title: activeCase.title }, ...cases]
       : activeCaseId && !activeCase && !cases.some((item) => item.id === activeCaseId)
-        ? [{ id: activeCaseId, title: "Loading matter…" }, ...cases]
+        ? [{ id: activeCaseId, title: language === "hi" ? "वाद लोड हो रहा है…" : "Loading matter…" }, ...cases]
         : cases;
 
   const handleMatterChange = (nextId: string) => {
@@ -194,6 +194,7 @@ export function Topbar({
               </option>
             ))}
           </select>
+          {loadingCases && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-brass" aria-label={t("loading_matters")} />}
           {activeCaseId && (
             <Link
               to={`/cases/${activeCaseId}`}
@@ -208,7 +209,7 @@ export function Topbar({
 
         <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="hidden h-9 w-52 items-center gap-2 rounded-[4px] border border-line bg-paper px-3 text-left text-[13px] text-muted transition-colors hover:border-brass focus-visible:outline-2 focus-visible:outline-brass md:flex xl:w-72">
           <Search className="h-4 w-4" aria-hidden />
-          <span className="flex-1 truncate font-serif italic">Search services, tools and workspace...</span>
+          <span className="flex-1 truncate font-serif italic">{language === "hi" ? "सेवाएँ, उपकरण व कार्यक्षेत्र खोजें…" : "Search services, tools and workspace..."}</span>
           <kbd className="hidden rounded border border-line px-1 text-[10px] xl:block">Ctrl/⌘ K</kbd>
         </button>
         <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden">
@@ -222,8 +223,8 @@ export function Topbar({
             {isLocked ? <LockKeyhole className="h-4 w-4" aria-hidden /> : <UnlockKeyhole className="h-4 w-4" aria-hidden />}
           </button>
           {confirmLock && !isLocked && <div role="dialog" aria-label="Lock workspace" className="absolute right-0 z-50 mt-2 w-64 rounded border border-line bg-paper p-4 text-left shadow-paper-lg">
-            <p className="text-sm font-semibold text-ink">Lock this workspace?</p><p className="mt-1 text-xs leading-relaxed text-muted">This local safeguard blocks interaction until you explicitly unlock it. It does not replace account security.</p>
-            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted hover:bg-ivory">Cancel</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory">Lock workspace</button></div>
+            <p className="text-sm font-semibold text-ink">{language === "hi" ? "कार्यक्षेत्र लॉक करें?" : "Lock this workspace?"}</p><p className="mt-1 text-xs leading-relaxed text-muted">{language === "hi" ? "यह स्थानीय सुरक्षा अनलॉक करने तक स्क्रीन लॉक रखती है।" : "This local safeguard blocks interaction until you explicitly unlock it. It does not replace account security."}</p>
+            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted hover:bg-ivory">{t("cancel")}</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory">{language === "hi" ? "कार्यक्षेत्र लॉक करें" : "Lock workspace"}</button></div>
           </div>}
         </div>}
 

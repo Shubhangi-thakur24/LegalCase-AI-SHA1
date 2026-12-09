@@ -51,7 +51,7 @@ def test_chat_with_case_enforces_security_level_header_and_awaits_service():
     mock_db = MagicMock()
     mock_exec_result = MagicMock()
     mock_exec_result.all.return_value = [
-        (uuid4(), "PROCESSED", "chargesheet.pdf", "The accused is charged under IPC Section 420 for cheating."),
+        (uuid4(), "chargesheet.pdf", "The accused is charged under IPC Section 420 for cheating."),
     ]
     mock_db.execute = AsyncMock(return_value=mock_exec_result)
 
@@ -108,7 +108,7 @@ def test_private_case_chat_isolates_from_unprompted_web_research():
     mock_db = MagicMock()
     mock_exec_result = MagicMock()
     mock_exec_result.all.return_value = [
-        (uuid4(), "PROCESSED", "Audit_Report.pdf", "Internal company financial audit statements 2024."),
+        (uuid4(), "Audit_Report.pdf", "Internal company financial audit statements 2024."),
     ]
     mock_db.execute = AsyncMock(return_value=mock_exec_result)
 

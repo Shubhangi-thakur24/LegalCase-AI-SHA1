@@ -37,6 +37,7 @@ type ActiveTab = "document" | "summary" | "review" | "qa" | "agents";
 export default function CaseAnalysisPage() {
   const caseDetail = useCase();
   const [language] = useLanguage();
+  const hindi = language === "hi";
   const petitioner = caseDetail.parties?.find((party) => /petitioner|applicant|plaintiff/i.test(party.role))?.name;
   const respondent = caseDetail.parties?.find((party) => /respondent|defendant/i.test(party.role))?.name;
   const reduce = useReducedMotion();
@@ -171,16 +172,16 @@ export default function CaseAnalysisPage() {
       <div className="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="eyebrow !text-orange-600">AI Legal Intelligence</span>
+            <span className="eyebrow !text-orange-600">{hindi ? "एआई विधिक बुद्धिमत्ता" : "AI Legal Intelligence"}</span>
             <span className="rounded bg-orange-100 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-800">
-              Live Dossier
+              {hindi ? "लाइव डोज़ियर" : "Live Dossier"}
             </span>
           </div>
           <h1 className="mt-1 font-serif text-[1.65rem] font-medium text-ink">
-            Case Document & Intelligence Analysis
+            {hindi ? "मामले के दस्तावेज़ एवं विधिक विश्लेषण" : "Case Document & Intelligence Analysis"}
           </h1>
           <p className="mt-1 text-[13px] text-muted">
-            Authoritative legal analysis with entity extraction, landmark precedents, statutory provisions, and drafting recommendations.
+            {hindi ? "वैधानिक धाराओं, नज़ीरों, संस्थाओं और ड्राफ्टिंग सुझावों के साथ प्रामाणिक विधिक विश्लेषण।" : "Authoritative legal analysis with entity extraction, landmark precedents, statutory provisions, and drafting recommendations."}
           </p>
         </div>
 
@@ -193,14 +194,14 @@ export default function CaseAnalysisPage() {
             loading={loading}
             leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
           >
-            {loading ? "Re-analyzing…" : "Re-run Analysis"}
+            {loading ? (hindi ? "पुनः विश्लेषण जारी…" : "Re-analyzing…") : (hindi ? "पुनः विश्लेषण करें" : "Re-run Analysis")}
           </Button>
           <Link
             to={`/cases/${caseDetail.id}/chat`}
             className="btn-primary !min-h-[36px] !px-3.5 !py-2 !text-[12px] whitespace-nowrap"
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            <span>Open Chat</span>
+            <span>{hindi ? "चैट खोलें" : "Open Chat"}</span>
           </Link>
         </div>
       </div>
@@ -210,10 +211,10 @@ export default function CaseAnalysisPage() {
           <AnimatedWorkingIcon variant="scale" size="sm" />
           <div className="min-w-0 flex-1">
             <p className="font-serif text-[14px] font-semibold text-ink">
-              Re-analyzing case matter & statutes…
+              {hindi ? "मामले व वैधानिक प्रावधानों का पुनः विश्लेषण जारी है…" : "Re-analyzing case matter & statutes…"}
             </p>
             <p className="text-[12px] text-muted">
-              Extracting provisions, evaluating precedent risk score, and synthesizing judicial issues…
+              {hindi ? "धाराएँ, जोखिम स्कोर और मुख्य विधिक बिंदु निकाले जा रहे हैं…" : "Extracting provisions, evaluating precedent risk score, and synthesizing judicial issues…"}
             </p>
           </div>
         </div>
@@ -237,7 +238,7 @@ export default function CaseAnalysisPage() {
                 )}
               >
                 <FileText className="h-4 w-4" />
-                <span>Document</span>
+                <span>{hindi ? "दस्तावेज़" : "Document"}</span>
               </button>
 
               <button
@@ -251,7 +252,7 @@ export default function CaseAnalysisPage() {
                 )}
               >
                 <BookOpen className="h-4 w-4" />
-                <span>Summary</span>
+                <span>{hindi ? "सारांश" : "Summary"}</span>
               </button>
 
               <button
@@ -265,7 +266,7 @@ export default function CaseAnalysisPage() {
                 )}
               >
                 <Shield className="h-4 w-4" />
-                <span>Legal Review</span>
+                <span>{hindi ? "विधिक समीक्षा" : "Legal Review"}</span>
               </button>
 
               <button
@@ -279,7 +280,7 @@ export default function CaseAnalysisPage() {
                 )}
               >
                 <MessageSquare className="h-4 w-4" />
-                <span>Q&A</span>
+                <span>{hindi ? "प्रश्नोत्तर" : "Q&A"}</span>
               </button>
 
               <button
@@ -293,23 +294,23 @@ export default function CaseAnalysisPage() {
                 )}
               >
                 <Layers className="h-4 w-4" />
-                <span>AI Agents</span>
+                <span>{hindi ? "एआई एजेंट" : "AI Agents"}</span>
               </button>
             </nav>
 
             {/* Top Right Highlights Counter */}
             <div className="flex items-center gap-2 text-[11.5px] font-medium">
               <span className="font-semibold uppercase tracking-wider text-muted">
-                HIGHLIGHTS
+                {hindi ? "मुख्य बिंदु" : "HIGHLIGHTS"}
               </span>
               <span className="rounded bg-red-100 px-2 py-0.5 font-bold text-red-700">
-                {distribution.high} high
+                {distribution.high} {hindi ? "उच्च" : "high"}
               </span>
               <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
-                {distribution.medium} med
+                {distribution.medium} {hindi ? "मध्यम" : "med"}
               </span>
               <span className="rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
-                {distribution.low} low
+                {distribution.low} {hindi ? "कम" : "low"}
               </span>
             </div>
           </div>
@@ -387,9 +388,9 @@ export default function CaseAnalysisPage() {
                           </p>
                           {clause.issueSummary && (
                             <div className="mt-2.5 rounded border border-line-soft bg-white p-2.5 text-[12px] text-slate-700">
-                              <strong className="text-ink">Issue: </strong>{clause.issueSummary}
+                              <strong className="text-ink">{hindi ? "मुद्दा: " : "Issue: "}</strong>{clause.issueSummary}
                               {clause.recommendation && (
-                                <p className="mt-1 text-primary"><strong>Recommendation: </strong>{clause.recommendation}</p>
+                                <p className="mt-1 text-primary"><strong>{hindi ? "सुझाव: " : "Recommendation: "}</strong>{clause.recommendation}</p>
                               )}
                             </div>
                           )}

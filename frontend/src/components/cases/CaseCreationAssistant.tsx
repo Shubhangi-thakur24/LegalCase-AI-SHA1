@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ExternalLink, Search, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, ExternalLink, LoaderCircle, Search, Send } from "lucide-react";
 import { casesApi, type AICaseDraft } from "@/api/cases";
 import { legalSourcesApi, type LegalSourceResult, type LegalSourceSearchResponse } from "@/api/legalSources";
 import { describeError, documentUploadAvailable, type UserFacingError } from "@/api/client";
@@ -7,6 +7,7 @@ import { ContentContainer } from "@/components/layout/ContentContainer";
 import { PageHeader, SectionTitle } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineNotice } from "@/components/ui/States";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 import { isSafeHttpUrl, nextUnaskedMissingField, normalizeMissingField, buildCaseDraftSource, getCaseDraftSuggestions, type ConversationTurn, type DraftFormField } from "@/utils/caseConversation";
 
 type Message = ConversationTurn & { id: number; kind: "guide" | "draft" };
@@ -224,7 +225,7 @@ export function CaseCreationAssistant({
                   <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
                     {message.role === "user" ? "You · your account" : message.kind === "draft" ? "Draft service result" : "Intake guide"}
                   </p>
-                  <p className="mt-1.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">{message.content}</p>
+                  <div className="mt-1.5 break-words text-[13px] leading-relaxed text-ink">{message.role === "assistant" ? <SafeMarkdown markdown={message.content} citations={[]} /> : message.content}</div>
                 </article>
               </li>
             ))}
@@ -252,7 +253,7 @@ export function CaseCreationAssistant({
             )}
             {draftLoading && (
               <li role="status" className="flex items-center gap-2 text-[12px] text-muted">
-                <Sparkles className="h-4 w-4 animate-pulse motion-reduce:animate-none" aria-hidden />
+                <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
                 Extracting supported case fields…
               </li>
             )}

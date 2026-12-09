@@ -20,6 +20,15 @@ from starlette.responses import Response
 from backend.core.jwt_service import decode_access_token
 
 logger = logging.getLogger("backend.access")
+_pending_metric_tasks: set[asyncio.Task[None]] = set()
+
+
+async def flush_pending_metrics(timeout: float = 3.0) -> None:
+    """Await in-flight metrics tasks before disposing the DB engine."""
+    if not _pending_metric_tasks:
+        return
+    pending = list(_pending_metric_tasks)
+    await asyncio.wait(pending, timeout=timeout)
 
 # Context variable holding the request ID for the current async execution context
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="")
@@ -143,9 +152,11 @@ class APIMetricsMiddleware(BaseHTTPMiddleware):
                 duration_ms = round((time.perf_counter() - started) * 1000, 2)
                 status_code = response.status_code if response else 500
                 request_id = getattr(request.state, "request_id", "-")[:64]
-                asyncio.create_task(
+                task = asyncio.create_task(
                     _persist_api_metric(route, request.method[:10], status_code, duration_ms, request_id)
                 )
+                _pending_metric_tasks.add(task)
+                task.add_done_callback(_pending_metric_tasks.discard)
 
 
 class AuthenticationMiddleware(BaseHTTPMiddleware):

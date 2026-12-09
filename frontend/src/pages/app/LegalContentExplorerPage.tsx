@@ -7,7 +7,9 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { LegalDocumentReaderDrawer, type ReadableLegalAuthority } from "@/components/research/LegalDocumentReaderDrawer";
 import { cn } from "@/utils/cn";
+import { WorkingIndicator } from "@/components/ui/States";
 import { ReasoningStepsAccordion, useReasoningSteps } from "@/components/chat/ReasoningStepsAccordion";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 
 function healthTone(status: string): string {
   switch (status) {
@@ -180,7 +182,7 @@ export default function LegalContentExplorerPage() {
       {/* Source selection */}
       <section className="mt-6 paper-sheet p-4 sm:p-5">
         <p className="text-[10px] font-semibold tracking-[0.16em] text-muted">SOURCES</p>
-        {sourcesLoading && <p className="mt-3 text-sm text-muted">Loading sources…</p>}
+        {sourcesLoading && <div className="mt-3"><WorkingIndicator label="Loading sources" /></div>}
         {sourcesError && <p className="mt-3 text-sm text-red-700">{sourcesError.detail}</p>}
         {!sourcesLoading && !sourcesError && (
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -245,10 +247,10 @@ export default function LegalContentExplorerPage() {
             {selectedSources.length} source{selectedSources.length === 1 ? "" : "s"} selected
           </span>
           <div className="sm:ml-auto">
-            <Button type="button" size="sm" variant="secondary" disabled={!query.trim() || agentLoading} onClick={researchWithAgent}>
+            <Button type="button" size="sm" variant="secondary" disabled={!query.trim() || agentLoading} loading={agentLoading} onClick={researchWithAgent}>
               {agentLoading ? "Researching…" : "Research with AI"}
             </Button>
-            <Button type="submit" size="sm" disabled={!query.trim() || loading} className="ml-2">
+            <Button type="submit" size="sm" disabled={!query.trim() || loading} loading={loading} className="ml-2">
               {loading ? "Searching…" : "Search sources"}
             </Button>
           </div>
@@ -259,7 +261,7 @@ export default function LegalContentExplorerPage() {
         <section className="mt-4 space-y-3" aria-label="AI legal research">
           <ReasoningStepsAccordion steps={steps} isStreaming={agentLoading} />
           {agentError && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{agentError}</p>}
-          {agentAnswer && <div className="paper-sheet whitespace-pre-wrap p-4 text-sm leading-relaxed">{agentAnswer}</div>}
+          {agentAnswer && <div className="paper-sheet p-4 text-sm leading-relaxed"><SafeMarkdown markdown={agentAnswer} citations={agentSources.map((source) => ({ id: source.doc_id, label: source.code, documentName: source.title }))} /></div>}
           {agentSources.length > 0 && (
             <div className="text-xs text-muted" aria-label="Research sources">
               Sources: {agentSources.map((source) => source.code || source.title).join(" · ")}
@@ -275,7 +277,7 @@ export default function LegalContentExplorerPage() {
         </div>
       )}
 
-      {loading && <p className="mt-4 text-sm text-muted">Loading…</p>}
+      {loading && <div className="mt-4"><WorkingIndicator label="Loading results" /></div>}
       {!loading && results.length === 0 && query && !error && (
         <p className="mt-4 text-sm text-muted">No results.</p>
       )}
@@ -336,6 +338,7 @@ export default function LegalContentExplorerPage() {
                   <Button
                     size="sm"
                     disabled={!selectedCaseId || isImporting}
+                    loading={isImporting}
                     onClick={() => doImport(r)}
                   >
                     {isImporting ? "Importing…" : "Import into case"}
@@ -384,7 +387,7 @@ export default function LegalContentExplorerPage() {
           </div>
         )}
 
-        {importsLoading && <p className="mt-3 text-sm text-muted">Loading imports…</p>}
+        {importsLoading && <div className="mt-3"><WorkingIndicator label="Loading imports" /></div>}
         {!importsLoading && selectedCaseId && imports.length === 0 && (
           <p className="mt-3 text-sm text-muted">No imports yet for this case.</p>
         )}

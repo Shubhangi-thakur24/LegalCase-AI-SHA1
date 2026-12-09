@@ -3,6 +3,8 @@ import { AnimatedWorkingIcon, type WorkingIconVariant } from "./AnimatedWorkingI
 
 /** Minimal loading state: one animated icon, with no loading copy or placeholders. */
 export function LegalObjectLoader({
+  label = "Loading",
+  detail,
   compact = false,
   className,
   icon = "service",
@@ -12,20 +14,23 @@ export function LegalObjectLoader({
   compact?: boolean;
   className?: string;
   icon?: WorkingIconVariant | "loop";
-  allowChoose?: boolean;
 }) {
   const variant: WorkingIconVariant = icon === "loop" ? "service" : icon;
 
   return (
     <div
       aria-busy="true"
+      role="status"
+      aria-label={label}
       className={cn(
-        "flex w-full items-center justify-center",
+        "flex w-full flex-col items-center justify-center gap-3",
         compact ? "min-h-[160px]" : "min-h-[calc(100vh-4rem)]",
         className,
       )}
     >
-      <AnimatedWorkingIcon variant={variant} size="lg" />
+      <AnimatedWorkingIcon variant={variant} size="lg" label={label} />
+      <span className="text-sm text-muted">{label}…</span>
+      {detail && <span className="max-w-sm text-center text-xs text-muted">{detail}</span>}
     </div>
   );
 }

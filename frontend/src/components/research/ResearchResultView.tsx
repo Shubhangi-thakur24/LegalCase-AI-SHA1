@@ -4,6 +4,7 @@ import type { LegalCaseResearchResult, LegalCaseResearchSource } from "@/api/typ
 import { Button } from "@/components/ui/Button";
 import { Pill } from "@/components/legal/Badges";
 import { cn } from "@/utils/cn";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
 
 const OUTCOME_META: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   answered: { label: "Grounded synthesis", tone: "success" },
@@ -54,6 +55,14 @@ export function ResearchResultView({
   compact?: boolean;
 }) {
   const outcomeMeta = OUTCOME_META[result.outcome] ?? { label: result.outcome || "Complete", tone: "neutral" as const };
+  const citations = result.sources.map((source, index) => ({
+    id: source.id,
+    label: source.label?.replace(/^\[|\]$/g, "") || String(index + 1),
+    documentId: source.documentId,
+    documentName: source.title || source.filename,
+    excerpt: source.excerpt,
+    url: source.url,
+  }));
   const isEmptyOutcome = result.outcome === "no_evidence" || result.outcome === "insufficient_evidence" || result.outcome === "generation_failed";
   const fallbackMessage =
     result.userMessage ||
@@ -69,7 +78,7 @@ export function ResearchResultView({
     const sources = result.sources.filter((source) => source.url).slice(0, 5);
     return (
       <div className="space-y-3">
-        <p className="whitespace-pre-line text-[13px] leading-relaxed text-ink">{conciseAnswer}</p>
+        <SafeMarkdown markdown={conciseAnswer} citations={citations} caseId={caseId} />
         {sources.length > 0 && (
           <div className="space-y-1.5 border-t border-line pt-2">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Sources</p>
@@ -132,9 +141,7 @@ export function ResearchResultView({
             <Scale className="h-3 w-3 shrink-0 text-brass" />
             <span>Short Answer &amp; Synthesis</span>
           </div>
-          <p className="mt-2 whitespace-pre-line font-serif text-[15.5px] leading-relaxed text-ink">
-            {result.shortAnswer || result.answer}
-          </p>
+          <div className="mt-2 font-serif text-[15.5px] leading-relaxed"><SafeMarkdown markdown={result.shortAnswer || result.answer || ""} citations={citations} caseId={caseId} /></div>
         </div>
       )}
 
@@ -143,25 +150,25 @@ export function ResearchResultView({
         {hasText(result.legalPrinciples) && (
           <details open className="rounded-[3px] border border-line bg-paper/60 p-3 text-[12.5px]">
             <summary className="cursor-pointer font-semibold text-ink">Legal Principles</summary>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{result.legalPrinciples}</p>
+            <div className="mt-2 leading-relaxed text-ink/90"><SafeMarkdown markdown={result.legalPrinciples || ""} citations={citations} caseId={caseId} /></div>
           </details>
         )}
         {hasText(result.supportingSources) && (
           <details className="rounded-[3px] border border-line bg-paper/60 p-3 text-[12.5px]">
             <summary className="cursor-pointer font-semibold text-ink">Supporting Sources Summary</summary>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{result.supportingSources}</p>
+            <div className="mt-2 leading-relaxed text-ink/90"><SafeMarkdown markdown={result.supportingSources || ""} citations={citations} caseId={caseId} /></div>
           </details>
         )}
         {hasText(result.conflictsAndGaps) && (
           <details className="rounded-[3px] border border-line bg-paper/60 p-3 text-[12.5px]">
             <summary className="cursor-pointer font-semibold text-ink">Conflicts and Gaps</summary>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{result.conflictsAndGaps}</p>
+            <div className="mt-2 leading-relaxed text-ink/90"><SafeMarkdown markdown={result.conflictsAndGaps || ""} citations={citations} caseId={caseId} /></div>
           </details>
         )}
         {hasText(result.limitations) && (
           <details className="rounded-[3px] border border-line bg-paper/60 p-3 text-[12.5px]">
             <summary className="cursor-pointer font-semibold text-ink">Limitations</summary>
-            <p className="mt-2 whitespace-pre-line leading-relaxed text-ink/90">{result.limitations}</p>
+            <div className="mt-2 leading-relaxed text-ink/90"><SafeMarkdown markdown={result.limitations || ""} citations={citations} caseId={caseId} /></div>
           </details>
         )}
       </div>

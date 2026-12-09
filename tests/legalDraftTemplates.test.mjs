@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LEGAL_DRAFT_TEMPLATES } from "../src/utils/legalDraftTemplates.ts";
+import { readFile } from "node:fs/promises";
+import { transform } from "./frontendEsbuild.mjs";
+
+const source = await readFile(new URL("../frontend/src/utils/legalDraftTemplates.ts", import.meta.url), "utf8");
+const { code } = await transform(source, { loader: "ts", format: "esm", target: "node20" });
+const { LEGAL_DRAFT_TEMPLATES } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
 
 test("Legal Draft Templates suite has exactly 30 authentic templates", () => {
   assert.equal(LEGAL_DRAFT_TEMPLATES.length, 30, "Must have exactly 30 legal templates");

@@ -24,6 +24,21 @@ export interface AdminErrorItem {
   timestamp: string;
 }
 
+export interface AutoFixAction {
+  source: string;
+  target: string;
+  status: string;
+  detail: string;
+}
+
+export interface AutoFixReport {
+  ran_at: string | null;
+  attempted: number;
+  fixed: number;
+  failed: number;
+  actions: AutoFixAction[];
+}
+
 export interface AdminDataAnalytics {
   catalogByCategory: Record<string, number>;
   totalCatalogAssets: number;
@@ -108,4 +123,6 @@ export const adminApi = {
     }),
   apisStatus: () => request<ApiHealthItem[]>("/admin/apis/status"),
   errors: () => request<AdminErrorItem[]>("/admin/errors"),
+  remediationStatus: () => request<AutoFixReport>("/admin/errors/remediation-status"),
+  autoFixErrors: () => request<{ report: AutoFixReport; errors: AdminErrorItem[] }>("/admin/errors/auto-fix", { method: "POST" }),
 };
