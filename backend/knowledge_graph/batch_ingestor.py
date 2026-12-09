@@ -236,6 +236,7 @@ class BatchKnowledgeGraphIngestor:
         *,
         session_factory: Optional[Callable[[], Any]] = None,
         fallback_to_supabase: bool = True,
+        mirror_to_supabase: bool = False,
     ) -> dict[str, Any]:
         """Ingest Hindi & English official legal records into Neo4j; fall back to Supabase on connection failure."""
         if not records:
@@ -267,6 +268,7 @@ class BatchKnowledgeGraphIngestor:
             })
 
         neo4j_error: Optional[str] = None
+        neo4j_written = False
         if self.driver is not None:
             try:
                 async with self.driver.session(database=self.database) as session:
@@ -297,20 +299,18 @@ class BatchKnowledgeGraphIngestor:
                         """,
                         {"batch": neo4j_batch},
                     )
-                return {
-                    "backend": "neo4j",
-                    "fallback_triggered": False,
-                    "upserted": len(neo4j_batch),
-                    "duplicates_skipped": 0,
-                }
+                neo4j_written = True
             except Exception as exc:
                 neo4j_error = str(exc)
                 logger.warning("Neo4j batch ingestion failed (%s); falling back to Supabase PostgreSQL.", exc)
         else:
             neo4j_error = "Neo4j driver unavailable or disabled."
 
-        if not fallback_to_supabase:
+        if not neo4j_written and not fallback_to_supabase and not mirror_to_supabase:
             raise RuntimeError(f"Neo4j ingestion failed and Supabase fallback disabled: {neo4j_error}")
+
+        if neo4j_written and not mirror_to_supabase:
+            return {"backend": "neo4j", "fallback_triggered": False, "upserted": len(neo4j_batch), "duplicates_skipped": 0}
 
         from backend.legal_research.open_law_service import ingest_open_law_records_batch
 
@@ -330,9 +330,9 @@ class BatchKnowledgeGraphIngestor:
         async with session_factory() as db_session:
             stats = await ingest_open_law_records_batch(db_session, records)
         return {
-            "backend": "supabase_postgres",
-            "fallback_triggered": True,
+            "backend": "neo4j+supabase_postgres" if neo4j_written else "supabase_postgres",
+            "fallback_triggered": not neo4j_written,
             "neo4j_reason": neo4j_error,
-            "upserted": stats.get("upserted", 0),
+            "upserted": max(stats.get("upserted", 0), len(neo4j_batch) if neo4j_written else 0),
             "duplicates_skipped": stats.get("duplicates_skipped", 0),
         }

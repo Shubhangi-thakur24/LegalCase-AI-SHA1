@@ -76,6 +76,7 @@ COPY --from=builder /opt/venv /opt/venv
 
 COPY alembic.ini ./
 COPY backend/ ./backend/
+COPY scripts/ingest_open_india_law.py ./scripts/ingest_open_india_law.py
 COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && \
     mkdir -p /app/storage /app/private_storage /app/data && \

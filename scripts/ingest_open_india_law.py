@@ -119,6 +119,7 @@ async def _flush_batch(
         batch,
         session_factory=session_factory,
         fallback_to_supabase=True,
+        mirror_to_supabase=True,
     )
     return int(stats.get("upserted", 0)), int(stats.get("duplicates_skipped", 0)), str(stats.get("backend", "unknown"))
 
@@ -200,11 +201,16 @@ async def run_100k_bilingual_ingestion(
     target_count: int = 100_000,
     batch_size: int = 500,
     dry_run: bool = False,
+    cases_only: bool = False,
 ) -> dict[str, Any]:
-    """Stream up to 1,00,000 English & Hindi official Indian legal records (Neo4j -> Supabase fallback)."""
+    """Stream bilingual official legal records to Neo4j and the searchable catalog."""
     remaining = max(1, target_count)
     totals = {"target": target_count, "seen": 0, "upserted": 0, "duplicates_skipped": 0, "backends": set()}
-    for shard in OFFICIAL_CORPUS_SHARDS:
+    shards = (
+        shard for shard in OFFICIAL_CORPUS_SHARDS
+        if not cases_only or shard["subset"] in {"supreme_court", "high_courts", "tribunals"}
+    )
+    for shard in shards:
         if remaining <= 0:
             break
         try:
@@ -244,7 +250,8 @@ def main() -> None:
             "tribunals",
         ],
     )
-    parser.add_argument("--all-official", action="store_true", help="Stream across all official Indian shards up to --target-count")
+    parser.add_argument("--all-official", action="store_true", help="Stream across official Indian shards up to --target-count")
+    parser.add_argument("--cases-only", action="store_true", help="Exclude statutes and regulations when used with --all-official")
     parser.add_argument("--target-count", type=int, default=100_000, help="Target record count for --all-official (default: 100000)")
     parser.add_argument("--source-file", help="Optional local .parquet or .jsonl file path")
     parser.add_argument("--court", help="High Court or Tribunal name (e.g., madhya_pradesh, delhi, nclt)")
@@ -261,6 +268,7 @@ def main() -> None:
                 target_count=args.target_count,
                 batch_size=args.batch_size,
                 dry_run=args.dry_run,
+                cases_only=args.cases_only,
             )
         )
     else:
