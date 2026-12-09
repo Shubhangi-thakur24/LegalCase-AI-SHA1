@@ -29,6 +29,8 @@ build
 docs
 nginx
 scripts
+!scripts/
+!scripts/ingest_open_india_law.py
 claude-seo
 temp_open_india_law
 extracted_courtroom
