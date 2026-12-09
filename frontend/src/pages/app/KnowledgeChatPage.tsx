@@ -22,15 +22,25 @@ export default function KnowledgeChatPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sourceView, setSourceView] = useState<{ title: string; text: string } | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
   const abort = useRef<AbortController | null>(null);
-  const end = useRef<HTMLDivElement | null>(null);
+  const feed = useRef<HTMLDivElement | null>(null);
 
   const loadHistory = async () => {
     try { setConversations(await request<Conversation[]>("/knowledge-chat/conversations")); }
     catch { /* The chat remains available when history cannot load. */ }
   };
   useEffect(() => { void loadHistory(); }, []);
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  const updateFeedPosition = () => {
+    const element = feed.current;
+    if (element) {
+      setShowLatest(element.scrollHeight - element.scrollTop - element.clientHeight > 96);
+    }
+  };
+  useEffect(() => {
+    const element = feed.current;
+    if (element) setShowLatest(element.scrollHeight - element.scrollTop - element.clientHeight > 96);
+  }, [messages]);
 
   const newConversation = () => { abort.current?.abort(); setConversationId(undefined); setMessages([]); setInput(""); setError(""); };
   const openConversation = async (id: string) => {
@@ -79,12 +89,12 @@ export default function KnowledgeChatPage() {
         <div className="flex items-center gap-3"><div className="rounded-lg border border-line bg-paper p-2 text-navy"><BrainCircuit size={19}/></div><div><p className="text-xs uppercase tracking-[.16em] text-muted">Independent legal research</p><h1 className="font-serif text-2xl font-semibold">Knowledge Assistant</h1></div></div>
         <div className="flex items-center gap-2"><label className="sr-only" htmlFor="knowledge-scope">Search scope</label><select id="knowledge-scope" value={scope} disabled={!!conversationId || busy} onChange={(e) => setScope(e.target.value as Scope)} className="max-w-[205px] rounded-lg border border-line bg-paper px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy/30">{Object.entries(scopeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select><button onClick={newConversation} className="rounded-lg border border-line bg-paper p-2 hover:bg-paper-strong" aria-label="New conversation"><Plus size={17}/></button></div>
       </header>
-      <div className="flex-1 space-y-6 overflow-y-auto py-6">
+      <div ref={feed} onScroll={updateFeedPosition} className="flex-1 space-y-6 overflow-y-auto py-6">
         {!messages.length && <div className="mx-auto max-w-2xl py-12 text-center"><BookOpen className="mx-auto mb-4 text-muted" size={28}/><h2 className="font-serif text-3xl">Ask across legal knowledge</h2><p className="mt-3 text-sm leading-6 text-muted">Search indexed materials without opening a case. Answers use only retrieved excerpts and show the source documents used.</p><div className="mt-7 flex flex-wrap justify-center gap-2">{["What principles govern natural justice?", "Find judgments on anticipatory bail", "Explain Article 21 using the library"].map((q) => <button key={q} disabled={busy} onClick={() => void send(undefined, q)} className="rounded-full border border-line bg-paper px-4 py-2 text-sm hover:bg-paper-strong">{q}</button>)}</div></div>}
         {messages.map((message, i) => <article key={`${i}-${message.role}`} className={`flex gap-3 ${message.role === "user" ? "justify-end" : ""}`}><div className={`max-w-3xl ${message.role === "user" ? "order-1 rounded-2xl rounded-tr-sm bg-navy px-4 py-3 text-sm text-white" : "flex-1"}`}>{message.role === "assistant" ? <><div className="mb-2 flex items-center gap-2 text-sm font-semibold"><BrainCircuit size={16} className="text-navy"/> Knowledge Assistant</div><div className="whitespace-pre-wrap text-[15px] leading-7">{message.content}</div>{message.citations?.length ? <div className="mt-5"><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Retrieved sources</p><div className="grid gap-2 sm:grid-cols-2">{message.citations.map((source) => source.url?.startsWith("/library/uploads/") ? <button key={source.id} onClick={() => void openSource(source)} className="rounded-lg border border-line bg-paper p-3 text-left hover:bg-paper-strong"><SourceCard source={source}/></button> : <a key={source.id} href={source.url || undefined} target={source.url?.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className="rounded-lg border border-line bg-paper p-3 hover:bg-paper-strong"><SourceCard source={source}/></a>)}</div></div> : null}</> : message.content}</div>{message.role === "user" && <div className="mt-1 text-muted"><UserRound size={18}/></div>}</article>)}
         {busy && <div className="flex items-center gap-2 text-sm text-muted"><LoaderCircle className="animate-spin" size={16}/> Retrieving sources and preparing an answer… <button onClick={stop} className="ml-2 inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-xs"><Square size={11}/> Stop</button></div>}
         {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}<button onClick={() => { const questions = messages.filter((m) => m.role === "user"); void send(undefined, questions[questions.length - 1]?.content); }} className="ml-3 underline">Retry</button></div>}
-        <div ref={end}/>
+        {showLatest && <button type="button" onClick={() => { if (feed.current) feed.current.scrollTo({ top: feed.current.scrollHeight, behavior: "smooth" }); setShowLatest(false); }} className="sticky bottom-2 ml-auto flex items-center gap-1 rounded-full border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink shadow-paper"><span aria-hidden>↓</span>Latest</button>}
       </div>
       <form onSubmit={send} className="sticky bottom-0 border border-line bg-paper p-3 shadow-sm"><label htmlFor="knowledge-question" className="sr-only">Ask about indexed legal knowledge</label><textarea id="knowledge-question" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder={`Ask anything in ${scopeNames[scope]}…`} rows={2} className="w-full resize-none bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted"/><div className="flex items-center justify-between border-t border-line pt-2"><span className="text-xs text-muted">Enter to send · Shift + Enter for a new line</span><button type="submit" disabled={!input.trim() || busy} aria-label="Send question" className="rounded-lg bg-navy p-2 text-white disabled:opacity-40"><ArrowUp size={17}/></button></div></form>
     </section>

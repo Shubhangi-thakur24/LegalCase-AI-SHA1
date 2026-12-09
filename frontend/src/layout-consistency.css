@@ -1,0 +1,11 @@
+html {
+  scroll-behavior: auto;
+}
+
+main :where(.grid) > * {
+  min-width: 0;
+}
+
+main :where(.grid) > :where([class*="rounded"][class*="border"]) {
+  height: 100%;
+}

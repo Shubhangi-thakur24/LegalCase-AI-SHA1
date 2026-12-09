@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React from 'react'
 import './styles/sadar.css'
 import { StoreProvider, useStore } from './store.jsx'
 import { AppBar, Footer } from './components/Chrome.jsx'
@@ -11,10 +11,6 @@ import Evaluation from './stages/Evaluation.jsx'
 function Shell() {
   const { state } = useStore()
   const { stage, caseData, analysis, side } = state
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [stage])
 
   let view = null
   if (stage === 1 || !caseData) view = <Intake />

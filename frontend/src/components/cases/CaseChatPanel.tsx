@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     BookOpen,
     Bot,
+    ArrowDown,
     FileText,
     Send,
     ShieldCheck,
@@ -101,11 +102,20 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
     const [activeAuthority, setActiveAuthority] = useState<ReadableLegalAuthority | null>(null);
 
     const abortRef = useRef<AbortController | null>(null);
-    const bottomRef = useRef<HTMLDivElement | null>(null);
+    const feedRef = useRef<HTMLDivElement | null>(null);
+    const [showLatest, setShowLatest] = useState(false);
 
     useEffect(() => {
-        bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+        const feed = feedRef.current;
+        if (feed) setShowLatest(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 96);
     }, [messages, currentStep]);
+
+    const updateFeedPosition = () => {
+        const feed = feedRef.current;
+        if (feed) {
+            setShowLatest(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 96);
+        }
+    };
 
     const stopGeneration = useCallback(() => {
         abortRef.current?.abort();
@@ -391,7 +401,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
             </div>
 
             {/* Messages Feed */}
-            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+            <div ref={feedRef} onScroll={updateFeedPosition} className="flex-1 space-y-5 overflow-y-auto p-5">
                 {messages.length === 0 && (
                     <div className="flex h-full flex-col items-center justify-center text-center text-muted">
                         <Sparkles className="mb-2 h-7 w-7 text-navy" />
@@ -573,7 +583,7 @@ export const CaseChatPanel: React.FC<CaseChatPanelProps> = ({
                     </div>
                 )}
 
-                <div ref={bottomRef} />
+                {showLatest && <button type="button" onClick={() => { if (feedRef.current) feedRef.current.scrollTo({ top: feedRef.current.scrollHeight, behavior: 'smooth' }); setShowLatest(false); }} className="sticky bottom-2 ml-auto flex items-center gap-1 rounded-full border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink shadow-paper"><ArrowDown className="h-3.5 w-3.5"/>Latest</button>}
             </div>
 
             {/* Input Composer */}
