@@ -47,6 +47,7 @@ LABEL maintainer="LegalCase AI Team"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app" \
     TESSERACT_CMD="/usr/bin/tesseract" \
     OMP_NUM_THREADS=1 \
     OPENBLAS_NUM_THREADS=1 \
