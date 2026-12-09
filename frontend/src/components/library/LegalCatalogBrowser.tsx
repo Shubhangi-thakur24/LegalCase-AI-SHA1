@@ -1,17 +1,27 @@
 import React from "react";
 import { LegalCatalogItem } from "../../api/library";
+import { LoadingState } from "@/components/ui/States";
+import researchCover from "@/assets/library-research.svg";
+import casesCover from "@/assets/library-cases.svg";
+import booksCover from "@/assets/library-books.svg";
 
 function CatalogCover({ item }: { item: LegalCatalogItem }) {
+  const category = item.category.toLowerCase();
+  const isResearch = /research|scholarly|article|paper/.test(category);
+  const isCase = /judgment|court|case|citation|ecourt/.test(category);
+  const image = isResearch ? researchCover : isCase ? casesCover : booksCover;
   return (
     <div className="relative h-48 overflow-hidden rounded-lg border border-line bg-paper sm:h-52">
-      <div className="flex h-full flex-col justify-between bg-gradient-to-br from-paper via-ivory to-parchment p-4 text-ink">
-        <div className="flex items-center justify-between border-b border-line pb-2">
-          <span className="text-sm font-semibold uppercase tracking-[0.12em] text-walnut">{item.category.replace(/_/g, " ")}</span>
-          <span aria-hidden className="font-serif text-2xl text-brass">§</span>
+      <img src={image} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
+      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#182b31]/90 via-[#182b31]/25 to-black/10" />
+      <div className="relative flex h-full flex-col justify-between p-4 text-white">
+        <div className="flex items-center justify-between border-b border-white/30 pb-2">
+          <span className="text-sm font-semibold uppercase tracking-[0.12em]">{item.category.replace(/_/g, " ")}</span>
+          <span aria-hidden className="font-serif text-2xl text-[#ead7ad]">{isResearch ? "¶" : isCase ? "⚖" : "§"}</span>
         </div>
         <div>
-          <h3 className="line-clamp-2 font-serif text-xl font-semibold leading-tight">{item.title}</h3>
-          {item.citation_or_number && <p className="mt-2 text-sm text-muted">{item.citation_or_number}</p>}
+          <h3 className="line-clamp-2 font-serif text-xl font-semibold leading-tight drop-shadow-sm">{item.title}</h3>
+          {item.citation_or_number && <p className="mt-2 text-sm text-white/80">{item.citation_or_number}</p>}
         </div>
       </div>
     </div>
@@ -118,6 +128,8 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
         <button
           type="submit"
           disabled={loading}
+          aria-busy={loading || undefined}
+          data-loop-loader={loading ? "true" : undefined}
           className="btn-primary !px-5 !py-2.5 !text-sm whitespace-nowrap disabled:opacity-60"
         >
           {loading ? "Searching..." : "Search Library"}
@@ -199,9 +211,7 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
 
       {/* Results Grid */}
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Loading sourced legal records...
-        </div>
+        <LoadingState label="Loading sourced legal records" compact />
       ) : error ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
           <p>Library search failed: {error}</p>
@@ -334,6 +344,8 @@ export const LegalCatalogBrowser: React.FC<LegalCatalogBrowserProps> = ({
                         <button
                           type="button"
                           disabled={resolvingDocId === item.doc_id}
+                          aria-busy={resolvingDocId === item.doc_id || undefined}
+                          data-loop-loader={resolvingDocId === item.doc_id ? "true" : undefined}
                           onClick={() => onOpenReader(item)}
                           className="btn-primary !px-3 !py-1.5 !text-xs !min-h-0 disabled:opacity-60"
                         >

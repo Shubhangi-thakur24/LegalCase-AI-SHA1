@@ -2,6 +2,9 @@ import { request } from "./client";
 import type { ChatMessage, Citation } from "./types";
 import { askLegalAssistant } from "@/services/hybridAdapter";
 import { tokenStorage } from "@/services/tokenStorage";
+import { caseChatStreamRoute } from "./chatRoute";
+import { chatResponseError, parseChatCompletion } from "./chatStream";
+import { apiUrl } from "@/utils/apiUrl";
 
 export type ChatFilterMode = "all" | "rag" | "graph" | "web";
 
@@ -20,10 +23,6 @@ export interface CaseChatAnswer {
     sourceUrl?: string;
     label?: string;
     legalProvision?: string;
-    statuteActId?: string;
-    statuteSection?: string;
-    sectionTitle?: string;
-    corpus?: string;
   }>;
   evidenceFound: boolean;
   warnings: string[];
@@ -265,7 +264,6 @@ export const chatApi = {
       queryWithContext = `${queryWithContext}\n\n${imgSummaries}`;
     }
 
-    const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(/\/+$/, "");
     const token = tokenStorage.get();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -276,18 +274,17 @@ export const chatApi = {
     }
 
     try {
-      const useLiveHybridResearch = !payload.mode || payload.mode === "all";
-      const endpoint = useLiveHybridResearch
-        ? `/cases/${encodeURIComponent(caseId)}/web-research/stream`
-        : `/cases/${encodeURIComponent(caseId)}/chat/stream`;
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const route = caseChatStreamRoute(payload.mode);
+      const useWebResearch = route === "web-research";
+      const endpoint = `/cases/${encodeURIComponent(caseId)}/${route}/stream`;
+      const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         headers,
         body: JSON.stringify({
           query: queryWithContext,
           language: payload.language ?? "en",
           top_k: 10,
-          ...(useLiveHybridResearch
+          ...(useWebResearch
             ? { search_sources: ["tavily"] }
             : { mode: payload.mode, history: payload.history, role_persona: payload.rolePersona || "default" }),
         }),
@@ -295,14 +292,16 @@ export const chatApi = {
         signal,
       });
 
-      if (!response.ok || !response.body) {
-        throw new Error(`Stream request failed with status ${response.status}`);
+      if (!response.ok) {
+        throw chatResponseError(response.status, await response.text());
       }
+      if (!response.body) throw new Error("The chat service returned no response stream. Please try again.");
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let completed = false;
+      let receivedContent = false;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -351,29 +350,16 @@ export const chatApi = {
             try {
               const parsed = JSON.parse(currentData);
               if (parsed.delta) {
+                receivedContent = true;
                 callbacks.onToken(parsed.delta);
               }
             } catch {
+              receivedContent = true;
               callbacks.onToken(currentData);
             }
           } else if (currentEvent === "done") {
+            const doneMeta = parseChatCompletion(currentData, receivedContent);
             completed = true;
-            let doneMeta: { metrics?: any; suggestedQueries?: string[] } | undefined;
-            if (currentData && currentData !== "[DONE]") {
-              try {
-                const parsed = JSON.parse(currentData);
-                doneMeta = {
-                  metrics: parsed.metrics ?? parsed.metadata,
-                  suggestedQueries: Array.isArray(parsed.suggested_queries)
-                    ? parsed.suggested_queries
-                    : Array.isArray(parsed.metadata?.suggested_queries)
-                    ? parsed.metadata.suggested_queries
-                    : [],
-                };
-              } catch {
-                // ignore malformed done payload
-              }
-            }
             callbacks.onDone?.(doneMeta);
             return;
           }
@@ -386,20 +372,7 @@ export const chatApi = {
         return;
       }
       callbacks.onError?.(err);
-      try {
-        const fallbackReplies = await chatApi.send(caseId, payload);
-        if (fallbackReplies.length > 0) {
-          callbacks.onToken(fallbackReplies[0].content);
-          if (fallbackReplies[0].citations) {
-            callbacks.onCitations?.(fallbackReplies[0].citations);
-          }
-          callbacks.onDone?.({ suggestedQueries: fallbackReplies[0].suggestedQueries });
-          return;
-        }
-      } catch {
-        // Suppress secondary fallback failure
-      }
-      callbacks.onDone?.();
+      throw err;
     }
   },
 
@@ -448,9 +421,10 @@ function mapCitations(citations: CaseChatAnswer["citations"]): Citation[] {
     excerpt: citation.quote,
     provision: citation.legalProvision,
     url: citation.sourceUrl,
-    statuteActId: citation.statuteActId,
-    statuteSection: citation.statuteSection,
-    sectionTitle: citation.sectionTitle,
-    corpus: citation.corpus,
+    // Note: statuteActId/statuteSection/sectionTitle/corpus are intentionally
+    // omitted here — the case-chat backend (CaseChatCitation) never populates
+    // them, so SourceCard/safeMarkdown fall back to provision/label/excerpt
+    // for case-chat citations. Other citation sources (legal research/library)
+    // still supply these fields via their own mapping.
   }));
 }

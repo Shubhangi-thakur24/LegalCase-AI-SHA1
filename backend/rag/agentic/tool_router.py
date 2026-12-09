@@ -214,21 +214,15 @@ class ToolRouter:
             try:
                 self._ecourts_client = get_ecourts_client()
             except Exception as exc:
-                latency_ms = (time.perf_counter() - start) * 1000
-                logger.warning("eCourts client unavailable: %s", exc)
-                return ToolResult(
-                    tool=ToolType.ECOURTS_API,
-                    success=False,
-                    error=str(exc),
-                    latency_ms=latency_ms,
-                )
+                logger.warning("eCourts client unavailable (%s); trying Kanoon fallback.", exc)
+                self._ecourts_client = None
         
         try:
             results = []
             entities = analysis.entities
             
             # CNR-based lookup if CNR found in query
-            if "cnr" in entities:
+            if self._ecourts_client is not None and "cnr" in entities:
                 for cnr in entities["cnr"][:3]:  # Limit to 3 CNRs
                     try:
                         case_data = await self._ecourts_client.get_case(cnr)
@@ -242,7 +236,7 @@ class ToolRouter:
                         logger.debug("CNR lookup failed for %s: %s", cnr, exc)
             
             # Search for precedents if query suggests it
-            if any(kw in query.lower() for kw in ("precedent", "judgment", "binding", "authority", "case law")):
+            if self._ecourts_client is not None and any(kw in query.lower() for kw in ("precedent", "judgment", "binding", "authority", "case law")):
                 try:
                     search_resp = await self._ecourts_client.search_cases(
                         query=query,
@@ -257,7 +251,7 @@ class ToolRouter:
                     logger.debug("eCourts search failed: %s", exc)
             
             # Statutory provisions lookup
-            if "statutory_provisions" in entities:
+            if self._ecourts_client is not None and "statutory_provisions" in entities:
                 for provision in entities["statutory_provisions"][:5]:
                     try:
                         # Parse act and section from provision string like "BNS 302"
@@ -283,10 +277,52 @@ class ToolRouter:
                     except Exception as exc:
                         logger.debug("Statutory lookup failed for %s: %s", provision, exc)
             
+            # Fallback to Indian Kanoon API whenever eCourts returns no data or fails (e.g. 402 credits)
+            if not results:
+                try:
+                    from backend.web_research.connectors.indian_kanoon import (
+                        fetch_kanoon_doc_api,
+                        resolve_kanoon_api_key,
+                        search_kanoon_api,
+                    )
+
+                    if resolve_kanoon_api_key():
+                        kanoon_res = await search_kanoon_api(query, top_k=min(max(1, top_k), 5))
+                        docs = kanoon_res.get("docs") or []
+                        for doc in docs[:2]:
+                            try:
+                                full = await fetch_kanoon_doc_api(doc["tid"])
+                                text_body = full.get("text") or doc.get("headline") or full.get("title") or ""
+                            except Exception:
+                                text_body = doc.get("headline") or doc.get("title") or ""
+                            results.append({
+                                "source": "indian_kanoon_api",
+                                "filename": doc["title"],
+                                "label": doc["title"],
+                                "court": doc.get("court"),
+                                "publishdate": doc.get("publishdate"),
+                                "source_url": doc["url"],
+                                "text": text_body[:8000],
+                                "verified": True,
+                            })
+                        for doc in docs[2:]:
+                            results.append({
+                                "source": "indian_kanoon_api",
+                                "filename": doc["title"],
+                                "label": doc["title"],
+                                "court": doc.get("court"),
+                                "publishdate": doc.get("publishdate"),
+                                "source_url": doc["url"],
+                                "text": doc.get("headline") or doc["title"],
+                                "verified": True,
+                            })
+                except Exception as kanoon_exc:
+                    logger.debug("Indian Kanoon API fallback failed: %s", kanoon_exc)
+
             latency_ms = (time.perf_counter() - start) * 1000
             return ToolResult(
                 tool=ToolType.ECOURTS_API,
-                success=True,
+                success=bool(results),
                 data=results,
                 latency_ms=latency_ms,
             )

@@ -10,10 +10,10 @@ export const analysisApi = {
     return request<AnalysisReport>(`/cases/${encodeURIComponent(caseId)}/analysis`, { signal });
   },
 
-  generate(caseId: string): Promise<AnalysisReport> {
+  generate(caseId: string, language: "en" | "hi"): Promise<AnalysisReport> {
     return request<AnalysisReport>(`/cases/${encodeURIComponent(caseId)}/analysis`, {
       method: "POST",
-      body: {},
+      body: { language },
       timeoutMs: 120_000,
     });
   },

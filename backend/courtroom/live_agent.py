@@ -539,8 +539,11 @@ class CourtroomLiveVoiceAgent:
                     active_generation_id += 1
                     gen_id = active_generation_id
                     detected_lang, det_method = detect_indian_language(user_text, payload.get("detected_language"))
+                    requested_language = payload.get("response_language")
                     lang_pref = self.voice_preferences.get("language_preference", "auto")
-                    if lang_pref == "hi-IN":
+                    if requested_language in {"en", "hi"}:
+                        reply_lang = requested_language
+                    elif lang_pref == "hi-IN":
                         reply_lang = "hi"
                     elif lang_pref == "bilingual":
                         reply_lang = "mixed"

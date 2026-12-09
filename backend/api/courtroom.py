@@ -553,7 +553,7 @@ async def submit_courtroom_argument(
         has_devanagari = any("\u0900" <= char <= "\u097f" for char in payload.content)
         has_latin = any(char.isascii() and char.isalpha() for char in payload.content)
         input_language = "mixed" if has_devanagari and has_latin else "hi" if has_devanagari else "en" if has_latin else "unknown"
-    response_language = "en" if input_language == "unknown" else input_language
+    response_language = payload.response_language or ("en" if input_language == "unknown" else input_language)
     try:
         vakil = await _run_agent(
             "opposing_counsel", case=case, session=session, user=user, request_id=payload.request_id,

@@ -18,6 +18,7 @@ import type { AnalysisReport } from "@/api/types";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EASE } from "@/components/ui/Motion";
 import { useCase } from "@/components/layout/CaseWorkspaceLayout";
+import { useLanguage } from "@/services/preferences";
 import { Button } from "@/components/ui/Button";
 import { AnimatedWorkingIcon } from "@/components/ui/States";
 import { cn } from "@/utils/cn";
@@ -35,13 +36,14 @@ type ActiveTab = "document" | "summary" | "review" | "qa" | "agents";
 
 export default function CaseAnalysisPage() {
   const caseDetail = useCase();
+  const [language] = useLanguage();
   const petitioner = caseDetail.parties?.find((party) => /petitioner|applicant|plaintiff/i.test(party.role))?.name;
   const respondent = caseDetail.parties?.find((party) => /respondent|defendant/i.test(party.role))?.name;
   const reduce = useReducedMotion();
   const [activeTab, setActiveTab] = useState<ActiveTab>("document");
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<AnalysisReport>(
-    () => getCachedAnalysis(caseDetail.id) ?? createInitialReport(caseDetail)
+    () => getCachedAnalysis(caseDetail.id, language) ?? createInitialReport(caseDetail)
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showAllIssues, setShowAllIssues] = useState(false);
@@ -58,7 +60,7 @@ export default function CaseAnalysisPage() {
     let isMounted = true;
     void (async () => {
       try {
-        const res = await getEnhancedCaseAnalysis(caseDetail, false);
+        const res = await getEnhancedCaseAnalysis(caseDetail, false, language);
         if (isMounted) setReport(res);
       } catch {
         // Fallback already cached
@@ -67,12 +69,12 @@ export default function CaseAnalysisPage() {
     return () => {
       isMounted = false;
     };
-  }, [caseDetail]);
+  }, [caseDetail, language]);
 
   const handleRegenerate = async () => {
     setLoading(true);
     try {
-      const updated = await getEnhancedCaseAnalysis(caseDetail, true);
+      const updated = await getEnhancedCaseAnalysis(caseDetail, true, language);
       setReport(updated);
     } finally {
       setLoading(false);
@@ -95,7 +97,7 @@ export default function CaseAnalysisPage() {
     setQaAnswer(null);
     try {
       const activeCtx = report.summary || caseDetail.description || caseDetail.facts || "";
-      const ans = await askCaseAnalysisCopilot(caseDetail.id, queryText, activeCtx);
+      const ans = await askCaseAnalysisCopilot(caseDetail.id, queryText, activeCtx, language);
       setQaAnswer(ans);
     } catch {
       setQaAnswer("Unable to synthesize real-time answer at this moment.");

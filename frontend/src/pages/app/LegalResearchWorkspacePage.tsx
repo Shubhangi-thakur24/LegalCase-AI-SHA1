@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BookOpen, BookmarkPlus, Check, Copy, ExternalLink, FileText, FolderPlus, History, Scale, Search, Sparkles, X } from "lucide-react";
+import { BookOpen, BookmarkPlus, Check, Copy, ExternalLink, FileText, FolderPlus, History, LoaderCircle, Scale, Search, Sparkles, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { casesApi } from "@/api/cases";
 import { researchApi, type LiveLegalSearchResult } from "@/api/research";
+import type { Citation } from "@/api/types";
 import { addDocumentToCase, resolveLegalDocumentUrl, saveDocumentToLegalLibrary } from "@/api/library";
 import { IntegratedLegalReaderModal, type ReaderInitialTab } from "@/components/research/IntegratedLegalReaderModal";
 import { useActiveMatter } from "@/context/ActiveMatterContext";
@@ -15,31 +16,25 @@ import { ContentContainer } from "@/components/layout/ContentContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/Fields";
-import { EmptyState, ResourceBoundary } from "@/components/ui/States";
+import { EmptyState, LoadingState, ResourceBoundary, WorkingIndicator } from "@/components/ui/States";
+import { SafeMarkdown } from "@/components/chat/safeMarkdown";
+import { liveAnswerCitations } from "@/utils/legalAnswerCitations";
 import { Pill, LanguageBadge } from "@/components/legal/Badges";
-
-function renderInlineBold(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) =>
-    part.startsWith("**") && part.endsWith("**")
-      ? <strong key={idx} className="font-semibold text-ink">{part.slice(2, -2)}</strong>
-      : <span key={idx}>{part}</span>
-  );
-}
 
 function FormattedLegalAnswer({
   title,
   subtitle,
   answer,
   evidenceFound,
+  citations = [],
 }: {
   title: string;
   subtitle?: string;
   answer: string;
   evidenceFound?: boolean;
+  citations?: Citation[];
 }) {
   const [copied, setCopied] = useState(false);
-  const blocks = answer.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
-
   const copyAnswer = () => {
     void navigator.clipboard?.writeText(answer).then(() => {
       setCopied(true);
@@ -76,35 +71,8 @@ function FormattedLegalAnswer({
         </div>
       </div>
 
-      <div className="mt-4 space-y-3.5 font-serif text-[15.5px] leading-[1.75] text-ink/95">
-        {blocks.map((block, index) => {
-          const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
-          const isList = lines.length > 0 && lines.every((l) => /^([-*•]|\d+[.)])\s+/.test(l));
-          if (isList) {
-            return (
-              <ul key={index} className="space-y-2 pl-1">
-                {lines.map((line, li) => (
-                  <li key={li} className="flex items-start gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brass" aria-hidden />
-                    <span>{renderInlineBold(line.replace(/^([-*•]|\d+[.)])\s+/, ""))}</span>
-                  </li>
-                ))}
-              </ul>
-            );
-          }
-          if (lines.length === 1 && /^#{1,3}\s+/.test(lines[0])) {
-            return (
-              <h3 key={index} className="pt-1 font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-walnut">
-                {lines[0].replace(/^#{1,3}\s+/, "")}
-              </h3>
-            );
-          }
-          return (
-            <p key={index} className="whitespace-pre-line">
-              {renderInlineBold(block)}
-            </p>
-          );
-        })}
+      <div className="mt-4 font-sans text-[16px] leading-7 text-[#241b14]">
+        <SafeMarkdown markdown={answer} citations={citations} />
       </div>
 
       {evidenceFound === false && (
@@ -614,6 +582,9 @@ export default function LegalResearchWorkspacePage() {
                   Search
                 </Button>
               </div>
+              {(search.status === "loading" || publicSearch.status === "loading") && (
+                <WorkingIndicator label={mode === "ai" ? "Generating grounded legal answer" : "Searching legal sources"} size="xs" />
+              )}
             </div>
           </form>
 
@@ -904,13 +875,7 @@ export default function LegalResearchWorkspacePage() {
               ))}
             </div>
           </div>
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="paper-sheet animate-pulse p-5 space-y-2.5">
-              <div className="h-3 w-28 rounded bg-line/70" />
-              <div className="h-5 w-3/4 rounded bg-line/80" />
-              <div className="h-3.5 w-full rounded bg-line/50" />
-            </div>
-          ))}
+          <LoadingState label="Searching live legal sources" compact />
         </div>
       )}
       {publicSearch.status === "error" && (
@@ -931,6 +896,7 @@ export default function LegalResearchWorkspacePage() {
               title="Grounded Legal Answer"
               subtitle="From retrieved public legal sources"
               answer={publicSearch.data.answer}
+              citations={liveAnswerCitations(publicSearch.data.results)}
             />
           )}
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1132,6 +1098,8 @@ export default function LegalResearchWorkspacePage() {
                             <button
                               type="button"
                               disabled={addingCaseDocId === item.docId || addedCaseDocIds[item.docId]}
+                              aria-busy={addingCaseDocId === item.docId || undefined}
+                              data-has-loop-loader={addingCaseDocId === item.docId ? "true" : undefined}
                               onClick={() => void handleAddToCase()}
                               className={cn(
                                 "inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold",
@@ -1140,7 +1108,7 @@ export default function LegalResearchWorkspacePage() {
                                   : "border-navy/30 bg-navy/10 text-navy hover:bg-navy/20"
                               )}
                             >
-                              {addedCaseDocIds[item.docId] ? <Check className="h-3.5 w-3.5" /> : <FolderPlus className="h-3.5 w-3.5" />}
+                              {addingCaseDocId === item.docId ? <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> : addedCaseDocIds[item.docId] ? <Check className="h-3.5 w-3.5" /> : <FolderPlus className="h-3.5 w-3.5" />}
                               {addedCaseDocIds[item.docId] ? "Added to Case" : addingCaseDocId === item.docId ? "Adding…" : "Add to Case"}
                             </button>
                           )}

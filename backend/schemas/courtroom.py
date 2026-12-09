@@ -74,6 +74,7 @@ class CourtroomArgumentCreate(BaseModel):
     request_id: UUID
     input_source: Literal["typed", "voice"] = "typed"
     input_language: Literal["en", "hi", "mixed", "unknown"] = "unknown"
+    response_language: Literal["en", "hi"] | None = None
     recognition_locale: str | None = Field(default=None, max_length=20)
     language_detection_method: Literal["script_heuristic", "recognizer_locale", "provider", "unknown"] = "unknown"
     source_references: list[CourtroomSourceReference] = Field(default_factory=list, max_length=20)

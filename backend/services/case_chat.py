@@ -208,7 +208,8 @@ class CaseChatService:
             general_sys = (
                 "You are LegalCase AI, an expert bilingual (English/Hindi) Indian legal assistant. "
                 "Provide a comprehensive, accurate, and structured legal answer based on Indian law "
-                "(BNS, BNSS, BSA, IPC, CrPC, Constitution of India, and Supreme Court jurisprudence)."
+                "(BNS, BNSS, BSA, IPC, CrPC, Constitution of India, and Supreme Court jurisprudence). "
+                "Format answers with readable Markdown headings, paragraphs, and lists; use bold emphasis where useful and never wrap the answer in a code block."
             )
             general_user = f"Query: {normalized_query}"
             if normalized_language == "hi":

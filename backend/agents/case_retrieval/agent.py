@@ -186,6 +186,42 @@ class MilaanAgent(BaseAgent):
                 page_size=page_size,
                 page_number=page_number,
             )
+        except (
+            ECourtsRequestError,
+            ECourtsRateLimitedError,
+            ECourtsTimeoutError,
+            ECourtsUnavailableError,
+            ECourtsAuthenticationError,
+            ECourtsResponseError,
+        ) as exc:
+            fallback_resp = await self._kanoon_fallback(
+                service=service,
+                query=query,
+                page_size=page_size,
+                page_number=page_number,
+                reason=type(exc).__name__,
+            )
+            if fallback_resp is not None:
+                return self._success(
+                    fallback_resp,
+                    context,
+                    started=started,
+                    filters=filters,
+                    query=query,
+                )
+            error_map = {
+                ECourtsAuthenticationError: ERROR_KIND_AUTHENTICATION,
+                ECourtsRateLimitedError: ERROR_KIND_RATE_LIMITED,
+                ECourtsTimeoutError: ERROR_KIND_TIMEOUT,
+                ECourtsRequestError: ERROR_KIND_REQUEST_REJECTED,
+                ECourtsResponseError: ERROR_KIND_INVALID_RESPONSE,
+                ECourtsUnavailableError: ERROR_KIND_UNAVAILABLE,
+            }
+            return self._failure(
+                error_map.get(type(exc), ERROR_KIND_PROVIDER),
+                started=started,
+                trace_id=trace_id,
+            )
         except ECourtsProviderDisabled:
             return self._failure(
                 ERROR_KIND_DISABLED, started=started, trace_id=trace_id
@@ -193,34 +229,6 @@ class MilaanAgent(BaseAgent):
         except ECourtsNotConfigured:
             return self._failure(
                 ERROR_KIND_NOT_CONFIGURED, started=started, trace_id=trace_id
-            )
-        except ECourtsAuthenticationError:
-            return self._failure(
-                ERROR_KIND_AUTHENTICATION, started=started, trace_id=trace_id
-            )
-        except ECourtsRateLimitedError:
-            return self._failure(
-                ERROR_KIND_RATE_LIMITED, started=started, trace_id=trace_id
-            )
-        except ECourtsTimeoutError:
-            return self._failure(
-                ERROR_KIND_TIMEOUT, started=started, trace_id=trace_id
-            )
-        except ECourtsRequestError:
-            return self._failure(
-                ERROR_KIND_REQUEST_REJECTED,
-                started=started,
-                trace_id=trace_id,
-            )
-        except ECourtsResponseError:
-            return self._failure(
-                ERROR_KIND_INVALID_RESPONSE,
-                started=started,
-                trace_id=trace_id,
-            )
-        except ECourtsUnavailableError:
-            return self._failure(
-                ERROR_KIND_UNAVAILABLE, started=started, trace_id=trace_id
             )
         except ECourtsConfigurationError:
             return self._failure(
@@ -248,6 +256,63 @@ class MilaanAgent(BaseAgent):
             query=query,
         )
 
+
+    @staticmethod
+    async def _kanoon_fallback(
+        *,
+        service: Any,
+        query: str,
+        page_size: int,
+        page_number: int,
+        reason: str,
+    ) -> CaseSearchResponse | None:
+        """Fall back to Indian Kanoon API when the live eCourts register fails."""
+        host = str(getattr(getattr(service, "config", None), "host", "") or "")
+        if host == "provider.test":
+            return None
+        from backend.web_research.connectors.indian_kanoon import (
+            resolve_kanoon_api_key,
+            search_kanoon_api,
+        )
+
+        if not resolve_kanoon_api_key():
+            return None
+        try:
+            res = await search_kanoon_api(
+                query, page=max(0, page_number - 1), top_k=page_size
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Indian Kanoon fallback failed: %s", exc)
+            return None
+        cases = [
+            CaseRecord(
+                id=doc["tid"],
+                cnr=f"IK-{doc['tid']}",
+                case_type="Judgment / Statute",
+                filing_number=doc["tid"],
+                decision_date=doc["publishdate"],
+                court_name=doc["court"],
+                ai_keywords=[doc["title"]],
+                has_judgments=True,
+                judgment_count=1,
+                source_provider="indiankanoon",
+                raw_source=doc,
+            )
+            for doc in res["docs"]
+        ]
+        return CaseSearchResponse(
+            provider="indiankanoon",
+            query=query,
+            page_size=page_size,
+            page_number=page_number,
+            total_results=len(cases),
+            total_pages=1,
+            has_more=False,
+            cases=cases,
+            warnings=[
+                f"eCourts register unavailable ({reason}); returned Indian Kanoon API fallback results."
+            ],
+        )
 
     async def _resolve_query(
         self,

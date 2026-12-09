@@ -128,7 +128,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           onChange={(e) => editor.chain().focus().setFontSize(e.target.value).run()}
           className="rounded border border-line bg-white px-2 py-1 text-xs text-ink"
         >
-          {["10pt", "11pt", "12pt", "13pt", "14pt", "16pt", "18pt", "20pt", "24pt", "28pt"].map((sz) => (
+          {["8pt", "9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt", "20pt", "22pt", "24pt", "28pt", "32pt", "36pt", "40pt", "48pt", "56pt", "64pt", "72pt"].map((sz) => (
             <option key={sz} value={sz}>
               {sz}
             </option>

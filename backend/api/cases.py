@@ -39,6 +39,7 @@ from backend.schemas.ai_case import (
 from backend.schemas.case import (
     CaseAccessMember,
     CaseCreate,
+    CaseListResponse,
     CaseResponse,
     CaseUpdate,
     GrantAccessRequest,
@@ -275,41 +276,65 @@ async def discover_case_law(
 
 @router.get(
     "",
-    response_model=list[CaseResponse],
+    response_model=CaseListResponse,
 )
 @limiter.limit("30/minute")
 async def list_cases(
     request: Request,
+    q: str | None = Query(default=None, max_length=255, description="Search by case title or case number"),
+    status: str | None = Query(default=None, max_length=30, description="Filter by case status (e.g. ACTIVE, CLOSED, ARCHIVED)"),
+    page: int | None = Query(default=None, ge=1, description="1-based page number (takes precedence over offset)"),
+    page_size: int | None = Query(default=None, ge=1, le=100, description="Items per page (takes precedence over limit)"),
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of cases to return"),
     offset: int = Query(default=0, ge=0, description="Offset for pagination"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> list[CaseResponse]:
-    """List cases owned by or shared with the authenticated user with pagination."""
+) -> CaseListResponse:
+    """List cases owned by or shared with the authenticated user, with search, status
+    filtering, and pagination (`page`/`page_size` or legacy `limit`/`offset`)."""
+
+    effective_limit = page_size if page_size is not None else limit
+    effective_offset = (page - 1) * effective_limit if page is not None else offset
 
     shared_case_ids = select(CaseAccess.case_id).where(
         CaseAccess.user_id == user.id,
         CaseAccess.revoked_at.is_(None),
     )
 
-    result = await db.scalars(
-        select(Case)
-        .where(
-            or_(
-                Case.owner_id == user.id,
-                and_(
-                    Case.id.in_(shared_case_ids),
-                    Case.security_level != "PRIVATE",
-                ),
-                Case.security_level == "PUBLIC",
-            )
+    conditions = [
+        or_(
+            Case.owner_id == user.id,
+            and_(
+                Case.id.in_(shared_case_ids),
+                Case.security_level != "PRIVATE",
+            ),
+            Case.security_level == "PUBLIC",
         )
-        .order_by(Case.updated_at.desc())
-        .limit(limit)
-        .offset(offset)
+    ]
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        conditions.append(or_(Case.title.ilike(like), Case.case_number.ilike(like)))
+    if status and status.strip():
+        # Case model only stores ACTIVE/ARCHIVED/CLOSED; an unrecognized status
+        # (e.g. the frontend's "draft"/"under_review", which have no backend
+        # equivalent today) simply matches zero cases rather than erroring.
+        conditions.append(Case.status == status.strip().upper())
+
+    base_query = select(Case).where(and_(*conditions))
+
+    total = await db.scalar(select(func.count()).select_from(base_query.subquery())) or 0
+
+    result = await db.scalars(
+        base_query.order_by(Case.updated_at.desc()).limit(effective_limit).offset(effective_offset)
     )
 
-    return [serialize_case(case) for case in result.all()]
+    resolved_page = (effective_offset // effective_limit) + 1 if effective_limit else 1
+    return CaseListResponse(
+        items=[serialize_case(case) for case in result.all()],
+        total=total,
+        page=resolved_page,
+        page_size=effective_limit,
+    )
 
 
 # ---------------------------------------------------------------------
@@ -383,18 +408,19 @@ async def chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
-            ).where(Document.case_id == case_id)
+                func.substr(Document.normalized_text, 1, 4000),
+            ).where(
+                Document.case_id == case_id,
+                Document.processing_status.in_({"PROCESSED", "REVIEW_REQUIRED"}),
+            )
         )
     ).all()
 
     processed_documents = {
         str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
-        for doc_id, doc_status, filename, text_content in document_result
-        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(text_content, str)
+        for doc_id, filename, text_content in document_result
+        if isinstance(text_content, str)
         and text_content.strip()
     }
 
@@ -874,18 +900,19 @@ async def stream_chat_with_case(
         await db.execute(
             select(
                 Document.id,
-                Document.processing_status,
                 Document.filename,
-                Document.normalized_text,
-            ).where(Document.case_id == case_id)
+                func.substr(Document.normalized_text, 1, 4000),
+            ).where(
+                Document.case_id == case_id,
+                Document.processing_status.in_({"PROCESSED", "REVIEW_REQUIRED"}),
+            )
         )
     ).all()
 
     processed_documents = {
         str(doc_id): {"id": doc_id, "filename": filename, "normalized_text": text_content}
-        for doc_id, doc_status, filename, text_content in document_result
-        if doc_status in {"PROCESSED", "REVIEW_REQUIRED"}
-        and isinstance(text_content, str)
+        for doc_id, filename, text_content in document_result
+        if isinstance(text_content, str)
         and text_content.strip()
     }
 
@@ -893,6 +920,7 @@ async def stream_chat_with_case(
 
     async def event_generator():
         t_stream_start = time.perf_counter()
+        web_research_failed = False
         yield f"event: agent_step\ndata: {json.dumps({'step': 'planning', 'language': payload.language}, ensure_ascii=False)}\n\n"
         # 1. If Web Research mode requested OR (no processed documents and mode is 'all'):
         if payload.mode == "web" or (
@@ -949,8 +977,9 @@ async def stream_chat_with_case(
                 return
             except Exception as web_stream_err:
                 logger.warning("Web research stream error: %s", web_stream_err)
-                if not processed_documents:
-                    yield f"event: token\ndata: {json.dumps({'delta': 'No processed documents available in this case and real-time web research is currently unreachable.'})}\n\n"
+                web_research_failed = True
+                if not processed_documents and payload.mode == "web":
+                    yield f"event: error\ndata: {json.dumps({'detail': 'Live legal research is unavailable. Retry later, or switch to Case Docs mode and upload processed case documents.'})}\n\n"
                     yield f"event: done\ndata: {json.dumps({'status': 'error'})}\n\n"
                     return
 
@@ -981,7 +1010,7 @@ async def stream_chat_with_case(
                 user=user,
                 db=db,
                 mode=payload.mode or "all",
-                allow_external_tools=case_security_level != "PRIVATE",
+                allow_external_tools=case_security_level != "PRIVATE" and not web_research_failed,
             ):
                 if kind == "agent_step":
                     yield f"event: agent_step\ndata: {json.dumps(payload_data, ensure_ascii=False)}\n\n"

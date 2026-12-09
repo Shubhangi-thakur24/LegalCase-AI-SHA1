@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { WorkingIndicator } from '@/components/ui/States'
+import { useLanguage } from '@/services/preferences'
 import { useStore } from '../store.jsx'
 import { courtroomApi } from '@/api/courtroom'
 import { documentsApi } from '@/api/documents'
@@ -55,6 +57,24 @@ const SPEAKER_STATE_TEXT = {
   HEARING_PAUSED: 'Hearing Paused',
   ENDED: 'Hearing Concluded',
 }
+const SPEAKER_STATE_TEXT_HI = {
+  AWAITING_READINESS: 'वकील की तैयारी की प्रतीक्षा',
+  CEREMONIAL_AFFIRMATION: 'वैकल्पिक शपथ',
+  YOUR_TURN: 'आपकी बारी — उत्तर दें',
+  HEARING_OPEN: 'आपकी बारी — उत्तर दें',
+  JUDGE_SPEAKING: 'न्यायाधीश बोल रहे हैं…',
+  OPPOSING_COUNSEL_SPEAKING: 'विपक्षी वकील बोल रहे हैं…',
+  WITNESS_RESPONDING: 'गवाह उत्तर दे रहे हैं…',
+  RESEARCH_WORKING: 'चैंबर शोध का विश्लेषण…',
+  HEARING_PAUSED: 'सुनवाई रुकी हुई है',
+  ENDED: 'सुनवाई समाप्त',
+}
+const ACTOR_LABEL_HI = {
+  judge: 'माननीय पीठासीन न्यायाधीश', bench: 'माननीय पीठासीन न्यायाधीश',
+  opposing_counsel: 'विपक्षी वकील', opposing: 'विपक्षी वकील',
+  witness: 'गवाह', legal_research: 'चैंबर शोध',
+  court_clerk: 'न्यायालय लिपिक', procedure: 'न्यायालय लिपिक', user: 'आप (वकील)',
+}
 
 const SHOTS = [
   ['establish', 'Chamber'],
@@ -79,6 +99,11 @@ function buildWsUrl(caseId, sessionId) {
 
 export default function Courtroom() {
   const { state, dispatch } = useStore()
+  const [language] = useLanguage()
+  const hindi = language === 'hi'
+  const languageRef = useRef(language)
+  languageRef.current = language
+  const actorLabel = (actor) => (languageRef.current === 'hi' ? ACTOR_LABEL_HI[actor] : ACTOR_LABEL[actor]) || actor
   const {
     caseId,
     caseData,
@@ -303,7 +328,7 @@ export default function Courtroom() {
         dispatch({ type: 'SET_HEARING_STATE', hearingState: msg.hearing_state || 'JUDGE_SPEAKING' })
         setSpeaking({
           actor: msg.speaker,
-          label: msg.speaker_label || ACTOR_LABEL[msg.speaker] || msg.speaker,
+          label: msg.speaker_label || actorLabel(msg.speaker),
           text: '',
           voice: msg.selected_voice?.label || msg.selected_voice?.voice_id || '',
           language: msg.detected_language,
@@ -316,7 +341,7 @@ export default function Courtroom() {
             turnId: msg.turn_id,
             actor: msg.speaker,
             speaker: msg.speaker,
-            label: msg.speaker_label || ACTOR_LABEL[msg.speaker] || msg.speaker,
+            label: msg.speaker_label || actorLabel(msg.speaker),
             text: '',
             streaming: true,
             language: msg.detected_language,
@@ -329,7 +354,7 @@ export default function Courtroom() {
         setSpeaking((prev) => ({
           ...(prev || {}),
           actor: msg.speaker,
-          label: ACTOR_LABEL[msg.speaker] || msg.speaker,
+          label: actorLabel(msg.speaker),
           text: msg.accumulated_text || `${prev?.text || ''}${msg.delta || ''}`,
         }))
         dispatch({
@@ -353,7 +378,7 @@ export default function Courtroom() {
             messageId: msg.message_id,
             turnId: msg.turn_id,
             actor: msg.speaker,
-            label: ACTOR_LABEL[msg.speaker] || msg.speaker,
+            label: actorLabel(msg.speaker),
             text: finalText,
             streaming: false,
             language: msg.detected_language,
@@ -549,7 +574,6 @@ export default function Courtroom() {
     }
   }
 
-  /* ------------------------------------------------------- pause / resume */
 
   const togglePause = () => {
     const next = !paused
@@ -648,7 +672,7 @@ export default function Courtroom() {
           messageId: msgId,
           actor: 'user',
           speaker: 'user',
-          label: ACTOR_LABEL.user,
+          label: actorLabel('user'),
           text: body,
           language: detectedLang,
           at: Date.now(),
@@ -666,6 +690,7 @@ export default function Courtroom() {
           type: 'text',
           text: body,
           detected_language: detectedLang,
+          response_language: language,
           source_references: attachedReferences,
         }),
       )
@@ -687,6 +712,7 @@ export default function Courtroom() {
           requestId: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
           inputSource: 'typed',
           inputLanguage: detectedLang,
+          responseLanguage: language,
           sourceReferences: attachedReferences,
         })
         dispatch({ type: 'SET_BACKEND_SESSION', session: updated })
@@ -701,16 +727,16 @@ export default function Courtroom() {
               messageId: id,
               actor: r.speaker,
               speaker: r.speaker,
-              label: ACTOR_LABEL[r.speaker] || r.speaker,
+              label: actorLabel(r.speaker),
               text: r.content,
-              language: detectedLang,
+              language,
               at: Date.now(),
               round,
             },
           })
           chamberRef.current?.setSpeaker(chamberSeatOf(r.speaker))
-          setSpeaking({ actor: r.speaker, label: ACTOR_LABEL[r.speaker] || r.speaker, text: r.content })
-          await playAdaptiveAudio({ role: r.speaker, text: r.content, detectedLanguage: detectedLang })
+          setSpeaking({ actor: r.speaker, label: actorLabel(r.speaker), text: r.content })
+          await playAdaptiveAudio({ role: r.speaker, text: r.content, detectedLanguage: language })
         }
         chamberRef.current?.setSpeaker('advocate')
         setSpeaking(null)
@@ -739,10 +765,10 @@ export default function Courtroom() {
     for (const b of result.beats) {
       if (aborted.current) break
       chamberRef.current?.setSpeaker(chamberSeatOf(b.actor))
-      setSpeaking({ label: ACTOR_LABEL[b.actor], text: b.text })
+      setSpeaking({ label: actorLabel(b.actor), text: b.text })
       dispatch({
         type: 'ADD_ENTRIES',
-        entries: [{ id: `${Date.now()}-${b.actor}`, actor: b.actor, label: ACTOR_LABEL[b.actor] || b.actor, text: b.text, at: Date.now(), round }],
+        entries: [{ id: `${Date.now()}-${b.actor}`, actor: b.actor, label: actorLabel(b.actor), text: b.text, at: Date.now(), round }],
       })
       if (config.voiceEnabled && !audioMuted && b.actor !== 'procedure') {
         speak(b.text, { rate: voicePreferences.speakingRate || 0.95 })
@@ -787,10 +813,10 @@ export default function Courtroom() {
   const pct = Math.max(0, Math.min(1, remaining / config.roundSeconds))
   const isAiSpeaking = Boolean(speaking || busy || activeAudioRef.current)
   const turnText = paused
-    ? SPEAKER_STATE_TEXT.HEARING_PAUSED
+    ? (hindi ? SPEAKER_STATE_TEXT_HI.HEARING_PAUSED : SPEAKER_STATE_TEXT.HEARING_PAUSED)
     : speaking?.label
-      ? `${speaking.label} Speaking…`
-      : SPEAKER_STATE_TEXT[hearingState] || 'Your Turn to Respond'
+      ? `${hindi ? ACTOR_LABEL_HI[speaking.actor] || speaking.label : speaking.label} ${hindi ? 'बोल रहे हैं…' : 'Speaking…'}`
+      : (hindi ? SPEAKER_STATE_TEXT_HI[hearingState] : SPEAKER_STATE_TEXT[hearingState]) || (hindi ? 'आपकी बारी — उत्तर दें' : 'Your Turn to Respond')
 
   return (
     <>
@@ -806,7 +832,7 @@ export default function Courtroom() {
         </div>
 
         <div className="row wrap gap-8">
-          <span className={`turn-banner${isAiSpeaking ? ' speaking' : paused ? ' paused' : ''}`}>
+          <span className={`turn-banner${isAiSpeaking ? ' speaking' : paused ? ' paused' : ['YOUR_TURN', 'HEARING_OPEN', 'AWAITING_READINESS'].includes(hearingState) ? ' your-turn' : ''}`}>
             <span className={`dot${isAiSpeaking || !paused ? ' live' : ''}`} />
             {turnText}
           </span>
@@ -936,7 +962,7 @@ export default function Courtroom() {
               <div className="round-tag">
                 <span className="round-num">{String(round).padStart(2, '0')}</span>
                 <div className="round-meta">
-                  <div className="k">Judge · Counsel · Witness · Clerk</div>
+              <div className="k">{hindi ? 'न्यायाधीश · वकील · गवाह · लिपिक' : 'Judge · Counsel · Witness · Clerk'}</div>
                   <div className="t">{focus.title} — {focus.subtitle}</div>
                 </div>
               </div>
@@ -965,7 +991,7 @@ export default function Courtroom() {
                     ? speaking.text.length > 210
                       ? `${speaking.text.slice(0, 210)}…`
                       : speaking.text
-                    : 'Formulating response…'}
+                    : <span>Formulating response<span className="typing-dots" aria-label="Thinking"><i /><i /><i /></span></span>}
                 </div>
               </div>
             ) : null}
@@ -1008,9 +1034,9 @@ export default function Courtroom() {
         {/* ==================================== RIGHT PANEL: LIVE CHAT BUBBLES */}
         <aside className="side-panel" aria-label="Live courtroom conversation">
           <div className="side-head">
-            <h3>Live Hearing Record</h3>
+            <h3>{hindi ? 'लाइव सुनवाई रिकॉर्ड' : 'Live Hearing Record'}</h3>
             <span className="tiny">
-              {session.transcript.length} messages · {audioMuted ? 'Audio muted' : 'Indian Voice ON'}
+              {session.transcript.length} {hindi ? 'संदेश' : 'messages'} · {audioMuted ? (hindi ? 'आवाज़ बंद' : 'Audio muted') : (hindi ? 'भारतीय आवाज़ चालू' : 'Indian Voice ON')}
             </span>
           </div>
 
@@ -1022,11 +1048,11 @@ export default function Courtroom() {
               >
                 <div className="t-who">
                   <span className="bar" />
-                  <span className="name">{t.label || ACTOR_LABEL[t.actor] || t.actor}</span>
+                  <span className="name">{hindi ? ACTOR_LABEL_HI[t.actor] || t.label || ACTOR_LABEL[t.actor] || t.actor : t.label || ACTOR_LABEL[t.actor] || t.actor}</span>
                   {t.language ? <span className="badge-mini">{t.language}</span> : null}
                   {t.voiceLabel ? <span className="badge-mini">{t.voiceLabel}</span> : null}
                   {t.interrupted ? <span className="badge-mini">Interrupted</span> : null}
-                  {t.streaming ? <span className="badge-mini">Streaming…</span> : null}
+                  {t.streaming ? <span className="badge-mini">{hindi ? 'बोल रहे हैं…' : 'Streaming…'}</span> : null}
                   <span className="stamp">
                     {new Date(t.at || Date.now()).toLocaleTimeString('en-IN', {
                       hour: '2-digit',
@@ -1064,11 +1090,11 @@ export default function Courtroom() {
                   }}
                   placeholder={
                     paused
-                      ? 'Hearing paused — click Resume to submit.'
-                      : 'Speak or type your submission in English, Hindi (हिन्दी), or Hinglish…'
+                      ? (hindi ? 'सुनवाई रुकी है — भेजने के लिए फिर शुरू करें।' : 'Hearing paused — click Resume to submit.')
+                      : (hindi ? 'अपनी दलील हिंदी, अंग्रेज़ी या हिंग्लिश में बोलें या लिखें…' : 'Speak or type your submission in English, Hindi (हिन्दी), or Hinglish…')
                   }
                   disabled={busy || paused}
-                  aria-label="Your submission"
+                  aria-label={hindi ? 'आपकी दलील' : 'Your submission'}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
                       e.preventDefault()
@@ -1078,15 +1104,17 @@ export default function Courtroom() {
                 />
                 <div className="c-bottom">
                   <span className="wordcount">
-                    {text.trim() ? text.trim().split(/\s+/).length : 0} words
-                    {listening ? ' · listening' : transcribingMic ? ' · transcribing' : ''}
+                    {text.trim() ? text.trim().split(/\s+/).length : 0} {hindi ? 'शब्द' : 'words'}
+                    {listening ? (hindi ? ' · सुन रहा है' : ' · listening') : transcribingMic ? (hindi ? ' · लिख रहा है' : ' · transcribing') : ''}
                   </span>
                   <button
                     className="btn btn-sm"
                     onClick={submit}
                     disabled={busy || paused || !text.trim()}
+                    aria-busy={busy || undefined}
+                    data-loop-loader={busy ? 'true' : undefined}
                   >
-                    {busy ? 'Hearing…' : 'Submit Argument'}
+                    {busy ? (hindi ? 'सुनवाई…' : 'Hearing…') : (hindi ? 'दलील भेजें' : 'Submit Argument')}
                     <MarkArrow className="ic" />
                   </button>
                 </div>
@@ -1106,9 +1134,11 @@ export default function Courtroom() {
             className={`icon-btn${listening ? ' on' : ''}`}
             onClick={toggleDictation}
             disabled={paused || transcribingMic}
+            aria-busy={transcribingMic || undefined}
+            data-loop-loader={transcribingMic ? 'true' : undefined}
           >
             <MarkMic />
-            {listening ? 'Stop Mic' : transcribingMic ? 'Transcribing…' : 'Mic'}
+            {listening ? (hindi ? 'माइक रोकें' : 'Stop Mic') : transcribingMic ? (hindi ? 'लिप्यंतरण…' : 'Transcribing…') : (hindi ? 'माइक' : 'Mic')}
           </button>
 
           <button
@@ -1117,7 +1147,7 @@ export default function Courtroom() {
             onClick={() => dispatch({ type: 'SET_CAMERA_ENABLED', enabled: !cameraEnabled })}
           >
             <MarkRec />
-            {cameraEnabled ? 'Camera On' : 'Camera Off'}
+            {cameraEnabled ? (hindi ? 'कैमरा चालू' : 'Camera On') : (hindi ? 'कैमरा बंद' : 'Camera Off')}
           </button>
 
           <button
@@ -1132,7 +1162,7 @@ export default function Courtroom() {
             }}
           >
             <MarkSound />
-            {audioMuted || !config.voiceEnabled ? 'Audio Muted' : 'Audio On'}
+            {audioMuted || !config.voiceEnabled ? (hindi ? 'आवाज़ बंद' : 'Audio Muted') : (hindi ? 'आवाज़ चालू' : 'Audio On')}
           </button>
 
           <button
@@ -1158,12 +1188,12 @@ export default function Courtroom() {
             onClick={() => dispatch({ type: 'TOGGLE_CHAMBERS' })}
           >
             <MarkBook className="ic" />
-            {chambersOpen ? 'Close Research' : 'Chambers Research'}
+            {chambersOpen ? (hindi ? 'शोध बंद करें' : 'Close Research') : (hindi ? 'चैंबर शोध' : 'Chambers Research')}
           </button>
 
-          <button type="button" className="btn btn-sm" onClick={closeHearing} disabled={endingHearing}>
+          <button type="button" className="btn btn-sm" onClick={closeHearing} disabled={endingHearing} aria-busy={endingHearing || undefined} data-loop-loader={endingHearing ? 'true' : undefined}>
             <MarkGavel className="ic" />
-            {endingHearing ? 'Evaluating…' : 'End Hearing'}
+            {endingHearing ? (hindi ? 'मूल्यांकन…' : 'Evaluating…') : (hindi ? 'सुनवाई समाप्त करें' : 'End Hearing')}
           </button>
         </div>
       </div>
@@ -1194,7 +1224,7 @@ export default function Courtroom() {
             </div>
             <div className="case-scroll" style={{ padding: 18 }}>
               {docLoading ? (
-                <p className="small">Loading original document text…</p>
+                <WorkingIndicator label="Loading original document text" />
               ) : (
                 <pre
                   style={{

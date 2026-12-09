@@ -25,7 +25,7 @@ QUERIES = {
     "Legislation & policy": "latest Indian legislation legal reforms parliament regulatory developments",
 }
 OFFICIAL = (".gov.in", ".nic.in", "sci.gov.in", "ecourts.gov.in")
-REFRESH_INTERVAL = timedelta(minutes=30)
+REFRESH_INTERVAL = timedelta(minutes=5)
 ACTIVE_REFRESH_TTL = timedelta(minutes=10)
 RETRY_COOLDOWN = timedelta(seconds=30)
 POSTGRES_ENCODINGS = {"UTF8": "utf-8", "WIN1252": "cp1252", "LATIN1": "latin1", "SQL_ASCII": "ascii"}
@@ -129,6 +129,7 @@ async def refresh_news() -> bool:
             added, seen, fresh_cutoff = 0, set(), now - timedelta(days=30)
             known_hashes = set((await db.scalars(select(LegalNewsArticle.content_hash).where(LegalNewsArticle.retrieved_at >= fresh_cutoff))).all())
             existing_urls = set((await db.scalars(select(LegalNewsArticle.original_url).where(LegalNewsArticle.retrieved_at >= fresh_cutoff))).all())
+            used_image_urls = set((await db.scalars(select(LegalNewsArticle.image_url).where(LegalNewsArticle.retrieved_at >= fresh_cutoff, LegalNewsArticle.image_url.is_not(None)))).all())
             for hit, category in hits:
                 url = _canonical_url(hit.url)
                 if not url or url in seen:
@@ -161,11 +162,14 @@ async def refresh_news() -> bool:
                 if len(url) > 1500:
                     continue
                 image_url = next((
-                    image_url
+                    candidate
                     for image in (getattr(hit, "raw", {}).get("images") or [])
                     if isinstance(image, dict)
-                    and (image_url := _canonical_image_url(image.get("url")))
+                    and (candidate := _canonical_image_url(image.get("url")))
+                    and candidate not in used_image_urls
                 ), None)
+                if image_url:
+                    used_image_urls.add(image_url)
                 db.add(LegalNewsArticle(headline=title, original_url=url, image_url=image_url, publisher=publisher, published_at=published, retrieved_at=now, category=category, original_description=description[:1200] if description else None, ai_summary=None, why_it_matters=None, source_type="official" if any(publisher.endswith(domain) for domain in OFFICIAL) else "publisher", content_hash=content_hash))
                 added += 1
             state = await db.get(LegalNewsRefresh, 1)

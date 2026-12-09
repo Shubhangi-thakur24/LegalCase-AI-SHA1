@@ -200,14 +200,14 @@ function extractFollowUps(text: string, language: string = "en"): string[] {
 
 function AssistantMessage({
   message,
-  userQuery = "",
+  prompt = "",
   caseId,
   isSending,
   onSelectSuggestion,
   onRegenerate,
 }: {
   message: ChatMessage;
-  userQuery?: string;
+  prompt?: string;
   caseId: string;
   isSending?: boolean;
   onSelectSuggestion?: (suggestion: string) => void;
@@ -300,8 +300,9 @@ function AssistantMessage({
           <ClaudeThinkingIndicator
             isGenerating={true}
             language={message.language}
-            query={userQuery || message.rolePersona || "Legal case intelligence"}
             role={message.rolePersona || undefined}
+            prompt={prompt}
+            progress={message.thinkingProcess ?? []}
             defaultExpanded={true}
           />
         </div>
@@ -342,15 +343,16 @@ function AssistantMessage({
           )}
         </div>
 
-        {/* Internal reasoning indicator */}
+        {/* Live research activity received from the chat service */}
         {(message.thoughtDurationSeconds != null || isPending) && (
           <div className="my-2.5">
             <ClaudeThinkingIndicator
               isGenerating={isPending}
               durationSeconds={message.thoughtDurationSeconds ?? undefined}
               language={message.language}
-              query={userQuery || message.content.slice(0, 100)}
               role={message.rolePersona || undefined}
+              prompt={prompt}
+              progress={message.thinkingProcess ?? []}
               defaultExpanded={false}
             />
           </div>
@@ -362,6 +364,7 @@ function AssistantMessage({
             markdown={message.content}
             citations={message.citations ?? []}
             caseId={caseId}
+            streaming={isPending}
           />
         </div>
 
@@ -371,8 +374,11 @@ function AssistantMessage({
             {hasCitations ? (
               <div className="mt-3.5 border-t border-line-soft pt-2.5">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                    Verified Sources ({message.citations!.length})
+                  <span
+                    className="text-[10px] font-bold uppercase tracking-wider text-muted"
+                    title="These passages were matched against the retrieved documents. This confirms the wording is traceable to a source — it is not a check of legal accuracy."
+                  >
+                    Cited Sources ({message.citations!.length})
                   </span>
                   <button
                     type="button"
@@ -861,6 +867,7 @@ export default function CaseChatPage() {
       language: language === "hi" ? "hi" : "en",
       createdAt: new Date().toISOString(),
       citations: [],
+      thinkingProcess: [],
       status: "pending",
       rolePersona: selectedPersona !== "default" ? selectedPersona : null,
     };
@@ -894,6 +901,7 @@ export default function CaseChatPage() {
 
     let accumulatedContent = "";
     let accumulatedCitations: Citation[] = [];
+    let answerStarted = false;
 
     // Extract text from text/plain files to supply in payload
     const filesWithContent: Array<{ name: string; size?: number; type?: string; content?: string }> = [];
@@ -924,8 +932,35 @@ export default function CaseChatPage() {
           history,
         },
         {
+          onAgentStep: (event) => {
+            if (typeof event.step !== "string") return;
+            const step = event.step === "verifying_citations"
+              ? `verifying_citations:${event.evidence_count ?? 0}`
+              : event.step;
+            if (!["planning", "retrieving_case_documents"].includes(step) && !step.startsWith("verifying_citations:")) return;
+            thread.setData((previous) => ({
+              caseId: detail.id,
+              messages: (previous?.messages ?? []).map((m) =>
+                m.id === assistantMsgId
+                  ? { ...m, thinkingProcess: m.thinkingProcess?.includes(step) ? m.thinkingProcess : [...(m.thinkingProcess ?? []), step] }
+                  : m
+              ),
+            }));
+          },
           onToken: (token) => {
             accumulatedContent += token;
+            if (!answerStarted) {
+              answerStarted = true;
+              const writingLabel = "streaming_answer";
+              thread.setData((previous) => ({
+                caseId: detail.id,
+                messages: (previous?.messages ?? []).map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, thinkingProcess: [...(m.thinkingProcess ?? []), writingLabel] }
+                    : m
+                ),
+              }));
+            }
             thread.setData((previous) => ({
               caseId: detail.id,
               messages: (previous?.messages ?? []).map((m) =>
@@ -944,11 +979,12 @@ export default function CaseChatPage() {
           },
           onCitations: (citations) => {
             accumulatedCitations = citations;
+            const sourceLabel = `sources:${citations.length}`;
             thread.setData((previous) => ({
               caseId: detail.id,
               messages: (previous?.messages ?? []).map((m) =>
                 m.id === assistantMsgId
-                  ? { ...m, citations: accumulatedCitations }
+                  ? { ...m, citations: accumulatedCitations, thinkingProcess: m.thinkingProcess?.includes(sourceLabel) ? m.thinkingProcess : [...(m.thinkingProcess ?? []), sourceLabel] }
                   : m
               ),
             }));
@@ -971,7 +1007,7 @@ export default function CaseChatPage() {
                 m.id === assistantMsgId
                   ? {
                       ...m,
-                      content: accumulatedContent || "Analysis extracted from authentic case filings.",
+                      content: accumulatedContent,
                       citations: accumulatedCitations,
                       suggestedQueries: doneMeta?.suggestedQueries ?? m.suggestedQueries,
                       thoughtDurationSeconds: Math.max(elapsed, 1.2),
@@ -1040,7 +1076,7 @@ export default function CaseChatPage() {
 
   const messagesList = (
     <ul className="space-y-4" aria-live="polite">
-      {messages.map((message, idx) => {
+      {messages.map((message, index) => {
         if (message.role === "user") {
           return (
             <UserMessage
@@ -1051,19 +1087,12 @@ export default function CaseChatPage() {
             />
           );
         }
-        // Extract the user prompt immediately preceding this assistant message
-        let precedingQuery = "";
-        for (let i = idx - 1; i >= 0; i--) {
-          if (messages[i].role === "user") {
-            precedingQuery = messages[i].content;
-            break;
-          }
-        }
+        const prompt = messages.slice(0, index).reverse().find((item) => item.role === "user")?.content ?? "";
         return (
           <AssistantMessage
             key={message.id}
             message={message}
-            userQuery={precedingQuery}
+            prompt={prompt}
             caseId={detail.id}
             isSending={sending}
             onSelectSuggestion={(sug) => void send(sug)}
@@ -1130,6 +1159,12 @@ export default function CaseChatPage() {
                 <h2 className="font-serif text-[17px] font-bold leading-tight text-ink truncate max-w-[260px] sm:max-w-md">
                   {chatName}
                 </h2>
+                <span
+                  className="text-[10px] font-medium text-muted border border-line rounded px-1.5 py-0.5 shrink-0"
+                  title="This conversation is saved only in this browser. It will not be visible on another device or browser, and will be lost if your browser storage is cleared."
+                >
+                  Saved in this browser only
+                </span>
               </>
             )}
             {nameEditor}
@@ -1209,7 +1244,7 @@ export default function CaseChatPage() {
       {/* Main Chat Column */}
       <div className={cn("min-w-0 transition-all", fullWidthMode ? "lg:col-span-12" : "lg:col-span-8")}>
         <p className="text-[12.5px] leading-relaxed text-muted">
-          Answers are grounded directly in verified case filings and statutory authorities, citing authentic source anchors.
+          Answers may use case filings and legal authorities retrieved for your question. Check the sources shown with each answer; answers without supporting citations are unverified.
           AI outputs are segregated from the official judicial record and do not constitute legal advice.
         </p>
 
@@ -1222,7 +1257,7 @@ export default function CaseChatPage() {
               <EmptyState
                 compact
                 title="No questions in this case yet"
-                description="Ask what the court relied on, what a clause means, draft a petition template, or attach files. Every answer cites its authentic sources."
+                description="Ask about this case or attach documents. Retrieved sources appear with an answer when available; answers without citations are not source-verified."
               />
             }
           >
@@ -1238,7 +1273,7 @@ export default function CaseChatPage() {
         {(fullWidthMode || sources.length > 0) && (
           <details className="mt-6 border-y border-line py-3 lg:hidden">
             <summary className="cursor-pointer text-[13px] font-semibold text-ink flex items-center justify-between">
-              <span>Verified Sources ({sources.length})</span>
+              <span title="Traceable to a retrieved document, not a check of legal accuracy.">Cited Sources ({sources.length})</span>
               <span className="text-xs text-muted">Expand to review citations</span>
             </summary>
             <div className="pt-4">
@@ -1564,8 +1599,8 @@ export default function CaseChatPage() {
           <div className="lg:sticky lg:top-24">
             <div className="flex items-center justify-between mb-1">
               <SectionTitle
-                title="Verified Sources"
-                description={`Evidence & precedents (${displayedSources.length}).`}
+                title="Cited Sources"
+                description={`Evidence & precedents (${displayedSources.length}). Traceable to a retrieved document — not a check of legal accuracy.`}
               />
               {sources.length > 0 && latestSources.length > 0 && (
                 <div className="flex items-center rounded border border-line bg-paper p-0.5 text-[10.5px]">
@@ -1594,7 +1629,7 @@ export default function CaseChatPage() {
             </div>
             {displayedSources.length === 0 ? (
               <p className="mt-3 text-[13px] leading-relaxed text-muted">
-                Document citations and legal precedents from each answer will accumulate here, allowing you to open the exact page and paragraph.
+                No sources are available yet. Retrieved documents and authorities will appear here; answers without displayed citations are not source-verified.
               </p>
             ) : (
               <div className="mt-4 space-y-3 max-h-[calc(100vh-180px)] overflow-y-auto pr-1">

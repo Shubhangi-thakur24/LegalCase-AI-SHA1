@@ -7,13 +7,14 @@ import { askLegalAssistant } from "@/services/hybridAdapter";
  * Cache for client-side generated analysis reports to ensure instant responsiveness.
  */
 const reportCache = new Map<string, AnalysisReport>();
+const cacheKey = (caseId: string, language: string) => `${caseId}:${language}`;
 
-export function getCachedAnalysis(caseId: string): AnalysisReport | undefined {
-  return reportCache.get(caseId);
+export function getCachedAnalysis(caseId: string, language = "en"): AnalysisReport | undefined {
+  return reportCache.get(cacheKey(caseId, language));
 }
 
-export function setCachedAnalysis(caseId: string, report: AnalysisReport): void {
-  reportCache.set(caseId, report);
+export function setCachedAnalysis(caseId: string, report: AnalysisReport, language = "en"): void {
+  reportCache.set(cacheKey(caseId, language), report);
 }
 
 /**
@@ -96,16 +97,17 @@ export function buildEnhancedLegalAnalysis(
  */
 export async function getEnhancedCaseAnalysis(
   caseDetail: CaseDetail,
-  forceRegenerate: boolean = false
+  forceRegenerate: boolean = false,
+  language: "en" | "hi" = "en"
 ): Promise<AnalysisReport> {
-  const cached = getCachedAnalysis(caseDetail.id);
+  const cached = getCachedAnalysis(caseDetail.id, language);
   if (cached && !forceRegenerate && !["pending", "running"].includes(cached.status.toLowerCase())) {
     return cached;
   }
 
   try {
     let raw = forceRegenerate || !cached
-      ? await analysisApi.generate(caseDetail.id)
+      ? await analysisApi.generate(caseDetail.id, language)
       : await analysisApi.get(caseDetail.id);
 
     for (let attempt = 0; attempt < 20 && ["pending", "running"].includes(raw.status.toLowerCase()); attempt += 1) {
@@ -115,7 +117,7 @@ export async function getEnhancedCaseAnalysis(
 
     if (raw) {
       const enhanced = buildEnhancedLegalAnalysis(caseDetail, raw);
-      setCachedAnalysis(caseDetail.id, enhanced);
+      setCachedAnalysis(caseDetail.id, enhanced, language);
       return enhanced;
     }
   } catch (err) {
@@ -125,12 +127,12 @@ export async function getEnhancedCaseAnalysis(
       outcome: detail,
       warnings: [detail],
     });
-    setCachedAnalysis(caseDetail.id, fallback);
+    setCachedAnalysis(caseDetail.id, fallback, language);
     return fallback;
   }
 
   const generated = buildEnhancedLegalAnalysis(caseDetail);
-  setCachedAnalysis(caseDetail.id, generated);
+  setCachedAnalysis(caseDetail.id, generated, language);
   return generated;
 }
 
@@ -140,7 +142,8 @@ export async function getEnhancedCaseAnalysis(
 export async function askCaseAnalysisCopilot(
   caseId: string,
   question: string,
-  activeContext?: string
+  activeContext?: string,
+  language: "en" | "hi" = "en"
 ): Promise<string> {
   const prompt = activeContext
     ? `[Document Context: ${activeContext}]\n\nQuestion: ${question}`
@@ -149,11 +152,12 @@ export async function askCaseAnalysisCopilot(
   const replies = await chatApi.send(caseId, {
     content: prompt,
     mode: "rag",
+    language,
   });
 
   if (replies.length > 0 && replies[0].content) {
     return replies[0].content;
   }
 
-  return await askLegalAssistant(prompt, { language: "en" });
+  return await askLegalAssistant(prompt, { language });
 }

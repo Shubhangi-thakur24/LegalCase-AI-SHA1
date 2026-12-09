@@ -14,6 +14,7 @@ class LegalNewsArticle(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     headline: Mapped[str] = mapped_column(String(500), nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(1500), nullable=True)
     original_url: Mapped[str] = mapped_column(String(1500), unique=True, nullable=False)
     publisher: Mapped[str] = mapped_column(String(255), nullable=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

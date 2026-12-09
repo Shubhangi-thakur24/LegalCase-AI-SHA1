@@ -7,12 +7,15 @@ law. It exposes judgment search via HTML and full document pages at
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from typing import Any, Optional
 
 import httpx
 from bs4 import BeautifulSoup
+
+from backend.core.config import get_settings
 
 from backend.web_research.connectors.base import (
     ConnectorHealth,
@@ -29,6 +32,102 @@ from backend.web_research.security import (
 
 _INDIAN_KANOON_SEARCH = "https://indiankanoon.org/search/"
 _INDIAN_KANOON_DOC = "https://indiankanoon.org/doc/{doc_id}/"
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def resolve_kanoon_api_key() -> str:
+    """Return configured Indian Kanoon API token, or empty string if unset."""
+    settings = get_settings()
+    raw = (
+        getattr(settings, "kanoon_api_key", None)
+        or os.getenv("KANOON_API_KEY")
+        or os.getenv("INDIAN_KANOON_API_KEY")
+        or ""
+    ).strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+        raw = raw[1:-1].strip()
+    return raw
+
+
+def _strip_html(raw: Any) -> str:
+    if not raw:
+        return ""
+    return re.sub(r"\s+", " ", _TAG_RE.sub(" ", str(raw))).strip()
+
+
+async def search_kanoon_api(
+    query: str,
+    *,
+    page: int = 0,
+    top_k: int = 10,
+    timeout_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Query the Indian Kanoon JSON API (`POST /search/`) with Token auth."""
+    api_key = resolve_kanoon_api_key()
+    if not api_key:
+        raise ValueError("KANOON_API_KEY is not configured.")
+    settings = get_settings()
+    base = (getattr(settings, "kanoon_base_url", None) or "https://api.indiankanoon.org").rstrip("/")
+    timeout = float(timeout_seconds or getattr(settings, "kanoon_timeout_seconds", 30) or 30)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=8.0)) as client:
+        resp = await client.post(
+            f"{base}/search/",
+            params={"formInput": query.strip()[:500], "pagenum": max(0, int(page))},
+            headers={"Authorization": f"Token {api_key}", "Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    raw_docs = list(data.get("docs") or [])[: max(1, top_k)]
+    docs: list[dict[str, Any]] = []
+    for item in raw_docs:
+        tid = str(item.get("tid") or item.get("docid") or "").strip()
+        if not tid:
+            continue
+        docs.append({
+            "tid": tid,
+            "title": _strip_html(item.get("title")) or f"Document {tid}",
+            "headline": _strip_html(item.get("headline")),
+            "court": str(item.get("docsource") or "").strip() or None,
+            "publishdate": str(item.get("publishdate") or "").strip() or None,
+            "numcites": int(item.get("numcites") or 0),
+            "numcitedby": int(item.get("numcitedby") or 0),
+            "url": f"https://indiankanoon.org/doc/{tid}/",
+        })
+    return {"found": data.get("found"), "docs": docs}
+
+
+async def fetch_kanoon_doc_api(
+    doc_id: str,
+    *,
+    timeout_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Fetch full judgment/statute text from Indian Kanoon JSON API (`POST /doc/{tid}/`)."""
+    api_key = resolve_kanoon_api_key()
+    if not api_key:
+        raise ValueError("KANOON_API_KEY is not configured.")
+    settings = get_settings()
+    base = (getattr(settings, "kanoon_base_url", None) or "https://api.indiankanoon.org").rstrip("/")
+    timeout = float(timeout_seconds or getattr(settings, "kanoon_timeout_seconds", 30) or 30)
+    clean_id = str(doc_id).strip()
+    async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=8.0)) as client:
+        resp = await client.post(
+            f"{base}/doc/{clean_id}/",
+            headers={"Authorization": f"Token {api_key}", "Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    raw_doc = str(data.get("doc") or "")
+    text = BeautifulSoup(raw_doc, "html.parser").get_text("\n", strip=True) if raw_doc else ""
+    return {
+        "tid": clean_id,
+        "title": _strip_html(data.get("title")) or f"Judgment {clean_id}",
+        "text": text[: default_max_bytes()],
+        "court": str(data.get("docsource") or "").strip() or None,
+        "publishdate": str(data.get("publishdate") or "").strip() or None,
+        "numcites": int(data.get("numcites") or 0),
+        "numcitedby": int(data.get("numcitedby") or 0),
+        "url": f"https://indiankanoon.org/doc/{clean_id}/",
+    }
 
 
 class IndianKanoonConnector(SearchConnector):
@@ -61,6 +160,34 @@ class IndianKanoonConnector(SearchConnector):
             return [], ["Indian Kanoon connector is disabled."]
 
         warnings: list[str] = []
+        if self._transport is None and resolve_kanoon_api_key():
+            try:
+                api_res = await search_kanoon_api(
+                    query, top_k=top_k, timeout_seconds=self.timeout_seconds
+                )
+                now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                api_results = [
+                    SearchResult(
+                        title=item["title"],
+                        url=item["url"],
+                        snippet=item["headline"] or None,
+                        source="indian_kanoon",
+                        retrieval_timestamp=now,
+                        publication_date=item["publishdate"],
+                        raw={
+                            "doc_id": item["tid"],
+                            "court": item["court"],
+                            "publication_date": item["publishdate"],
+                            "numcites": item["numcites"],
+                            "numcitedby": item["numcitedby"],
+                        },
+                    )
+                    for item in api_res["docs"]
+                ]
+                return api_results, warnings
+            except Exception as exc:  # noqa: BLE001 - fall back to HTML
+                warnings.append(f"Indian Kanoon API unavailable ({type(exc).__name__}); falling back to web search.")
+
         results: list[SearchResult] = []
 
         try:
@@ -226,6 +353,23 @@ class IndianKanoonConnector(SearchConnector):
 
     async def fetch(self, url: str) -> FetchResult:
         """Fetch an Indian Kanoon judgment page and return its text content."""
+        doc_match = re.search(r"/doc/(\d+)/?", url)
+        if self._transport is None and doc_match and resolve_kanoon_api_key():
+            try:
+                doc = await fetch_kanoon_doc_api(
+                    doc_match.group(1), timeout_seconds=self.timeout_seconds
+                )
+                return FetchResult(
+                    url=doc["url"],
+                    title=doc["title"],
+                    content=doc["text"],
+                    content_type="text/plain",
+                    status_code=200,
+                    retrieval_timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    publication_date=doc["publishdate"],
+                )
+            except Exception:  # noqa: BLE001 - fall back to safe_fetch HTML
+                pass
 
         try:
             async with httpx.AsyncClient(

@@ -1592,6 +1592,28 @@
   color: rgba(43, 27, 18, 0.72);
 }
 
+.sadar-root .turn-banner.your-turn {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 2px rgba(169, 139, 91, 0.12);
+  animation: turn-attention 1.8s ease-in-out infinite;
+}
+
+.sadar-root .typing-dots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.sadar-root .typing-dots i {
+  width: 4px; height: 4px; border-radius: 50%; background: currentColor;
+  animation: typing-dot 1s ease-in-out infinite;
+}
+.sadar-root .typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+.sadar-root .typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing-dot {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes turn-attention {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(169, 139, 91, 0.08); }
+  50% { box-shadow: 0 0 0 5px rgba(169, 139, 91, 0.18); }
+}
+
 .sadar-root .court {
   flex: 1;
   min-height: 0;
@@ -1966,7 +1988,7 @@
   position: absolute;
   right: 20px;
   bottom: 74px;
-  width: 132px;
+  width: 240px;
   border: 1px solid rgba(246, 239, 228, 0.28);
   background: #1a1009;
   overflow: hidden;
@@ -1976,7 +1998,8 @@
 .sadar-root .pip video {
   display: block;
   width: 100%;
-  height: auto;
+  height: 150px;
+  object-fit: cover;
   transform: scaleX(-1);
   opacity: 0.92;
 }
@@ -2784,7 +2807,7 @@
   }
 
   .sadar-root .pip {
-    display: none;
+    width: 160px;
   }
 
   .sadar-root .speaking-now {
@@ -2829,7 +2852,7 @@
   }
 
   .sadar-root .pip {
-    width: 96px;
+    width: 140px;
     bottom: 66px;
   }
 

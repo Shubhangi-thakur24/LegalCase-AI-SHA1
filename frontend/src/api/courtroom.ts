@@ -69,6 +69,7 @@ export const courtroomApi = {
       requestId: string;
       inputSource?: "typed" | "voice";
       inputLanguage?: "en" | "hi" | "mixed" | "unknown";
+      responseLanguage?: "en" | "hi";
       recognitionLocale?: string | null;
       languageDetectionMethod?: "script_heuristic" | "recognizer_locale" | "provider" | "unknown";
       sourceReferences?: Array<{
@@ -93,6 +94,7 @@ export const courtroomApi = {
         request_id: payload.requestId,
         input_source: payload.inputSource ?? "typed",
         input_language: payload.inputLanguage ?? "unknown",
+        ...(payload.responseLanguage ? { response_language: payload.responseLanguage } : {}),
         recognition_locale: payload.recognitionLocale ?? null,
         language_detection_method: payload.languageDetectionMethod ?? "unknown",
         source_references: (payload.sourceReferences ?? []).map((ref) => ({

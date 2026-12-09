@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { clsx } from "clsx";
 import { ChevronDown, ExternalLink, FileText, BookOpen, Scale, Gavel, Search, Loader2 } from "lucide-react";
 import { LegalCatalogItem } from "../../api/library";
+import { LoadingState } from "@/components/ui/States";
 
 export interface SourceItem extends LegalCatalogItem {
   /** Relevance score if from search */
@@ -160,7 +161,7 @@ export const SourcesDrawer: React.FC<SourcesDrawerProps> = ({
             {sources.length} source{sources.length !== 1 ? "s" : ""}
           </span>
           {isLoading && (
-            <Loader2 className="h-4 w-4 text-indigo-600 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 text-indigo-600 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           )}
         </div>
         <span className="text-xs text-slate-500">
@@ -187,10 +188,7 @@ export const SourcesDrawer: React.FC<SourcesDrawerProps> = ({
           )}
 
           {isLoading ? (
-            <div className="p-8 text-center">
-              <Loader2 className="h-8 w-8 mx-auto text-indigo-600 animate-spin mb-2" />
-              <p className="text-sm text-slate-500">Loading sources...</p>
-            </div>
+            <LoadingState label="Loading sources" compact />
           ) : visibleSources.length === 0 ? (
             <div className="p-8 text-center">
               <FileText className="h-8 w-8 mx-auto text-slate-300 mb-2" />

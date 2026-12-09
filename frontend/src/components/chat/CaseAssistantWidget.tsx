@@ -193,7 +193,7 @@ export function CaseAssistantWidget({ caseDetail }: CaseAssistantWidgetProps) {
     setMessages((prev) => [...prev, userMsg]);
 
     try {
-      const analysis = await getEnhancedCaseAnalysis(caseDetail, false);
+      const analysis = await getEnhancedCaseAnalysis(caseDetail, false, language);
 
       const precSummary = (analysis.precedentsWithConfidence ?? [])
         .slice(0, 3)

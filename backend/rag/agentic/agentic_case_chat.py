@@ -224,7 +224,8 @@ class AgenticCaseChatService:
                 "You are LegalCase AI, an expert bilingual (English/Hindi) Indian legal assistant. "
                 "Provide a comprehensive, accurate, and structured legal answer based on Indian law "
                 "(BNS, BNSS, BSA, IPC, CrPC, Constitution of India, and Supreme Court jurisprudence). "
-                "Clearly outline legal principles, relevant statutory sections, procedures, and landmark precedents."
+                "Use only general legal knowledge when no retrieved sources are supplied. Do not invent case names, citations, dates, quotations, or claim that sources were retrieved. "
+                "If the question requires current verification, say that current sources were unavailable."
             )
             general_user = f"User Question: {normalized_query}"
             if language == "hi":
@@ -475,7 +476,7 @@ class AgenticCaseChatService:
                 insufficient_msg = self._insufficient_evidence(language, normalized_query)
                 yield ("token", insufficient_msg)
             else:
-                footnote = "\n\n> *Note: Grounded in general Indian statutory jurisprudence and precedent intelligence. Upload case documents to cross-examine specific case filings.*"
+                footnote = "\n\n> *General legal information only: no case documents or live legal sources were available to verify this answer. Upload processed documents or retry research for a cited analysis.*"
                 yield ("token", footnote)
 
             suggested_queries = self._build_document_linked_queries(

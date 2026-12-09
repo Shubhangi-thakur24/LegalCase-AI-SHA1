@@ -55,13 +55,16 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     llm_api_key: str | None = None
     llm_base_url: str = "http://127.0.0.1:11434/v1"
-    llm_timeout_seconds: int = 120
-    llm_max_retries: int = 2
+    llm_timeout_seconds: int = 180
+    llm_max_retries: int = 1
     ecourtsindia_api_key: str | None = None
     ecourtsindia_base_url: str = "https://webapi.ecourtsindia.com"
     ecourtsindia_enabled: bool = False
-    ecourtsindia_timeout_seconds: int = 5
+    ecourtsindia_timeout_seconds: int = 15
     ecourtsindia_max_retries: int = 1
+    kanoon_api_key: str | None = None
+    kanoon_base_url: str = "https://api.indiankanoon.org"
+    kanoon_timeout_seconds: int = 30
     elevenlabs_api_key: str | None = None
     elevenlabs_stt_model: str = "scribe_v2"
     elevenlabs_tts_model: str = "eleven_multilingual_v2"
@@ -69,18 +72,18 @@ class Settings(BaseSettings):
     elevenlabs_voice_judge_id: str | None = None
     elevenlabs_voice_witness_id: str | None = None
     elevenlabs_voice_evaluator_id: str | None = None
-    elevenlabs_timeout_seconds: int = 45
+    elevenlabs_timeout_seconds: int = 60
     
     stt_provider: str = "auto"
     whisper_api_url: str = "https://router.huggingface.co/hf-inference/models"
     whisper_api_token: str | None = None
     whisper_model_id: str = "openai/whisper-large-v3"
-    whisper_timeout_seconds: int = 45
+    whisper_timeout_seconds: int = 60
     whisper_max_audio_mb: int = 10
     localai_base_url: str = "http://localhost:8080"
     localai_api_key: str | None = None
     localai_model: str | None = None
-    cookie_secure: bool = False
+    cookie_secure: bool = True
     cookie_samesite: str = "lax"
     cookie_http_only: bool = True
     cookie_name: str = "refresh_token"
@@ -143,9 +146,9 @@ class Settings(BaseSettings):
     legal_news_scheduler_enabled: bool = True
     legal_news_scheduler_token: str | None = None
     api_metrics_retention_days: int = Field(default=90, ge=1)
-    web_search_timeout_seconds: int = 15
+    web_search_timeout_seconds: int = 30
     web_search_max_results: int = 10
-    web_search_max_retries: int = 2
+    web_search_max_retries: int = 1
     web_search_rate_limit_per_minute: int = 30
     web_search_host_allowlist: str = (
         "firecrawl.com,html.firecrawl.com,indiacode.nic.in,main.sci.gov.in,"
@@ -292,7 +295,7 @@ class Settings(BaseSettings):
     kodekey_base_url: str = "https://api.ai.kodekloud.com/v1"
     kodekey_model: str | None = "claude-haiku-5-5"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.6-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-09-2025"
     gemini_live_voice: str = "Kore"
