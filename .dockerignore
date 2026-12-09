@@ -43,7 +43,11 @@ backups
 .superpowers
 
 # Heavy local models, datasets & runtime storage (mounted or fetched at runtime)
-ml
+ml/*
+!ml/models/
+ml/models/*
+!ml/models/legal_ner/
+!ml/models/legal_ner/**
 storage
 private_storage
 data
