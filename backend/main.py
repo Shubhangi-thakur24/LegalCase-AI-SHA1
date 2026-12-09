@@ -273,6 +273,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("Error while closing Neo4j driver.")
 
         try:
+            from backend.rag.llm.llm_factory import LLMFactory
+            await LLMFactory.close_cached()
+        except Exception:
+            logger.exception("Error while closing the shared LLM client.")
+
+        try:
             from backend.database.session import engine
             await engine.dispose()
             logger.info("Database engine disposed.")

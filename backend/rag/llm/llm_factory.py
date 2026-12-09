@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from typing import Any
 
 from backend.core.config import get_settings
@@ -11,8 +12,28 @@ from backend.rag.llm.llm_provider import OpenAICompatibleLLM
 logger = logging.getLogger(__name__)
 
 
+class _SharedLLMClient:
+    """Reuse provider connections while allowing request code to release its handle."""
+
+    def __init__(self, provider: Any) -> None:
+        self._provider = provider
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._provider, name)
+
+    def close(self) -> None:
+        pass
+
+    async def aclose(self) -> None:
+        pass
+
+
 class LLMFactory:
     """Construct the configured provider, keeping selected KodeKey calls on KodeKey."""
+
+    _shared_provider: Any | None = None
+    _shared_client: _SharedLLMClient | None = None
+    _client_lock = threading.Lock()
 
     @classmethod
     def create_provider(cls, provider: str) -> Any:
@@ -41,6 +62,26 @@ class LLMFactory:
 
     @classmethod
     def create(cls) -> Any:
+        if cls._shared_client is None:
+            with cls._client_lock:
+                if cls._shared_client is None:
+                    cls._shared_provider = cls._create_provider_chain()
+                    cls._shared_client = _SharedLLMClient(cls._shared_provider)
+        return cls._shared_client
+
+    @classmethod
+    async def close_cached(cls) -> None:
+        with cls._client_lock:
+            provider, cls._shared_provider = cls._shared_provider, None
+            cls._shared_client = None
+        close = getattr(provider, "aclose", None) or getattr(provider, "close", None)
+        if callable(close):
+            result = close()
+            if hasattr(result, "__await__"):
+                await result
+
+    @classmethod
+    def _create_provider_chain(cls) -> Any:
         """Return the configured provider; KodeKey runs without model-provider failover."""
         settings = get_settings()
         provider = (getattr(settings, "llm_provider", None) or "gemini").strip().lower()
