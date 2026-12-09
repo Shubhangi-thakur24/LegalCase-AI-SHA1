@@ -340,6 +340,11 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
+        value = value.strip()
+        if value.startswith("postgres://"):
+            return "postgresql+asyncpg://" + value[len("postgres://"):]
+        if value.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + value[len("postgresql://"):]
         if value.startswith("postgresql+asyncpg://"):
             return value
         if value.startswith("sqlite+aiosqlite://") or value.startswith("sqlite://"):
