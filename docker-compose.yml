@@ -168,12 +168,12 @@ services:
     restart: unless-stopped
     environment:
       - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
-      - NEO4J_server_memory_heap_initial__size=128m
-      - NEO4J_server_memory_heap_max__size=256m
-      - NEO4J_server_memory_pagecache_size=128m
+      - NEO4J_server_memory_heap_initial__size=64m
+      - NEO4J_server_memory_heap_max__size=128m
+      - NEO4J_server_memory_pagecache_size=64m
     volumes:
       - neo4j_data:/data
-    mem_limit: 512m
+    mem_limit: 384m
     logging:
       driver: "json-file"
       options:
