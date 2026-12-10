@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
+import { clearLandingIntroSeen, hasSeenLandingIntro, markLandingIntroSeen } from "@/utils/entryExperience";
 
 export type LandingIntroPhase = "intro" | "revealing" | "ready";
 
@@ -10,11 +11,12 @@ let seenInThisVisit = false;
 
 function shouldShowIntro(): boolean {
   if (typeof window === "undefined") return false;
-  return !seenInThisVisit;
+  return !seenInThisVisit && !hasSeenLandingIntro();
 }
 
 function rememberIntro() {
   seenInThisVisit = true;
+  markLandingIntroSeen();
 }
 
 /** A bounded asset warm-up, not simulated download progress or an API loading state. */
@@ -32,6 +34,12 @@ export function useLandingIntro(heroSource: string) {
   const finishReveal = useCallback(() => {
     rememberIntro();
     setPhase("ready");
+  }, []);
+
+  const replayIntro = useCallback(() => {
+    seenInThisVisit = false;
+    clearLandingIntroSeen();
+    setPhase("intro");
   }, []);
 
   useEffect(() => {
@@ -121,5 +129,6 @@ export function useLandingIntro(heroSource: string) {
     entranceReady: phase !== "intro",
     finishReveal,
     skipIntro: finishReveal,
+    replayIntro,
   };
 }

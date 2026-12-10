@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronDown, LogOut, Settings2, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAvatarSrc } from "@/hooks/useAvatarSrc";
 import { initialsOf } from "@/utils/format";
 import { cn } from "@/utils/cn";
+import { accountExit } from "@/utils/entryExperience";
 
 const ROLE_LABEL: Record<string, string> = { member: "Member", admin: "Administrator", super_admin: "Super Administrator", reviewer: "Reviewer" };
 
 export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
   const { user, status, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const avatar = useAvatarSrc(user?.avatarUrl);
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPointer = useRef<string>("");
@@ -49,7 +53,20 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
 
   if (status !== "authenticated" || !user) return null;
   const go = () => { close(); onNavigate?.(); };
-  const logout = async () => { close(); onNavigate?.(); await signOut(); navigate("/login", { replace: true }); };
+  const accountAction = async (switchAccount: boolean) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      await signOut();
+      close();
+      onNavigate?.();
+      const destination = accountExit(switchAccount, location.pathname, location.search);
+      navigate(destination.path, { replace: true, state: destination.state });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Sign out failed. Check your connection and try again.");
+      setOpen(true);
+    } finally { setActionBusy(false); }
+  };
 
   return <div ref={root} className="relative" onPointerDown={(event) => { lastPointer.current = event.pointerType; }} onPointerEnter={(event) => { if (event.pointerType !== "touch") enter(); }} onPointerLeave={(event) => { if (event.pointerType !== "touch") leave(); }} onKeyDownCapture={() => { lastPointer.current = "keyboard"; }} onFocusCapture={() => { if (lastPointer.current !== "touch") enter(); }} onBlurCapture={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) leave(); }}>
     <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-haspopup="menu" aria-controls="account-menu"
@@ -73,7 +90,9 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
         <Link to="/settings#privacy" role="menuitem" onClick={go} className="block rounded-[2px] px-3 py-2.5 text-[13px] hover:bg-ivory">Privacy preferences</Link>
         <Link to="/#faq" role="menuitem" onClick={go} className="block rounded-[2px] px-3 py-2.5 text-[13px] hover:bg-ivory">Help &amp; support</Link>
         {user.role === "super_admin" && <Link to="/workspace/admin" role="menuitem" onClick={go} className="block rounded-[2px] px-3 py-2.5 text-[13px] hover:bg-ivory">Platform overview</Link>}
-        <button type="button" role="menuitem" onClick={logout} className="mt-1 flex w-full items-center gap-2 border-t border-line-soft px-3 py-2.5 text-left text-[13px] font-semibold text-walnut hover:bg-ivory"><LogOut className="h-4 w-4" aria-hidden />Sign out</button>
+        {actionError && <p role="alert" className="px-3 py-2 text-xs text-danger">{actionError}</p>}
+        <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void accountAction(true)} className="mt-1 w-full border-t border-line-soft px-3 py-2.5 text-left text-[13px] text-muted hover:bg-ivory disabled:opacity-60">Use another account</button>
+        <button type="button" role="menuitem" disabled={actionBusy} onClick={() => void accountAction(false)} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] font-semibold text-walnut hover:bg-ivory disabled:opacity-60"><LogOut className="h-4 w-4" aria-hidden />Log out</button>
       </motion.div>}
     </AnimatePresence>
   </div>;

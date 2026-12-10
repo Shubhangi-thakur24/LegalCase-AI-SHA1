@@ -1,4 +1,5 @@
 import { Wordmark } from "./Navbar";
+import { RotateCcw } from "lucide-react";
 import { DISCLAIMER } from "@/content/legalReferences";
 
 const nav = [
@@ -15,7 +16,7 @@ const legal = [
   { label: "Responsible AI", href: "#" },
 ];
 
-export default function Footer() {
+export default function Footer({ onReplayIntro }: { onReplayIntro?: () => void }) {
   return (
     <footer id="about" className="scroll-mt-24 border-t border-line bg-ivory">
       <div className="container-x py-10">
@@ -26,6 +27,9 @@ export default function Footer() {
               Explainable legal intelligence for lawyers, advocates, legal researchers and law students.
             </p>
             <p className="mt-4 font-devanagari text-[14px] text-walnut">कानून को देखें। साक्ष्य को समझें।</p>
+            {onReplayIntro && <button type="button" onClick={onReplayIntro} className="nav-link mt-4 inline-flex min-h-11 items-center gap-2 text-[13px]">
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Replay intro
+            </button>}
           </div>
 
           <div className="md:col-span-3 md:col-start-7">

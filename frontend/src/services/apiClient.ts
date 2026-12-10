@@ -168,17 +168,26 @@ export async function requestRefresh(): Promise<string | null> {
           headers,
         });
         if (!response.ok) {
-          tokenStorage.clear();
-          window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
-          return null;
+          if (response.status === 401 || response.status === 403) {
+            tokenStorage.clear();
+            window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+            return null;
+          }
+          throw new ApiError(defaultForStatus(response.status), {
+            status: response.status,
+            code: codeFromStatus(response.status),
+          });
         }
         const data = (await response.json()) as { access_token?: string };
         const token = data?.access_token ?? null;
         tokenStorage.set(token);
         return token;
-      } catch {
-        tokenStorage.clear();
-        return null;
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(
+          "We could not check your saved session. Please check your connection and try again.",
+          { code: "network_error", status: 0 },
+        );
       } finally {
         refreshInFlight = null;
       }

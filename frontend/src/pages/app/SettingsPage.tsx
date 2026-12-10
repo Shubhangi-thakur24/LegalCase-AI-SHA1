@@ -44,6 +44,7 @@ export default function SettingsPage() {
   const location = useLocation();
   const [reset, setReset] = useState<{ delivery?: DeliveryPreview } | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState("");
@@ -70,8 +71,13 @@ export default function SettingsPage() {
   };
 
   const handleSignOut = async () => {
-    await signOut();
-    navigate("/login", { replace: true });
+    setSignOutError(null);
+    try {
+      await signOut();
+      navigate("/", { replace: true });
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : "Sign out failed. Check your connection and try again.");
+    }
   };
 
   const handleWipe = async () => {
@@ -191,8 +197,9 @@ export default function SettingsPage() {
 
           <Section id="data" title="Session & data" description="Control this device's session and, in local secure mode, the accounts stored here.">
             <div className="flex flex-wrap items-center gap-3">
+              {signOutError && <p role="alert" className="w-full text-sm text-danger">{signOutError}</p>}
               <Button variant="secondary" size="sm" onClick={() => void handleSignOut()} disabled={busy} leadingIcon={<LogOut className="h-3.5 w-3.5" aria-hidden />}>
-                Sign out of this device
+                Log out of this device
               </Button>
               <span className="text-[12.5px] text-muted">Ends the current session and clears the access token.</span>
             </div>

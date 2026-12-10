@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     run_migrations: bool = True
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
-    jwt_access_token_expire_minutes: int = 43200  # 30 days (persists until logout)
-    jwt_refresh_token_expire_days: int = 365  # 1 year
+    jwt_access_token_expire_minutes: int = 15
+    jwt_refresh_token_expire_days: int = 1
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:5174,http://127.0.0.1:5174,"
@@ -245,6 +245,10 @@ class Settings(BaseSettings):
     def _validate_production_cookie_security(self) -> "Settings":
         """Fail fast on insecure cookie, JWT, CORS, or preview settings."""
         env = self.environment.strip().lower()
+        if self.jwt_access_token_expire_minutes > 15:
+            raise ValueError("JWT_ACCESS_TOKEN_EXPIRE_MINUTES cannot exceed 15.")
+        if self.jwt_refresh_token_expire_days > 1:
+            raise ValueError("JWT_REFRESH_TOKEN_EXPIRE_DAYS cannot exceed 1.")
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError("COOKIE_SECURE must be true when COOKIE_SAMESITE=none.")
 

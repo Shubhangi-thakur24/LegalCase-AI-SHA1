@@ -35,5 +35,11 @@ def decode_access_token(token: str) -> dict:
     if payload["type"] != "access":
         raise jwt.InvalidTokenError("Invalid token type")
 
+    issued_at = datetime.fromtimestamp(float(payload["iat"]), timezone.utc)
+    if datetime.now(timezone.utc) - issued_at > timedelta(
+        minutes=settings.jwt_access_token_expire_minutes
+    ):
+        raise jwt.ExpiredSignatureError("Access token expired")
+
     UUID(payload["sub"])
     return payload

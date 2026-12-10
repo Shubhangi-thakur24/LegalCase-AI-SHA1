@@ -15,7 +15,7 @@ export interface StateScreenProps {
   icon?: ReactNode;
   tone?: StateTone;
   /** Primary and secondary calls to action. */
-  primary?: { label: string; to: string };
+  primary?: { label: string; to: string; state?: unknown };
   secondary?: { label: string; to: string };
   /** Extra body content, such as a detail list or retry control. */
   children?: ReactNode;
@@ -101,7 +101,7 @@ export function StateScreen({
             {(primary || secondary) && (
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                 {primary && (
-                  <Link to={primary.to} className="btn-primary sm:min-w-[190px]">
+                  <Link to={primary.to} state={primary.state} className="btn-primary sm:min-w-[190px]">
                     {primary.label}
                   </Link>
                 )}

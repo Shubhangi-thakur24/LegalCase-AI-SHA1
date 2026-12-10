@@ -5,6 +5,7 @@ import type { AuthUser } from "@/types/auth";
 import { hasAnyPermission, hasEveryPermission, hasRole } from "@/auth/authorization";
 import { AuthLoading } from "./states/AuthLoading";
 import { ServiceUnavailable } from "./states/ServiceUnavailable";
+import { protectedLoginState } from "@/utils/entryExperience";
 
 export interface ProtectedRouteProps {
   children?: ReactNode;
@@ -39,7 +40,7 @@ export function ProtectedRoute({ children, allow, permissions, requireAllPermiss
       <Navigate
         to="/login"
         replace
-        state={{ from: location.pathname + location.search, reason: "authentication-required" }}
+        state={protectedLoginState(location.pathname, location.search)}
       />
     );
   }

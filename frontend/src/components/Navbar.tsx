@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/utils/cn";
 import { EASE, useMotionSafe } from "./ui/Motion";
 import { useAuth } from "@/hooks/useAuth";
 import { AuthStatus } from "./auth/AuthStatus";
 import { BRAND } from "@/content/brand";
+import { accountExit } from "@/utils/entryExperience";
 
 const links = [
   { label: "Features", href: "#features" },
@@ -59,7 +60,24 @@ export default function Navbar({ entranceReady = true }: { entranceReady?: boole
   const [open, setOpen] = useState(false);
   const safe = useMotionSafe();
   const { status, user, signOut } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [accountError, setAccountError] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
   const signedIn = status === "authenticated" && Boolean(user);
+
+  const endSession = async (switchAccount: boolean) => {
+    setAccountBusy(true);
+    setAccountError("");
+    try {
+      await signOut();
+      setOpen(false);
+      const destination = accountExit(switchAccount, location.pathname, location.search);
+      navigate(destination.path, { replace: true, state: destination.state });
+    } catch (error) {
+      setAccountError(error instanceof Error ? error.message : "Sign out failed. Check your connection and try again.");
+    } finally { setAccountBusy(false); }
+  };
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -197,22 +215,15 @@ export default function Navbar({ entranceReady = true }: { entranceReady?: boole
               >
                 {signedIn ? (
                   <>
+                    {accountError && <p role="alert" className="text-sm text-danger">{accountError}</p>}
                     <p className="text-[12.5px] text-muted">
                       Signed in as <span className="font-semibold text-ink">{user?.fullName}</span>
                     </p>
                     <Link to="/dashboard" onClick={() => setOpen(false)} className="btn-primary w-full">
                       Open Workspace
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        void signOut();
-                      }}
-                      className="btn-secondary w-full"
-                    >
-                      Sign Out
-                    </button>
+                    <button type="button" disabled={accountBusy} onClick={() => void endSession(true)} className="btn-secondary w-full disabled:opacity-60">Use another account</button>
+                    <button type="button" disabled={accountBusy} onClick={() => void endSession(false)} className="btn-secondary w-full disabled:opacity-60">Log out</button>
                   </>
                 ) : (
                   <>

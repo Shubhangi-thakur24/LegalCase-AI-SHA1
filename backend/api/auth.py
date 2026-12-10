@@ -26,6 +26,7 @@ from backend.core.refresh_tokens import (
     generate_refresh_token,
     hash_refresh_token,
     refresh_expiry,
+    refresh_session_expired,
 )
 from backend.core.security import hash_password, password_is_in_use, verify_password
 from backend.database.models import (
@@ -694,12 +695,7 @@ async def refresh_access_token(
         await db.commit()
         return _refresh_unauthorized_response()
 
-    expires_at = (
-        session.expires_at
-        if session.expires_at.tzinfo is not None
-        else session.expires_at.replace(tzinfo=timezone.utc)
-    )
-    if expires_at <= now:
+    if refresh_session_expired(session.expires_at, session.created_at, now):
         session.revoked_at = now
         await db.commit()
         return _refresh_unauthorized_response()

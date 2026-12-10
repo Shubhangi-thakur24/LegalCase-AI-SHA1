@@ -25,12 +25,14 @@ import {
 import { toAuthUser } from "@/services/auth/httpProvider";
 import { tokenStorage } from "@/services/tokenStorage";
 import type { AuthErrorPayload, AuthStatus, AuthUser } from "@/types/auth";
+import { isTransientSessionFailure } from "@/utils/entryExperience";
 import {
   initFirebase,
   handleFirebaseRedirect,
   onFirebaseAuthStateChange,
   signInWithApple,
   signInWithGoogle,
+  signOutFirebase,
   isFirebaseConfigured,
   getFirebaseAuth,
   setRuntimeFirebaseConfig,
@@ -111,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initialised, setInitialised] = useState(false);
   const [firebaseAvailable, setFirebaseAvailable] = useState(() => isFirebaseConfigured());
   const mounted = useRef(true);
+  const expiredWhileRestoring = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -143,13 +146,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const isAuthFailure = err?.status === 401 || err?.status === 403;
         
         // If it's a network glitch or server unavailable (500/503), do not abruptly clear credentials
-        if (err?.code === "network_error" || err?.name === "TimeoutError" || (err?.status && err.status >= 500)) {
+        if (isTransientSessionFailure(err)) {
           setNotice("unreachable");
           // Keep whatever session state or mark unauthenticated without wiping storage immediately
           setStatus("unauthenticated");
         } else {
           tokenStorage.clear();
-          setStatus("unauthenticated");
+          setStatus(expiredWhileRestoring.current ? "expired" : "unauthenticated");
           if (isAuthFailure) setNotice("none");
           else setNotice(authProviderMode === "local" ? "storage" : "unreachable");
         }
@@ -221,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onExpired = () => {
       if (!mounted.current) return;
+      expiredWhileRestoring.current = true;
       tokenStorage.clear();
       setUser(null);
       setStatus("expired");
@@ -240,6 +244,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStorage.clear();
       throw { code: "invalid_credentials", message: "Those details did not match an active account.", fieldErrors: {}, status: 401 } as AuthErrorPayload;
     }
+    expiredWhileRestoring.current = false;
     setUser(result.user);
     setStatus("authenticated");
     setNotice("none");
@@ -253,6 +258,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStorage.clear();
       throw new ApiError("The account was created, but a session was not returned. Please sign in.", { status: 401, code: "invalid_credentials" });
     }
+    expiredWhileRestoring.current = false;
     setUser(result.user);
     setStatus("authenticated");
     setNotice("none");
@@ -296,6 +302,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       is_verified: rawUser.is_verified ?? rawUser.email_verified ?? result.emailVerified,
     });
     authUser.isNewUser = Boolean(rawUser.is_new_user ?? rawUser.isNewUser);
+    expiredWhileRestoring.current = false;
     setUser(authUser);
     setStatus("authenticated");
     setNotice("none");
@@ -304,12 +311,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async (options?: { expired?: boolean }) => {
     await run(() => authService.signOut());
+    await signOutFirebase().catch(() => {});
     setUser(null);
     setStatus(options?.expired ? "expired" : "unauthenticated");
   }, [run]);
 
   const refreshSession = useCallback(async () => {
     const me = await authService.refreshSession();
+    expiredWhileRestoring.current = false;
     setUser(me);
     setStatus("authenticated");
   }, []);

@@ -82,6 +82,7 @@ export function LoginForm({ intended }: LoginFormProps) {
   const {
     signIn,
     signInWithProvider,
+    notice,
     dismissNotice,
     toAuthError,
   } = useAuth();
@@ -248,6 +249,9 @@ export function LoginForm({ intended }: LoginFormProps) {
 
   return (
     <div className="w-full">
+      <AuthAlert tone="warning" show={notice === "unreachable"} title="We could not restore your saved session." action={<button type="button" onClick={() => window.location.reload()} className="font-semibold underline">Try again</button>}>
+        We kept the saved session while the service was unreachable. Retry, or sign in again.
+      </AuthAlert>
       <AuthAlert
         tone="error"
         show={Boolean(feedback)}

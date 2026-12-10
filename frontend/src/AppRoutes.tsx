@@ -9,6 +9,9 @@ import { AuthErrorPage, AuthSuccessPage, SessionExpiredPage, UnauthorizedPage } 
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { RequireGuest } from "@/components/auth/RequireGuest";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
+import { useAuth } from "@/hooks/useAuth";
+import { authDestination } from "@/utils/authDestination";
+import { resolveHomeEntry } from "@/utils/entryExperience";
 import AppShell from "@/components/layout/AppShell";
 import CaseWorkspaceLayout from "@/components/layout/CaseWorkspaceLayout";
 
@@ -52,6 +55,15 @@ const AdminPage = lazy(() => import("@/pages/app/AdminPage"));
 const OnboardingPage = lazy(() => import("@/pages/app/OnboardingPage"));
 const KnowledgeChatPage = lazy(() => import("@/pages/app/KnowledgeChatPage"));
 
+function HomeEntryRoute() {
+  const { status, user } = useAuth();
+  const entry = resolveHomeEntry(status, user);
+  if (entry === "loading") return <AuthLoading label="Checking your session" />;
+  if (entry === "expired") return <Navigate to="/session-expired" replace />;
+  if (entry === "authenticated" && user) return <Navigate to={authDestination(user)} replace />;
+  return <LandingPage />;
+}
+
 const PUBLIC_OR_AUTH_PATHS = new Set([
   "/",
   "/privacy",
@@ -80,7 +92,7 @@ export default function AppRoutes() {
     <Suspense fallback={<AuthLoading label="Loading workspace" fullScreen={false} />}>
       <PageTransition routeKey={routeKey}>
         <Routes location={location}>
-      <Route path="/" element={<LandingPage />} />
+      <Route path="/" element={<HomeEntryRoute />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsPage />} />
 

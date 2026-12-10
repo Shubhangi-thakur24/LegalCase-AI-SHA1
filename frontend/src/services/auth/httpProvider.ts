@@ -126,10 +126,10 @@ export const httpAuthProvider: AuthProvider = {
     try {
       await apiRequest<void>(endpoints.logout, { method: "POST", body: {} });
     } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-    } finally {
-      tokenStorage.clear();
+      // A revoked session is already signed out; transient failures must be visible.
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
     }
+    tokenStorage.clear();
   },
 
   async verifyEmail(payload, signal) {

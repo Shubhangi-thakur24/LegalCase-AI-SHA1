@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, LogOut, MailCheck, Phone, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -9,6 +10,7 @@ export default function ContinueSignInPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, signOut, busy } = useAuth();
+  const [actionError, setActionError] = useState("");
   const avatarSrc = useAvatarSrc(user?.avatarUrl);
 
   if (!user) return <Navigate to="/login" replace />;
@@ -22,8 +24,13 @@ export default function ContinueSignInPage() {
   };
 
   const handleSwitchAccount = async () => {
-    await signOut();
-    navigate("/login", { replace: true });
+    setActionError("");
+    try {
+      await signOut();
+      navigate("/login", { replace: true, state: { from: (location.state as { from?: string } | null)?.from || "/dashboard" } });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Sign out failed. Check your connection and try again.");
+    }
   };
 
   return (
@@ -87,6 +94,8 @@ export default function ContinueSignInPage() {
               <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-label="Verified email" />
             )}
           </div>
+
+          {actionError && <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{actionError}</p>}
 
           {/* Verification Status */}
           <div className="space-y-2.5 rounded-lg border border-line bg-ivory/60 p-4 text-[13px]">
