@@ -19,11 +19,12 @@ export function CaseDocumentList({ caseId, documents }: { caseId: string; docume
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reduce ? 0 : 0.35, ease: EASE, delay: reduce ? 0 : Math.min(index, 6) * 0.035 }}
         >
-          <Link
-            to={`/cases/${caseId}/documents/${document.id}`}
-            aria-label={`Open document: ${document.name}`}
-            className="group grid min-w-0 gap-3 px-1 py-4 transition-colors hover:bg-paper focus-visible:bg-paper sm:px-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6"
-          >
+          <div className="min-w-0 px-1 py-4 sm:px-3">
+            <Link
+              to={`/cases/${caseId}/documents/${document.id}`}
+              aria-label={`Open document: ${document.name}`}
+              className="group grid min-w-0 gap-3 transition-colors hover:bg-paper focus-visible:bg-paper lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6"
+            >
             <div className="flex min-w-0 items-start gap-3">
               <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center border border-line bg-ivory text-walnut" aria-hidden>
                 <FileText className="h-4 w-4" />
@@ -66,7 +67,13 @@ export function CaseDocumentList({ caseId, documents }: { caseId: string; docume
                 Open <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
               </span>
             </div>
-          </Link>
+            </Link>
+            {typeof document.metadata?.sourceUrl === "string" && (
+              <a href={document.metadata.sourceUrl} target="_blank" rel="noreferrer" className="ml-12 mt-1 inline-flex min-h-8 items-center text-[11px] text-walnut underline underline-offset-2 hover:text-copper">
+                Official source
+              </a>
+            )}
+          </div>
         </motion.li>
       ))}
     </ol>

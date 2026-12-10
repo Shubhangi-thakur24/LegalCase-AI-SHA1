@@ -424,6 +424,7 @@ export interface CaseDocument {
   ai_analysis?: DocumentAIAnalysis | null;
   precedents?: DocumentPrecedentItem[];
   statutory_crosswalks?: Array<{ provision: string; old_law_mapping?: string }>;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface DocumentDetail extends CaseDocument {

@@ -355,6 +355,8 @@ async def process_stored_document(
             mime_type=document.mime_type,
         )
         processing_metadata["retryCount"] = retry_count
+        if existing_meta.get("source_url"):
+            processing_metadata["source_url"] = existing_meta["source_url"]
         if isinstance(intake_metadata, dict):
             processing_metadata["intakeMetadata"] = intake_metadata
         document.processing_metadata = processing_metadata

@@ -6,6 +6,7 @@ import logging
 import mimetypes
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import (
@@ -436,6 +437,7 @@ async def upload_document(
     request: Request,
     case_id: UUID,
     file: UploadFile = File(...),
+    source_url: str | None = Form(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -447,6 +449,18 @@ async def upload_document(
         db=db,
         allowed_roles={"EDITOR"},
     )
+
+    if source_url:
+        parsed_source = urlsplit(source_url)
+        if (
+            len(source_url) > 2048
+            or parsed_source.scheme != "https"
+            or parsed_source.hostname not in {
+                "api.sci.gov.in", "cdnbbsr.s3waas.gov.in", "scr.sci.gov.in",
+                "www.indiacode.nic.in", "indiacode.nic.in", "www.legislative.gov.in",
+            }
+        ):
+            raise HTTPException(status_code=422, detail="Source URL must use a verified official legal source.")
 
     stored = await store_upload(file)
 
@@ -471,6 +485,7 @@ async def upload_document(
         file_size=stored.size_bytes,
         storage_path=str(stored.storage_path),
         status="UPLOADED",
+        processing_metadata={"source_url": source_url} if source_url else None,
     )
 
     try:

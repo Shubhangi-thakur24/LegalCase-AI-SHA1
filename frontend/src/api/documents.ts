@@ -98,9 +98,10 @@ export const documentsApi = {
     ).then((document) => requireDocumentDetail(document, caseId, documentId));
   },
 
-  upload(caseId: string, file: File): Promise<CaseDocument> {
+  upload(caseId: string, file: File, sourceUrl?: string): Promise<CaseDocument> {
     const form = new FormData();
     form.append("file", file, file.name);
+    if (sourceUrl) form.append("source_url", sourceUrl);
     return request<CaseDocument>(`/cases/${encodeURIComponent(caseId)}/documents`, {
       method: "POST",
       body: form,
