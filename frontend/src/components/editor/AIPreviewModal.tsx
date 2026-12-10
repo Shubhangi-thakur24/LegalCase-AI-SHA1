@@ -23,8 +23,8 @@ export const AIPreviewModal: React.FC<AIPreviewModalProps> = ({
   if (!open) return null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="ai-preview-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-2xl rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
+    <div role="dialog" aria-modal="true" aria-labelledby="ai-preview-title" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      <div className="lc-dialog w-full max-w-2xl rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
         <div className="flex items-center justify-between border-b border-line pb-3">
           <h3 id="ai-preview-title" className="flex items-center gap-2 font-serif text-lg font-semibold text-ink">
             <Sparkles className="h-4 w-4 text-brass" />

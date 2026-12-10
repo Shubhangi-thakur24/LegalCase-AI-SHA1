@@ -518,9 +518,9 @@ export function LoginForm({ intended }: LoginFormProps) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="not-found-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-[6px] border border-line bg-paper p-6 shadow-paper-lg">
+          <div className="lc-dialog w-full max-w-md rounded-[6px] border border-line bg-paper p-6 shadow-paper-lg">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-copper-soft text-courtroom mb-4">
               <UserRound className="h-5 w-5" />
             </div>

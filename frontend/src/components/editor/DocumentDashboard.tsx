@@ -599,8 +599,8 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
 
       {/* Create Document Name Modal */}
       {showCreateModal && (
-        <div role="dialog" aria-modal="true" aria-labelledby="create-doc-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
-          <form onSubmit={handleCreateDocument} className="w-full max-w-md rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
+        <div role="dialog" aria-modal="true" aria-labelledby="create-doc-title" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <form onSubmit={handleCreateDocument} className="lc-dialog w-full max-w-md rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 id="create-doc-title" className="flex items-center gap-2 font-serif text-lg font-semibold text-ink">
                 <Sparkles className="h-4 w-4 text-brass" />
@@ -690,8 +690,8 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
 
       {/* Rename Modal */}
       {renameTarget && (
-        <div role="dialog" aria-modal="true" aria-labelledby="rename-doc-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
-          <form onSubmit={handleRenameSubmit} className="w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
+        <div role="dialog" aria-modal="true" aria-labelledby="rename-doc-title" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <form onSubmit={handleRenameSubmit} className="lc-dialog w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
             <h3 id="rename-doc-title" className="font-serif text-lg font-semibold text-ink">Rename Document</h3>
             <input
               type="text"
@@ -716,8 +716,8 @@ export const DocumentDashboard: React.FC<DocumentDashboardProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
-        <div role="dialog" aria-modal="true" aria-labelledby="delete-doc-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
+        <div role="dialog" aria-modal="true" aria-labelledby="delete-doc-title" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="lc-dialog w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
             <h3 id="delete-doc-title" className="font-serif text-lg font-semibold text-ink">Delete Document?</h3>
             <p className="mt-2 text-xs text-muted">
               Are you sure you want to delete <strong>{deleteTarget.title}</strong>? It will be removed from your active workspace.

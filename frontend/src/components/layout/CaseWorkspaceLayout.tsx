@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
 import { casesApi } from "@/api/cases";
 import type { CaseDetail } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
@@ -9,9 +9,9 @@ import { useTranslation } from "@/context/LanguageContext";
 import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { formatRelative, isValidDate } from "@/utils/format";
-import { EASE } from "@/components/ui/Motion";
+import { DropdownFrame, EASE, PageTransition } from "@/components/ui/Motion";
 import { ButtonLink } from "@/components/ui/Button";
-import { EmptyState, ResourceBoundary } from "@/components/ui/States";
+import { EmptyState, LoadingState, ResourceBoundary } from "@/components/ui/States";
 import { LegalObjectLoader } from "@/components/ui/LegalObjectLoader";
 import { AccessRestrictedState } from "@/components/auth/states/AccessRestricted";
 import { CaseStatus, PrivacyBadge } from "@/components/legal/Badges";
@@ -47,16 +47,14 @@ const SECONDARY_TABS: Array<{ label: TranslationKey; path: string }> = [
 export default function CaseWorkspaceLayout() {
   const { caseId = "" } = useParams();
   const location = useLocation();
-  const reduce = useReducedMotion();
   const { t } = useTranslation();
   const { setCaseTitle } = useShell();
   const { setActiveMatter } = useActiveMatter();
-  const moreMenuRef = useRef<HTMLDetailsElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     setMoreOpen(false);
-    if (moreMenuRef.current) moreMenuRef.current.open = false;
   }, [location.pathname]);
 
   useEffect(() => {
@@ -64,13 +62,11 @@ export default function CaseWorkspaceLayout() {
     const onPointerDown = (event: MouseEvent) => {
       if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
         setMoreOpen(false);
-        moreMenuRef.current.open = false;
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMoreOpen(false);
-        if (moreMenuRef.current) moreMenuRef.current.open = false;
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -152,42 +148,54 @@ export default function CaseWorkspaceLayout() {
                     end={tab.end}
                     className={({ isActive }) =>
                       cn(
-                        "whitespace-nowrap border-b-2 pb-3 text-[13px] font-semibold tracking-[0.02em] transition-colors duration-300",
-                        isActive ? "border-brass text-ink" : "border-transparent text-muted hover:text-ink"
+                        "relative whitespace-nowrap pb-3 text-[13px] font-semibold tracking-[0.02em] transition-colors duration-200",
+                        isActive ? "text-ink" : "text-muted hover:text-ink"
                       )
                     }
                   >
-                    {t(tab.label)}
+                    {({ isActive }) => (
+                      <>
+                        {t(tab.label)}
+                        {isActive && (
+                          <motion.span
+                            layoutId="case-workspace-tab-indicator"
+                            transition={{ duration: 0.24, ease: EASE }}
+                            aria-hidden="true"
+                            className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-brass"
+                          />
+                        )}
+                      </>
+                    )}
                   </NavLink>
                 ))}
-                <details
-                  ref={moreMenuRef}
-                  onToggle={(event) => setMoreOpen(event.currentTarget.open)}
-                  className="group relative shrink-0"
-                >
-                  <summary className="cursor-pointer list-none border-b-2 border-transparent pb-3 text-[13px] font-semibold text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass">
-                    {t("tab_more_sections")} <span aria-hidden="true">⌄</span>
-                  </summary>
-                  <div className="absolute right-0 top-full z-20 min-w-48 rounded border border-line bg-paper p-1 shadow-paper">
+                <div ref={moreMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    aria-expanded={moreOpen}
+                    onClick={() => setMoreOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 cursor-pointer border-b-2 border-transparent pb-3 text-[13px] font-semibold text-muted transition-colors duration-200 hover:text-ink focus-visible:outline-2 focus-visible:outline-brass"
+                  >
+                    {t("tab_more_sections")} <span aria-hidden="true" className={cn("inline-block transition-transform duration-200", moreOpen && "rotate-180")}>⌄</span>
+                  </button>
+                  <DropdownFrame
+                    open={moreOpen}
+                    className="absolute right-0 top-full z-20 mt-1 min-w-48 rounded border border-line bg-paper p-1 shadow-paper"
+                  >
                     {SECONDARY_TABS.map((tab) => (
-                      <NavLink key={tab.path} to={`/cases/${caseId}/${tab.path}`} className={({ isActive }) => cn("block rounded px-3 py-2 text-[12.5px]", isActive ? "bg-ivory font-semibold text-ink" : "text-muted hover:bg-ivory hover:text-ink")}>
+                      <NavLink key={tab.path} to={`/cases/${caseId}/${tab.path}`} className={({ isActive }) => cn("block rounded px-3 py-2 text-[12.5px] transition-colors duration-150", isActive ? "bg-ivory font-semibold text-ink" : "text-muted hover:bg-ivory hover:text-ink")}>
                         {t(tab.label)}
                       </NavLink>
                     ))}
-                  </div>
-                </details>
+                  </DropdownFrame>
+                </div>
               </nav>
             </header>
 
-            <motion.div
-              key={location.pathname}
-              initial={reduce ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, ease: EASE }}
-              className="pt-8"
-            >
-              <Outlet />
-            </motion.div>
+            <Suspense fallback={<LoadingState compact label="Loading case section" className="py-12" />}>
+              <PageTransition routeKey={location.pathname} className="pt-8">
+                <Outlet />
+              </PageTransition>
+            </Suspense>
           </CaseContext.Provider>
         )}
       </ResourceBoundary>

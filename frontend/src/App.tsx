@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { AuthProvider } from "@/hooks/useAuth";
 import { ActiveMatterProvider } from "@/context/ActiveMatterContext";
 import { LanguageProvider } from "@/context/LanguageContext";
@@ -23,13 +24,15 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <ActiveMatterProvider>
-        <LanguageProvider>
-          <ScrollToTop />
-          <AppRoutes />
-        </LanguageProvider>
-      </ActiveMatterProvider>
-    </AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <ActiveMatterProvider>
+          <LanguageProvider>
+            <ScrollToTop />
+            <AppRoutes />
+          </LanguageProvider>
+        </ActiveMatterProvider>
+      </AuthProvider>
+    </MotionConfig>
   );
 }

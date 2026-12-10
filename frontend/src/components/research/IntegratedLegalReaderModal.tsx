@@ -370,10 +370,10 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
   const currentTextPage = pages[textPageIndex] || pages[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-2 sm:p-4">
+    <div className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-2 sm:p-4">
       <div
         className={cn(
-          "flex flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-2xl transition-all",
+          "lc-dialog flex flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-2xl transition-[width,height] duration-200",
           fullscreen ? "h-full w-full rounded-none" : "h-[92dvh] w-full max-w-6xl"
         )}
       >

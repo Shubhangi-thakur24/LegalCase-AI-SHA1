@@ -22,12 +22,12 @@ export function CasesWorkspaceList({ cases }: { cases: CaseSummary[] }) {
             key={item.id}
             initial={reduce ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: reduce ? 0 : 0.4, ease: EASE, delay: reduce ? 0 : Math.min(index, 5) * 0.04 }}
+            transition={{ duration: reduce ? 0 : 0.28, ease: EASE, delay: reduce ? 0 : Math.min(index, 5) * 0.035 }}
           >
             <Link
               to={`/cases/${item.id}`}
               aria-label={`Open case: ${item.title}`}
-              className="group grid min-w-0 gap-3 px-1 py-5 transition-colors duration-300 hover:bg-paper focus-visible:bg-paper sm:px-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6"
+              className="group grid min-w-0 gap-3 px-1 py-5 transition-[background-color,transform] duration-200 hover:bg-paper active:scale-[0.998] focus-visible:bg-paper sm:px-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6"
             >
               <div className="min-w-0">
                 <div className="flex min-w-0 items-start justify-between gap-3 lg:block">

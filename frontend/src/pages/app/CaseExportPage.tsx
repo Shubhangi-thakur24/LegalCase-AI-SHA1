@@ -100,7 +100,7 @@ export default function CaseExportPage() {
       )}
 
       {open && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-4 py-6">
+        <div className="lc-backdrop fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-4 py-6">
           <section
             role="dialog"
             aria-modal="true"

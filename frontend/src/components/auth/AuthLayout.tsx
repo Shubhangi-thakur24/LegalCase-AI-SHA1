@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { Languages, Scale, ShieldCheck } from "lucide-react";
 import { cn } from "@/utils/cn";
-import { EASE } from "@/components/ui/Motion";
+import { EASE, MOTION_DURATIONS } from "@/components/ui/Motion";
 import { ARTICLES, CONSTITUTION } from "@/content/legalReferences";
 
 export interface AuthVisualCopy {
@@ -173,10 +173,10 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual,
       >
         <div className={cn("mx-auto w-full", size === "narrow" ? "max-w-[26rem]" : "max-w-[30rem]")}>
           <motion.div
-            initial={reduce ? false : { opacity: 0, y: 18 }}
+            initial={reduce ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? undefined : { opacity: 0, y: -12 }}
-            transition={{ duration: 0.8, ease: EASE }}
+            exit={reduce ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: MOTION_DURATIONS.page, ease: EASE }}
           >
             {eyebrow && (
               <p className="eyebrow flex items-center gap-3">

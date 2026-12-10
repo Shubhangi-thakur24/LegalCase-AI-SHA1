@@ -32,8 +32,8 @@ export const InteractiveDocumentReader: React.FC<InteractiveDocumentReaderProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-      <div className="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+      <div className="lc-dialog flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2">
             <Scale className="h-5 w-5 text-indigo-600" />

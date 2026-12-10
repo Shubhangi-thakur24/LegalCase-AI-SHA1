@@ -36,6 +36,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ContentContainer } from "@/components/layout/ContentContainer";
 import { AuthLoading } from "@/components/auth/states/AuthLoading";
 import { Button } from "@/components/ui/Button";
+import { PageTransition } from "@/components/ui/Motion";
 import { LoadingState, WorkingIndicator } from "@/components/ui/States";
 
 type AdminTab = "analytics" | "performance" | "apis" | "services" | "customers" | "errors";
@@ -454,8 +455,9 @@ export default function AdminPage() {
         })}
       </div>
 
-      {/* TAB 1: DATA ANALYTICS */}
-      {activeTab === "analytics" && (
+      <PageTransition routeKey={activeTab}>
+        {/* TAB 1: DATA ANALYTICS */}
+        {activeTab === "analytics" && (
         <div className="mt-6 space-y-6">
           {/* Key Metric KPI Cards */}
           <section aria-label="Platform telemetry" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
@@ -1134,6 +1136,7 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+      </PageTransition>
     </ContentContainer>
   );
 }

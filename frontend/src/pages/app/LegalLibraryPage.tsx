@@ -14,6 +14,7 @@ import {
 import { useActiveMatter } from "../../context/ActiveMatterContext";
 import { DocumentCover, LegalCatalogBrowser } from "../../components/library/LegalCatalogBrowser";
 import { IntegratedLegalReaderModal } from "../../components/research/IntegratedLegalReaderModal";
+import { PageTransition } from "../../components/ui/Motion";
 import { useLanguage } from "../../services/preferences";
 
 const PAGE_SIZE = 24;
@@ -171,12 +172,13 @@ export const LegalLibraryPage: React.FC = () => {
       <div className="flex gap-2 border-b border-line pb-3" role="tablist" aria-label="Library sections">
         {([ ["my_library", hindi ? "मेरा पुस्तकालय" : "My Library"], ["catalog", hindi ? "विधिक सूची" : "Legal Catalog"] ] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}
-            className={`rounded-full px-4 py-2 text-sm font-semibold ${section === id ? "bg-courtroom text-ivory" : "border border-line bg-paper text-ink hover:bg-parchment"}`}>
+            className={`rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 active:scale-[0.985] ${section === id ? "bg-courtroom text-ivory shadow-sm" : "border border-line bg-paper text-ink hover:bg-parchment"}`}>
             {label}
           </button>
         ))}
       </div>
 
+      <PageTransition routeKey={section}>
       {section === "my_library" ? (
         <section className="space-y-5">
           <div className="rounded-2xl border border-line bg-paper p-5 shadow-sm">
@@ -301,6 +303,7 @@ export const LegalLibraryPage: React.FC = () => {
         onOpenReader={(item) => void handleOpenCatalogItem(item)}
       />
       )}
+      </PageTransition>
 
       <IntegratedLegalReaderModal
         docId={integratedDocId}

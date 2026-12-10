@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { EASE } from "@/components/ui/Motion";
+import { EASE, MOTION_DURATIONS, PageTransition } from "@/components/ui/Motion";
+import { LoadingState } from "@/components/ui/States";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
@@ -117,14 +118,11 @@ export default function AppShell() {
         />
 
         <main id="main" inert={isLocked} className="w-full min-w-0 flex-1">
-          <motion.div
-            key={pageKey}
-            initial={reduce ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: EASE }}
-          >
-            <Outlet />
-          </motion.div>
+          <Suspense fallback={<LoadingState label="Opening workspace" className="py-16" />}>
+            <PageTransition routeKey={pageKey}>
+              <Outlet />
+            </PageTransition>
+          </Suspense>
         </main>
 
         <AnimatePresence>
@@ -151,7 +149,7 @@ export default function AppShell() {
                 initial={reduce ? false : { x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={reduce ? undefined : { x: "-100%" }}
-                transition={{ duration: reduce ? 0 : 0.28, ease: EASE }}
+                transition={{ duration: reduce ? 0 : MOTION_DURATIONS.sidebar, ease: EASE }}
               >
                 <Sidebar
                   onNavigate={closeDrawer}
@@ -162,8 +160,8 @@ export default function AppShell() {
             </motion.div>
           )}
         </AnimatePresence>
-        {isLocked && <div className="fixed inset-0 z-[100] grid place-items-center bg-ivory/95 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="workspace-locked-title" onKeyDown={(event) => { if (event.key === "Tab") event.preventDefault(); }}>
-          <section className="w-full max-w-md rounded-md border border-line bg-paper p-8 text-center shadow-paper-lg">
+        {isLocked && <div className="lc-backdrop fixed inset-0 z-[100] grid place-items-center bg-ivory/95 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="workspace-locked-title" onKeyDown={(event) => { if (event.key === "Tab") event.preventDefault(); }}>
+          <section className="lc-dialog w-full max-w-md rounded-md border border-line bg-paper p-8 text-center shadow-paper-lg">
             <LockKeyhole className="mx-auto h-7 w-7 text-brass" aria-hidden />
             <h1 id="workspace-locked-title" className="mt-4 font-serif text-3xl text-ink">Workspace locked</h1>
             <p className="mt-2 text-sm leading-relaxed text-muted">Workspace interactions are paused to prevent unintended changes. Your current page and unsaved content remain in place.</p>

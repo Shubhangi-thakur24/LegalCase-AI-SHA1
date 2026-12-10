@@ -1,5 +1,6 @@
 import { Suspense, lazy } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { PageTransition } from "@/components/ui/Motion";
 import LandingPage from "@/pages/LandingPage";
 import LoginPage from "@/pages/LoginPage";
 import RegisterPage from "@/pages/RegisterPage";
@@ -51,10 +52,34 @@ const AdminPage = lazy(() => import("@/pages/app/AdminPage"));
 const OnboardingPage = lazy(() => import("@/pages/app/OnboardingPage"));
 const KnowledgeChatPage = lazy(() => import("@/pages/app/KnowledgeChatPage"));
 
+const PUBLIC_OR_AUTH_PATHS = new Set([
+  "/",
+  "/privacy",
+  "/terms",
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-account",
+  "/verify-otp",
+  "/session-expired",
+  "/unauthorized",
+  "/auth/error",
+  "/auth/success",
+  "/auth/loading",
+  "/auth/continue",
+  "/onboarding",
+  "/workspace/preview",
+]);
+
 export default function AppRoutes() {
+  const location = useLocation();
+  const routeKey = PUBLIC_OR_AUTH_PATHS.has(location.pathname) ? location.pathname : "app-shell";
+
   return (
     <Suspense fallback={<AuthLoading label="Loading workspace" fullScreen={false} />}>
-      <Routes>
+      <PageTransition routeKey={routeKey}>
+        <Routes location={location}>
       <Route path="/" element={<LandingPage />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsPage />} />
@@ -170,7 +195,8 @@ export default function AppRoutes() {
       <Route path="/workspace/preview" element={<WorkspacePreviewPage />} />
       <Route path="/home" element={<Navigate to="/" replace />} />
       <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+        </Routes>
+      </PageTransition>
     </Suspense>
   );
 }

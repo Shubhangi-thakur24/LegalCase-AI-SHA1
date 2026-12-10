@@ -396,8 +396,8 @@ export function CaseManualCreationForm({
       </div>
 
       {confirmLeave && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-5" role="presentation">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="w-full max-w-md rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
+        <div className="lc-backdrop fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-5" role="presentation">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="lc-dialog w-full max-w-md rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
             <p className="eyebrow">Unsaved case</p>
             <h2 id="unsaved-title" className="mt-2 font-serif text-[1.55rem]">Leave without creating this case?</h2>
             <p className="mt-2 text-[13px] text-muted">The information entered here will be discarded.</p>

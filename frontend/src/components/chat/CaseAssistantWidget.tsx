@@ -467,7 +467,7 @@ ${draftingSummary}
 
       {/* Floating Assistant Card Widget */}
       {isOpen && (
-        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-50 flex h-[660px] max-h-[calc(100dvh-2rem)] w-[430px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-kd-line bg-paper shadow-2xl shadow-black/25 animate-in fade-in zoom-in-95 duration-200 sm:right-5 sm:max-w-[calc(100vw-2.5rem)]">
+        <div className="lc-dialog fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-50 flex h-[660px] max-h-[calc(100dvh-2rem)] w-[430px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-kd-line bg-paper shadow-2xl shadow-black/25 sm:right-5 sm:max-w-[calc(100vw-2.5rem)]">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-kd-line bg-white/95 px-4 py-3.5 backdrop-blur-sm">
             <div className="flex items-center gap-3">

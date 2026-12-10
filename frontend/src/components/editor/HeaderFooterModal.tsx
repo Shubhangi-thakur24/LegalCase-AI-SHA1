@@ -46,8 +46,8 @@ export const HeaderFooterModal: React.FC<HeaderFooterModalProps> = ({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="hf-modal-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
-      <div className="w-full max-w-2xl rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
+    <div role="dialog" aria-modal="true" aria-labelledby="hf-modal-title" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+      <div className="lc-dialog w-full max-w-2xl rounded-xl border border-line bg-paper p-6 shadow-paper-lg">
         <div className="flex items-center justify-between border-b border-line pb-3">
           <h3 id="hf-modal-title" className="font-serif text-lg font-semibold text-ink">
             Headers, Footers & Page Numbers

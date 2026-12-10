@@ -345,7 +345,7 @@ export default function NewCasePage() {
       </div>
 
       {confirmLeave && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-5" role="presentation">
+        <div className="lc-backdrop fixed inset-0 z-[80] grid place-items-center bg-walnut-deep/45 px-5" role="presentation">
           <div
             role="alertdialog"
             aria-modal="true"
@@ -354,7 +354,7 @@ export default function NewCasePage() {
             onKeyDown={(event) => {
               if (event.key === "Escape") setConfirmLeave(false);
             }}
-            className="w-full max-w-md rounded-[4px] border border-line bg-paper p-6 shadow-paper-lg"
+            className="lc-dialog w-full max-w-md rounded-[4px] border border-line bg-paper p-6 shadow-paper-lg"
           >
             <p className="eyebrow">Unsaved case</p>
             <h2 id="unsaved-title" className="mt-2 font-serif text-[1.55rem] font-medium text-ink">Leave without creating this case?</h2>

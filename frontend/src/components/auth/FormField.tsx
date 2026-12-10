@@ -1,8 +1,8 @@
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Check, CircleAlert } from "lucide-react";
 import { cn } from "@/utils/cn";
-import { EASE } from "@/components/ui/Motion";
+import { EASE, EASE_IN, MOTION_DURATIONS, useMotionSafe } from "@/components/ui/Motion";
 
 export interface FormFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "className"> {
   label: string;
@@ -26,6 +26,7 @@ export const FormField = forwardRef<HTMLInputElement, FormFieldProps>(function F
   ref
 ) {
   const autoId = useId();
+  const safe = useMotionSafe();
   const inputId = id ?? `${name}-${autoId}`;
   const errorId = `${inputId}-error`;
   const hintId = `${inputId}-hint`;
@@ -64,29 +65,35 @@ export const FormField = forwardRef<HTMLInputElement, FormFieldProps>(function F
         </p>
       )}
 
-      {error ? (
-        <motion.p
-          id={errorId}
-          role="alert"
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: EASE }}
-          className="field-error"
-        >
-          <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>{error}</span>
-        </motion.p>
-      ) : valid ? (
-        <motion.p
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: EASE }}
-          className="field-valid"
-        >
-          <Check className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>Looks good.</span>
-        </motion.p>
-      ) : null}
+      <AnimatePresence mode="wait" initial={false}>
+        {error ? (
+          <motion.p
+            key="field-error"
+            id={errorId}
+            role="alert"
+            initial={safe ? { opacity: 0, y: -4 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={safe ? { opacity: 0, y: -3, transition: { duration: 0.14, ease: EASE_IN } } : undefined}
+            transition={{ duration: safe ? MOTION_DURATIONS.micro : 0, ease: EASE }}
+            className="field-error"
+          >
+            <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{error}</span>
+          </motion.p>
+        ) : valid ? (
+          <motion.p
+            key="field-valid"
+            initial={safe ? { opacity: 0, y: -4 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={safe ? { opacity: 0, y: -3, transition: { duration: 0.14, ease: EASE_IN } } : undefined}
+            transition={{ duration: safe ? MOTION_DURATIONS.micro : 0, ease: EASE }}
+            className="field-valid"
+          >
+            <Check className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>Looks good.</span>
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 });

@@ -1607,7 +1607,7 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
 
       {/* Hyperlink Modal */}
       {linkDialog.open && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+        <div role="dialog" aria-modal="true" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1621,7 +1621,7 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
               }
               setLinkDialog({ open: false, url: "https://" });
             }}
-            className="w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg"
+            className="lc-dialog w-full max-w-sm rounded-xl border border-line bg-paper p-5 shadow-paper-lg"
           >
             <h3 className="font-serif text-lg font-semibold text-ink">Insert Hyperlink</h3>
             <input
@@ -1646,7 +1646,7 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
 
       {/* Footnote / Endnote Modal */}
       {noteDialog.open && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+        <div role="dialog" aria-modal="true" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1655,7 +1655,7 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
               }
               setNoteDialog({ open: false, kind: "footnote", content: "" });
             }}
-            className="w-full max-w-md rounded-xl border border-line bg-paper p-5 shadow-paper-lg"
+            className="lc-dialog w-full max-w-md rounded-xl border border-line bg-paper p-5 shadow-paper-lg"
           >
             <h3 className="font-serif text-lg font-semibold text-ink capitalize">Insert {noteDialog.kind}</h3>
             <textarea
@@ -1681,8 +1681,8 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
 
       {/* Draw Signature Modal */}
       {showDrawSignature && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
-          <div className="w-full max-w-md rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
+        <div role="dialog" aria-modal="true" className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="lc-dialog w-full max-w-md rounded-xl border border-line bg-paper p-5 shadow-paper-lg">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 className="flex items-center gap-2 font-serif text-lg font-semibold text-ink">
                 <PenTool className="h-4 w-4 text-courtroom" /> Draw Signature
@@ -1755,8 +1755,8 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
 
       {/* Citation Audit Modal */}
       {showAuditModal && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex justify-end bg-black/30">
-          <div className="flex h-full w-full max-w-xl flex-col bg-paper shadow-xl">
+        <div role="dialog" aria-modal="true" className="lc-backdrop fixed inset-0 z-50 flex justify-end bg-black/30">
+          <div className="lc-drawer-right flex h-full w-full max-w-xl flex-col bg-paper shadow-xl">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <h3 className="flex items-center gap-2 font-serif text-lg font-semibold text-ink">
                 <Scale className="h-4 w-4 text-courtroom" /> Citation & Fact Audit ({auditResults.length})

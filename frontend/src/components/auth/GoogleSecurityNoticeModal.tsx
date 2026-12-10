@@ -66,12 +66,12 @@ export function GoogleSecurityNoticeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="google-security-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs transition-opacity duration-200"
+      className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}
     >
-      <div className="relative w-full max-w-[420px] rounded-[28px] border border-line bg-paper p-7 sm:p-8 shadow-paper-lg transition-all dark:bg-[#1e1e1e]">
+      <div className="lc-dialog relative w-full max-w-[420px] rounded-[28px] border border-line bg-paper p-7 sm:p-8 shadow-paper-lg dark:bg-[#1e1e1e]">
         {/* Top Google Icon */}
         <div className="mb-6 flex items-center justify-start">
           <GoogleOfficialMark />

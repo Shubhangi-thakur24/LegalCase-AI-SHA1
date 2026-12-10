@@ -37,8 +37,8 @@ export function ServiceSearch({ onClose }: { onClose: () => void }) {
     return typeof match === "number" && match >= 0 ? <>{label.slice(0, match)}<mark className="bg-brass/20 text-ink">{label.slice(match, match + query.trim().length)}</mark>{label.slice(match + query.trim().length)}</> : label;
   };
 
-  return <div className="fixed inset-0 z-[80] bg-courtroom/35 p-3 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-label="Search services" onKeyDown={keyDown} className="mx-auto w-full max-w-xl overflow-hidden rounded-md border border-line bg-paper shadow-paper-lg">
+  return <div className="lc-backdrop fixed inset-0 z-[80] bg-courtroom/35 p-3 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section role="dialog" aria-modal="true" aria-label="Search services" onKeyDown={keyDown} className="lc-dialog mx-auto w-full max-w-xl overflow-hidden rounded-md border border-line bg-paper shadow-paper-lg">
       <div className="flex items-center gap-3 border-b border-line px-4"><Search className="h-4 w-4 text-muted" aria-hidden /><input ref={input} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search services, tools and workspace..." aria-label="Search services and tools" className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" /><button type="button" onClick={onClose} aria-label="Close search" className="rounded p-1 text-muted hover:bg-ivory"><X className="h-4 w-4" /></button></div>
       {!query && recent.length > 0 && <p className="px-4 pt-3 text-[10px] font-semibold uppercase tracking-widest text-muted">Recent destinations</p>}
       <ul role="listbox" aria-label="Services" className="max-h-[min(60vh,28rem)] overflow-y-auto p-2">

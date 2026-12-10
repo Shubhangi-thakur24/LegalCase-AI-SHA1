@@ -8,6 +8,7 @@ import type { TranslationKey } from "@/i18n/translations";
 import { cn } from "@/utils/cn";
 import { AuthStatus } from "@/components/auth/AuthStatus";
 import { Wordmark } from "@/components/Navbar";
+import { DropdownFrame } from "@/components/ui/Motion";
 import { usePrivacyLock } from "@/hooks/usePrivacyLock";
 import { useShell } from "./AppShell";
 import { ServiceSearch } from "./ServiceSearch";
@@ -224,10 +225,15 @@ export function Topbar({
           <button type="button" onClick={() => setConfirmLock((value) => !value)} aria-label={isLocked ? "Workspace is locked" : "Lock workspace"} title={isLocked ? "Workspace locked" : "Lock workspace"} aria-expanded={confirmLock} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass">
             {isLocked ? <LockKeyhole className="h-4 w-4" aria-hidden /> : <UnlockKeyhole className="h-4 w-4" aria-hidden />}
           </button>
-          {confirmLock && !isLocked && <div role="dialog" aria-label="Lock workspace" className="absolute right-0 z-50 mt-2 w-64 rounded border border-line bg-paper p-4 text-left shadow-paper-lg">
+          <DropdownFrame
+            open={confirmLock && !isLocked}
+            role="dialog"
+            ariaLabel="Lock workspace"
+            className="absolute right-0 z-50 mt-2 w-64 rounded border border-line bg-paper p-4 text-left shadow-paper-lg"
+          >
             <p className="text-sm font-semibold text-ink">{language === "hi" ? "कार्यक्षेत्र लॉक करें?" : "Lock this workspace?"}</p><p className="mt-1 text-xs leading-relaxed text-muted">{language === "hi" ? "यह स्थानीय सुरक्षा अनलॉक करने तक स्क्रीन लॉक रखती है।" : "This local safeguard blocks interaction until you explicitly unlock it. It does not replace account security."}</p>
-            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted hover:bg-ivory">{t("cancel")}</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory">{language === "hi" ? "कार्यक्षेत्र लॉक करें" : "Lock workspace"}</button></div>
-          </div>}
+            <div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setConfirmLock(false)} className="rounded px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-ivory">{t("cancel")}</button><button type="button" onClick={() => { lockWorkspace(); setConfirmLock(false); }} className="rounded bg-navy px-2.5 py-1.5 text-xs font-semibold text-ivory transition-colors hover:bg-courtroom-deep">{language === "hi" ? "कार्यक्षेत्र लॉक करें" : "Lock workspace"}</button></div>
+          </DropdownFrame>
         </div>}
 
         <Link

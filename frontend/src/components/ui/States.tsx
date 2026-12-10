@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CircleAlert, Inbox, RefreshCw, Unplug } from "lucide-react";
 import { notConnectedError, type FailureKind, type UserFacingError } from "@/api/client";
 import type { Resource } from "@/hooks/useResource";
 import { cn } from "@/utils/cn";
-import { EASE } from "./Motion";
+import { EASE, EASE_IN, MOTION_DURATIONS } from "./Motion";
 import { Button, ButtonLink } from "./Button";
 import { AnimatedWorkingIcon, type WorkingIconVariant } from "./AnimatedWorkingIcon";
 export { AnimatedWorkingIcon, WorkingIndicator, type WorkingIconVariant, type WorkingIconSize } from "./AnimatedWorkingIcon";
@@ -88,15 +88,21 @@ export function EmptyState({
   compact?: boolean;
   className?: string;
 }) {
+  const reduce = useReducedMotion();
   return (
-    <div className={cn("rounded-[6px] border border-dashed border-line bg-paper/60 text-center", compact ? "px-5 py-8" : "px-6 py-12", className)}>
+    <motion.div
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduce ? 0 : MOTION_DURATIONS.micro, ease: EASE }}
+      className={cn("rounded-[6px] border border-dashed border-line bg-paper/60 text-center", compact ? "px-5 py-8" : "px-6 py-12", className)}
+    >
       <span className="mx-auto grid h-9 w-9 place-items-center border border-line bg-paper text-brass" aria-hidden>
         {icon ?? <Inbox className="h-4 w-4" />}
       </span>
       <p className="mt-3 font-serif text-[1.3rem] text-ink">{title}</p>
       {description && <p className="mx-auto mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted">{description}</p>}
       {action && <div className="mt-5 flex justify-center">{action}</div>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -130,11 +136,18 @@ export function ErrorState({
   extra?: ReactNode;
   className?: string;
 }) {
+  const reduce = useReducedMotion();
   const notConnected = error.kind === "not_connected";
   const tone = TONE[error.kind];
   const Icon = notConnected ? Unplug : CircleAlert;
   return (
-    <div role={notConnected ? "status" : "alert"} className={cn("rounded-[4px] border", compact ? "p-4" : "p-5 sm:p-6", tone.wrap, className)}>
+    <motion.div
+      role={notConnected ? "status" : "alert"}
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduce ? 0 : MOTION_DURATIONS.micro, ease: EASE }}
+      className={cn("rounded-[4px] border", compact ? "p-4" : "p-5 sm:p-6", tone.wrap, className)}
+    >
       <div className="flex gap-4">
         <span className={cn("grid h-10 w-10 shrink-0 place-items-center border", tone.icon)} aria-hidden>
           <Icon className="h-4 w-4" />
@@ -164,7 +177,7 @@ export function ErrorState({
           ) : null}
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -239,18 +252,44 @@ export function ResourceBoundary<T>({
   notConnected,
   compact,
 }: BoundaryProps<T>) {
-  if (resource.status === "idle") return <>{idle ?? null}</>;
-  if (resource.status === "loading" && resource.data === undefined) {
-    return <>{loading ?? <LoadingState label={loadingLabel} detail={loadingDetail} variant={loadingVariant} compact={compact} />}</>;
+  const reduce = useReducedMotion();
+  let stateKey = "ready";
+  let content: ReactNode;
+
+  if (resource.status === "idle") {
+    stateKey = "idle";
+    content = idle ?? null;
+  } else if (resource.status === "loading" && resource.data === undefined) {
+    stateKey = "loading";
+    content = loading ?? <LoadingState label={loadingLabel} detail={loadingDetail} variant={loadingVariant} compact={compact} />;
+  } else if (resource.status === "error") {
+    stateKey = `error-${resource.error.kind}`;
+    if (resource.error.kind === "not_found" && notFound) content = notFound;
+    else if (resource.error.kind === "forbidden" && forbidden) content = forbidden;
+    else if (resource.error.kind === "unauthorized" && unauthorized) content = unauthorized;
+    else if (resource.error.kind === "not_connected" && notConnected) content = notConnected;
+    else content = <ErrorState error={resource.error} onRetry={resource.reload} compact={compact} />;
+  } else {
+    const data = resource.data as T;
+    if (isEmpty?.(data)) {
+      stateKey = "empty";
+      content = empty ?? <EmptyState compact={compact} title="Nothing here yet" />;
+    } else {
+      content = children(data);
+    }
   }
-  if (resource.status === "error") {
-    if (resource.error.kind === "not_found" && notFound) return <>{notFound}</>;
-    if (resource.error.kind === "forbidden" && forbidden) return <>{forbidden}</>;
-    if (resource.error.kind === "unauthorized" && unauthorized) return <>{unauthorized}</>;
-    if (resource.error.kind === "not_connected" && notConnected) return <>{notConnected}</>;
-    return <ErrorState error={resource.error} onRetry={resource.reload} compact={compact} />;
-  }
-  const data = resource.data as T;
-  if (isEmpty?.(data)) return <>{empty ?? <EmptyState compact={compact} title="Nothing here yet" />}</>;
-  return <>{children(data)}</>;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={stateKey}
+        initial={reduce ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduce ? undefined : { opacity: 0, transition: { duration: 0.14, ease: EASE_IN } }}
+        transition={{ duration: reduce ? 0 : MOTION_DURATIONS.micro, ease: EASE }}
+      >
+        {content}
+      </motion.div>
+    </AnimatePresence>
+  );
 }

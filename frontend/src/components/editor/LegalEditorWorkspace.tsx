@@ -1294,8 +1294,8 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
             {/* Audit Sidebar */}
             {showAuditSidebar && auditResults.length > 0 && (
                 <div className='fixed inset-0 z-50 flex' role='dialog' aria-modal='true' aria-labelledby='audit-title'>
-                    <div className='absolute inset-0 bg-black/30' onClick={() => setShowAuditSidebar(false)} />
-                    <div className='relative w-full max-w-2xl flex flex-col bg-white shadow-xl overflow-hidden'>
+                    <div className='lc-backdrop absolute inset-0 bg-black/30' onClick={() => setShowAuditSidebar(false)} />
+                    <div className='lc-drawer-right relative w-full max-w-2xl flex flex-col bg-white shadow-xl overflow-hidden'>
                         <div className='flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3'>
                             <h3 id='audit-title' className='flex items-center gap-2 text-sm font-bold text-slate-900'>
                                 <Flag className='h-4 w-4 text-courtroom' />
@@ -1435,9 +1435,9 @@ export const LegalEditorWorkspace: React.FC<LegalEditorWorkspaceProps> = ({
                     role='dialog'
                     aria-modal='true'
                     aria-labelledby='sig-modal-title'
-                    className='fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs'
+                    className='lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs'
                 >
-                    <div className='w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl'>
+                    <div className='lc-dialog w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl'>
                         <div className='flex items-center justify-between border-b border-slate-200 pb-3'>
                             <h3 id='sig-modal-title' className='flex items-center gap-2 text-sm font-semibold text-slate-900'>
                                 <PenTool className='h-4 w-4 text-courtroom' aria-hidden />

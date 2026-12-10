@@ -169,8 +169,8 @@ export const LegalDocumentReader: React.FC<LegalDocumentReaderProps> = ({
   const officialRefUrl = item.source_url || item.metadata?.pdf_url || null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-      <div className="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div className="lc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+      <div className="lc-dialog flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* Top Reader Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
