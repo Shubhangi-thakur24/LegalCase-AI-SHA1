@@ -3,6 +3,7 @@
 | Service | Route and registry | Authorization | Backend/integration | Verified here |
 | --- | --- | --- | --- | --- |
 | Case Chat | `/cases/:caseId/chat`; shared registry | Authenticated workspace; case access enforced by existing APIs | Existing case chat and streaming APIs | Route/build inspected; no live case request run |
+| RAG & Knowledge Graph status | `/cases/:caseId/ai-services` | Case access checked before status is returned | Live Qdrant collection/count, embedding initialization, Neo4j/schema/node count, PostgreSQL chunk and document status | Code path added; live container and ingestion/retrieval checks are blocked when Docker or service credentials are unavailable |
 | Legal Research | `/research`; shared registry | Authenticated workspace | Existing legal research and web research APIs; Tavily/Gemini availability depends on deployment credentials | Route/build inspected; no live provider request run |
 | Legal Library | `/library`; shared registry | Authenticated workspace and existing library ownership rules | Existing catalog, search, and personal library APIs | Route/build inspected; no live database request run |
 | Legal Editor | `/drafting`; shared registry | Authenticated workspace and existing document ownership rules | Existing editor document APIs | Route/build inspected; no live document write run |

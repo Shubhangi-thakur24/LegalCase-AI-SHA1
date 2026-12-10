@@ -59,8 +59,14 @@ def _build_predictor() -> NERPredictor:
 @lru_cache(maxsize=1)
 def get_pehchaan_service() -> PehchaanService:
     """Return the legal entity service of the process."""
+    graph = None
+    from backend.core.config import get_settings
 
-    return PehchaanService(NERService(_build_predictor()))
+    if get_settings().neo4j_enabled:
+        from backend.knowledge_graph.services import KnowledgeGraphService
+
+        graph = KnowledgeGraphService()
+    return PehchaanService(NERService(_build_predictor()), graph=graph)
 
 
 __all__ = ["get_pehchaan_service"]

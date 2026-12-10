@@ -22,6 +22,7 @@ from backend.api.auth import router as auth_router
 from backend.api.admin import router as admin_router
 from backend.api.legal_news import router as legal_news_router, scheduled_refresh as scheduled_legal_news_refresh
 from backend.api.cases import router as cases_router
+from backend.api.case_ai_services import router as case_ai_services_router
 from backend.api.case_chat import router as case_chat_router
 from backend.api.chat_stream import router as chat_stream_router
 from backend.api.knowledge_chat import router as knowledge_chat_router
@@ -104,6 +105,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.qdrant_client = None
     app.state.qdrant_available = False
     app.state.qdrant_store = None
+    app.state.rag_index_ready = False
+    app.state.rag_index_error = None
+    app.state.rag_bootstrap_status = "initializing"
+    app.state.knowledge_graph_schema_ready = False
     app.state.case_chat_service = None
     app.state.legal_research_service = None
     app.state.ecourts_client = None
@@ -142,32 +147,50 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.qdrant_available = await check_qdrant_connection(
                 qdrant_client
             )
+            for _attempt in range(6):
+                if app.state.qdrant_available:
+                    break
+                await asyncio.sleep(2)
+                app.state.qdrant_available = await check_qdrant_connection(qdrant_client)
 
             low_mem = os.getenv("LOW_MEMORY_MODE", "").strip().lower() in {"1", "true", "yes"}
-            if app.state.qdrant_available and not low_mem:
+            if app.state.qdrant_available:
                 logger.info("Qdrant connection established.")
-                
-                async def _background_rag_prewarm(state: Any) -> None:
-                    try:
-                        await asyncio.sleep(2)
-                        from backend.services.case_chat_factory import prewarm_case_chat_service
-                        await prewarm_case_chat_service(state)
-                        logger.info("RAG and Case Chat pipeline pre-warmed in background.")
-                    except Exception as rag_err:
-                        logger.debug("Background RAG pre-warm deferred: %s", rag_err)
 
-                asyncio.create_task(_background_rag_prewarm(app.state))
-            elif app.state.qdrant_available:
+            async def _background_rag_prewarm(state: Any) -> None:
+                try:
+                    for _attempt in range(30):
+                        if await check_qdrant_connection(qdrant_client):
+                            state.qdrant_available = True
+                            break
+                        state.rag_bootstrap_status = "initializing"
+                        await asyncio.sleep(5)
+                    if not state.qdrant_available:
+                        raise RuntimeError("Qdrant did not become available during startup.")
+                    await asyncio.sleep(2)
+                    from backend.services.case_chat_factory import prewarm_case_chat_service
+                    await prewarm_case_chat_service(state)
+                    state.rag_bootstrap_status = "ready"
+                    logger.info("RAG and Case Chat pipeline pre-warmed in background.")
+                except Exception as rag_err:
+                    state.rag_bootstrap_status = "unavailable"
+                    state.rag_index_error = type(rag_err).__name__
+                    logger.warning("Background RAG activation failed: %s", type(rag_err).__name__)
+
+            if low_mem:
+                app.state.rag_bootstrap_status = "unavailable"
+                app.state.rag_index_error = "LOW_MEMORY_MODE"
                 logger.info("Qdrant connection established (LOW_MEMORY_MODE active: skipping local PyTorch prewarm).")
             else:
-                logger.warning(
-                    "Qdrant is unavailable. "
-                    "Semantic retrieval cannot run until it is available."
-                )
+                app.state.rag_bootstrap_status = "initializing"
+                if not app.state.qdrant_available:
+                    logger.warning("Qdrant is unavailable. Background RAG activation will retry.")
+                asyncio.create_task(_background_rag_prewarm(app.state))
 
         except Exception:
             logger.exception("Qdrant initialization failed.")
             app.state.qdrant_available = False
+            app.state.rag_bootstrap_status = "unavailable"
 
         try:
             initialize_firebase_admin()
@@ -227,10 +250,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from backend.knowledge_graph.connection import verify_neo4j_connection
             kg_status = await verify_neo4j_connection()
             if kg_status.get("connected"):
+                from backend.knowledge_graph.services import KnowledgeGraphService
+                await KnowledgeGraphService().initialize_schema()
+                app.state.knowledge_graph_schema_ready = True
                 logger.info("Knowledge Graph: Neo4j cluster connected.")
             else:
                 logger.info("Knowledge Graph status: %s", kg_status.get("reason", "Local in-memory graph active."))
         except Exception as kg_err:
+            app.state.knowledge_graph_schema_ready = False
             logger.info("Knowledge Graph status check deferred: %s", kg_err)
 
         logger.info("LegalCase AI application startup complete.")
@@ -357,6 +384,7 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(legal_news_router)
 app.include_router(cases_router)
+app.include_router(case_ai_services_router)
 app.include_router(case_chat_router)
 app.include_router(chat_stream_router)
 app.include_router(knowledge_chat_router)

@@ -29,7 +29,29 @@ async def _get_or_create_case_chat_service(app_state):
         if service is not None:
             return service
 
-        return await asyncio.to_thread(_create_case_chat_service, app_state)
+        if getattr(app_state, "qdrant_available", True) is False:
+            raise RuntimeError("Qdrant is unavailable; case RAG is not active yet.")
+
+        service = await asyncio.to_thread(_create_case_chat_service, app_state)
+        qdrant_store = getattr(app_state, "qdrant_store", None)
+        if qdrant_store is None:
+            app_state.rag_index_ready = False
+            app_state.rag_index_error = "VECTOR_STORE_UNAVAILABLE"
+            app_state.rag_bootstrap_status = "unavailable"
+            raise RuntimeError("The embedding model or Qdrant vector store is unavailable.")
+        try:
+            await qdrant_store.initialize()
+            app_state.rag_index_ready = True
+            app_state.rag_index_error = None
+            app_state.rag_bootstrap_status = "ready"
+        except Exception as exc:
+            app_state.rag_index_ready = False
+            app_state.rag_index_error = type(exc).__name__
+            app_state.rag_bootstrap_status = "unavailable"
+            logger.exception("RAG vector collection initialization failed.")
+            raise
+        app_state.case_chat_service = service
+        return service
 
 
 def _create_case_chat_service(app_state):
@@ -100,8 +122,6 @@ def _create_case_chat_service(app_state):
     app_state.embedding_service = embedding_service
     app_state.qdrant_store = qdrant_store
     app_state.keyword_search = keyword_search
-    app_state.case_chat_service = service
-
     logger.info("AI agentic case-chat service initialized (semantic=%s, ecourts=%s).", 
                 semantic_search is not None, ecourts_client is not None)
     return service

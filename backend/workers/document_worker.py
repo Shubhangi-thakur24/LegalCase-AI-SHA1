@@ -18,10 +18,12 @@ from sqlalchemy import select
 
 from backend.core.config import get_settings
 from backend.core.queue import task_queue
-from backend.database.models import Document
+from backend.database.models import Case, Document
 from backend.database.session import SessionLocal
 from backend.documents.processing_service import process_stored_document
-from backend.vectorstore.qdrant_client import create_qdrant_client
+from backend.rag.embeddings.embedding_service import EmbeddingService
+from backend.rag.retrieval.keyword_search import KeywordSearch
+from backend.vectorstore.qdrant_client import close_qdrant_client, create_qdrant_client
 from backend.vectorstore.qdrant_store import QdrantStore
 
 logger = logging.getLogger(__name__)
@@ -48,16 +50,47 @@ async def execute_document_task(payload: dict[str, Any]) -> dict[str, Any]:
         document.status = "PROCESSING"
         await db.commit()
 
-        # Initialize lightweight vector store & embeddings
+        # Use the same configured embedding model and Qdrant schema as the API.
+        embedding_service = await asyncio.to_thread(EmbeddingService)
         qdrant_client = create_qdrant_client()
-        qdrant_store = QdrantStore(client=qdrant_client, vector_size=384)
+        qdrant_store = QdrantStore(
+            client=qdrant_client,
+            vector_size=embedding_service.dimension,
+        )
+        keyword_search = KeywordSearch()
+        entity_service = None
+        try:
+            from backend.agents.legal_entity.factory import get_pehchaan_service
+
+            entity_service = get_pehchaan_service()
+        except Exception as exc:
+            logger.info("Legal entity extraction unavailable in worker (%s).", type(exc).__name__)
 
         try:
             processed = await process_stored_document(
                 document_id=document_id,
                 db=db,
+                embedding_service=embedding_service,
                 qdrant_store=qdrant_store,
+                keyword_search=keyword_search,
+                entity_service=entity_service,
             )
+
+            # Keep graph extraction on the same ingestion path for API and
+            # queue-driven processing. This deterministic updater does not
+            # depend on the optional NER model.
+            case = await db.scalar(select(Case).where(Case.id == case_id))
+            if case is not None:
+                from backend.knowledge_graph.incremental_updater import get_incremental_updater
+
+                await get_incremental_updater().update_from_document(
+                    document_id=str(document_id),
+                    case_id=str(case_id),
+                    case_title=case.title,
+                    text=processed.normalized_text or processed.raw_text or "",
+                    security_level=case.security_level,
+                    language=processed.language or "en",
+                )
             return {
                 "document_id": str(document_id),
                 "case_id": str(case_id),
@@ -67,6 +100,8 @@ async def execute_document_task(payload: dict[str, Any]) -> dict[str, Any]:
             document.status = "FAILED"
             await db.commit()
             raise exc
+        finally:
+            await close_qdrant_client(qdrant_client)
 
 
 async def run_worker(worker_id: str = "worker-1", stop_event: asyncio.Event | None = None) -> None:

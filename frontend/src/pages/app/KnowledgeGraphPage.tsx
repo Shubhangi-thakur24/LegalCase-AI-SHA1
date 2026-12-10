@@ -25,6 +25,19 @@ interface CaseGraphResponse {
   links: GraphLink[];
 }
 
+interface CaseAIServices {
+  status: string;
+  rag: {
+    status: string;
+    embedding_model?: string | null;
+    vector_database: string;
+    indexed_chunks: number | null;
+    hybrid_retrieval: string;
+  };
+  knowledge_graph: { status: string; database?: string | null };
+  documents: { total: number; processed: number; processing: number; queued: number; failed: number; needs_review: number };
+}
+
 const NODE_COLORS: Record<string, { fill: string; stroke: string; tone: Tone }> = {
   case: { fill: "#1A2B4C", stroke: "#B5945B", tone: "navy" },
   document: { fill: "#F5F0E6", stroke: "#7A5C38", tone: "walnut" },
@@ -51,6 +64,11 @@ export default function KnowledgeGraphPage() {
     (signal) => request<CaseGraphResponse>(`/knowledge-graph/cases/${encodeURIComponent(caseId)}`, { signal }),
     [caseId],
     { enabled: Boolean(caseId), subject: "case knowledge graph" }
+  );
+  const services = useResource<CaseAIServices>(
+    (signal) => request<CaseAIServices>(`/cases/${encodeURIComponent(caseId)}/ai-services`, { signal }),
+    [caseId],
+    { enabled: Boolean(caseId), subject: "case AI service status", pollMs: 20000 }
   );
 
   const data = graph.data;
@@ -133,6 +151,37 @@ export default function KnowledgeGraphPage() {
           Refresh graph
         </Button>
       </div>
+
+      <section aria-label="Case AI service status" className="rounded-[4px] border border-line bg-paper p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[13px] font-semibold text-ink">RAG &amp; Knowledge Graph</h3>
+            <p className="mt-1 text-[12px] text-muted">
+              {services.status === "success"
+                ? `${services.data.documents.processed} of ${services.data.documents.total} documents processed · ${services.data.documents.queued} queued · ${services.data.documents.failed} failed`
+                : services.status === "error"
+                  ? "Service status is unavailable. Refresh to check the case services."
+                  : "Checking embeddings, vector storage, retrieval, and graph storage…"}
+            </p>
+          </div>
+          {services.status === "success" && (
+            <div className="flex flex-wrap gap-2">
+              <Pill dot tone={services.data.rag.status === "ready" ? "success" : services.data.rag.status === "initializing" ? "warning" : "danger"}>
+                RAG {services.data.rag.status}
+              </Pill>
+              <Pill dot tone={services.data.knowledge_graph.status === "ready" ? "success" : services.data.knowledge_graph.status === "disabled" ? "neutral" : services.data.knowledge_graph.status === "initializing" ? "warning" : "danger"}>
+                Graph {services.data.knowledge_graph.status}
+              </Pill>
+            </div>
+          )}
+        </div>
+        {services.status === "success" && (
+          <p className="mt-2 text-[11px] text-muted">
+            Retrieval: {services.data.rag.hybrid_retrieval} · Vector chunks: {services.data.rag.indexed_chunks ?? "unavailable"}
+            {services.data.rag.embedding_model ? ` · Embeddings: ${services.data.rag.embedding_model}` : ""}
+          </p>
+        )}
+      </section>
 
       <ResourceBoundary resource={graph} loadingLabel="Loading knowledge graph">
         {(graphData) => {

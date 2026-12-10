@@ -50,8 +50,21 @@ async def readiness_probe(request: Request, db: AsyncSession = Depends(get_db)) 
                 raise RuntimeError("Neo4j is unavailable")
 
         probes.append(probe("neo4j", check_neo4j))
+        if not getattr(request.app.state, "knowledge_graph_schema_ready", False):
+            checks["neo4j_schema"] = "unavailable"
     else:
         checks["neo4j"] = "disabled"
+
+    # A reachable Qdrant server alone is not enough: the embedding model and
+    # collection schema must also be initialized before retrieval is ready.
+    if get_settings().environment == "testing":
+        checks["rag"] = "disabled"
+    elif getattr(request.app.state, "rag_bootstrap_status", None) != "ready" or not getattr(
+        request.app.state, "rag_index_ready", False
+    ):
+        checks["rag"] = "unavailable"
+    else:
+        checks["rag"] = "healthy"
 
     await asyncio.gather(*probes)
     ready = all(value in {"healthy", "disabled"} for value in checks.values())

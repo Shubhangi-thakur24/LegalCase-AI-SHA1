@@ -27,11 +27,11 @@ async def knowledge_graph_health():
     result = await verify_neo4j_connection()
     if not result.get("connected", False):
         return {
-            "status": "ready",
-            "mode": "supabase_postgres_fallback",
-            "connected": True,
-            "engine": "supabase_postgres",
-            "neo4j_reason": result.get("reason"),
+            "status": "unavailable",
+            "mode": "case_database_projection",
+            "connected": False,
+            "engine": None,
+            "case_graph_fallback": "document_text_projection",
         }
     return {
         "status": "connected",
