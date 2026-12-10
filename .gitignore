@@ -165,6 +165,8 @@ private_storage/
 claude-seo/
 backups/
 tests/
+!backend/document_intelligence/tests/
+!backend/document_intelligence/tests/test_document_ocr_pipeline.py
 .vercel
 .env*
 !frontend/.env.production

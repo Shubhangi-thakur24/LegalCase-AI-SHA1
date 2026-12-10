@@ -49,6 +49,7 @@ OCR_FAILURE_TIMEOUT = "ocr_timeout"
 OCR_FAILURE_UNAVAILABLE = "ocr_unavailable"
 OCR_FAILURE_LANGUAGE_PACK = "ocr_language_pack_missing"
 OCR_FAILURE_FAILED = "ocr_failed"
+OCR_FAILURE_EMPTY = "ocr_empty_result"
 
 
 @dataclass(frozen=True)
@@ -321,9 +322,20 @@ def _process_pdf(
                     else:
                         raw_page_texts[page_number - 1] = ""
                         page_texts[page_number - 1] = ""
-                        page_methods[page_number - 1] = EXTRACTION_OCR
+                        page_methods[page_number - 1] = EXTRACTION_FAILED
+                        page_errors[page_number - 1] = OCR_FAILURE_EMPTY
                         page_ocr_confidences[page_number - 1] = 0.0
                         page_word_counts[page_number - 1] = 0
+                        logger.warning(
+                            "OCR returned no text for a page.",
+                            extra={
+                                "operation": "document_extraction",
+                                "stage": "ocr",
+                                "error_category": OCR_FAILURE_EMPTY,
+                                "page_number": page_number,
+                                "source_file": path.name,
+                            },
+                        )
 
     text = normalize_text("\n\n".join(page_texts).strip())
     raw_text = "\n\n".join(raw_page_texts).strip()

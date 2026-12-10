@@ -65,9 +65,58 @@ from backend.services.ai_case_draft import (
     AICaseDraftError,
     generate_case_draft,
 )
-from backend.services.case_chat_factory import get_case_chat_service
+from backend.services.case_chat_factory import get_case_chat_service, get_fallback_case_chat_service
 
 logger = logging.getLogger(__name__)
+
+
+async def _resolve_case_chat_service(request: Request):
+    """Return the active case-chat service, falling back to lexical/LLM mode when Qdrant is offline."""
+    try:
+        return await get_case_chat_service(request)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Primary case-chat RAG unavailable (%s); activating lexical/DB fallback.", exc)
+        return await get_fallback_case_chat_service(request.app.state)
+
+
+def _index_processed_documents_for_bm25(
+    app_state: Any,
+    case_id: UUID,
+    processed_documents: dict[str, dict[str, Any]],
+) -> None:
+    """Index processed case document paragraphs into BM25 keyword search on demand."""
+    try:
+        keyword_search = getattr(app_state, "keyword_search", None)
+        if keyword_search is None or not processed_documents:
+            return
+        indexed_chunks = getattr(keyword_search, "_chunks", {})
+        missing_docs = [
+            doc_id for doc_id in processed_documents
+            if not any(c.get("document_id") == doc_id for c in indexed_chunks.values())
+        ]
+        if not missing_docs:
+            return
+        chunks_to_index = []
+        for doc_id in missing_docs:
+            doc_info = processed_documents[doc_id]
+            raw_text = doc_info.get("normalized_text") or ""
+            paras = [p.strip() for p in raw_text.split("\n\n") if len(p.strip()) >= 40]
+            if not paras and raw_text.strip():
+                paras = [raw_text[:1500]]
+            for idx, para in enumerate(paras):
+                chunks_to_index.append({
+                    "chunk_id": f"{doc_id}_p{idx}",
+                    "document_id": doc_id,
+                    "case_id": str(case_id),
+                    "text": para,
+                    "filename": doc_info.get("filename"),
+                })
+        if chunks_to_index:
+            keyword_search.index_chunks(chunks_to_index)
+    except Exception as exc:
+        logger.debug("Automatic BM25 indexing note: %s", exc)
 
 router = APIRouter(
     prefix="/api/v1/cases",
@@ -479,44 +528,17 @@ async def chat_with_case(
 
     # Ensure document paragraphs are indexed in BM25 keyword search on demand
     try:
-        service = await get_case_chat_service(request)
+        service = await _resolve_case_chat_service(request)
     except HTTPException:
         raise
     except Exception as exc:
-        logger.warning("Case-chat service unavailable for case %s.", case_id)
+        logger.warning("Case-chat service unavailable for case %s: %s", case_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Case chat is temporarily unavailable.",
         ) from exc
 
-    try:
-        keyword_search = getattr(request.app.state, "keyword_search", None)
-        if keyword_search is not None:
-            indexed_chunks = getattr(keyword_search, "_chunks", {})
-            missing_docs = [
-                doc_id for doc_id in allowed_document_ids
-                if not any(c.get("document_id") == doc_id for c in indexed_chunks.values())
-            ]
-            if missing_docs:
-                chunks_to_index = []
-                for doc_id in missing_docs:
-                    doc_info = processed_documents[doc_id]
-                    raw_text = doc_info.get("normalized_text") or ""
-                    paras = [p.strip() for p in raw_text.split("\n\n") if len(p.strip()) >= 40]
-                    if not paras:
-                        paras = [raw_text[:1500]]
-                    for idx, para in enumerate(paras):
-                        chunks_to_index.append({
-                            "chunk_id": f"{doc_id}_p{idx}",
-                            "document_id": doc_id,
-                            "case_id": str(case_id),
-                            "text": para,
-                            "filename": doc_info.get("filename"),
-                        })
-                if chunks_to_index:
-                    keyword_search.index_chunks(chunks_to_index)
-    except Exception as exc:
-        logger.debug("Automatic BM25 indexing note: %s", exc)
+    _index_processed_documents_for_bm25(request.app.state, case_id, processed_documents)
 
     # 4. Execute asynchronous grounded RAG retrieval.
     fallback_docs = [
@@ -988,7 +1010,8 @@ async def stream_chat_with_case(
 
         # 2. The agentic planner selects document and external legal-source tools.
         try:
-            service = await get_case_chat_service(request)
+            service = await _resolve_case_chat_service(request)
+            _index_processed_documents_for_bm25(request.app.state, case_id, processed_documents)
             fallback_docs = [
                 {
                     "case_id": str(case_id),
@@ -1947,7 +1970,7 @@ async def search_case_documents(
             )
 
         try:
-            service = await get_case_chat_service(request)
+            service = await _resolve_case_chat_service(request)
             ans_result = await service.answer(
                 query=payload.query,
                 case_id=str(case.id),

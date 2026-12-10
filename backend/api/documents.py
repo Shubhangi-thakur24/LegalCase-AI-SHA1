@@ -34,10 +34,11 @@ from backend.api.precedents import (
     get_precedent_service,
 )
 from backend.core.case_permission import get_authorized_case
+from backend.core.config import get_settings
 from backend.core.dependencies import get_current_user
 from backend.core.rate_limit import limiter
 from backend.database.models import Case, CaseAccess, Document, DocumentChunk, User
-from backend.database.session import get_db
+from backend.database.session import SessionLocal, get_db
 from backend.documents.processing_service import process_stored_document
 from backend.documents.storage import STORAGE_DIR, check_storage_containment, read_document_bytes, store_upload
 from backend.documents.validator import validate_upload_file
@@ -58,7 +59,7 @@ from backend.ml.precedents.inference.predictor import (
 )
 from backend.ml.precedents.src.schemas import PrecedentRequest
 from backend.ml.precedents.src.service import PrecedentService
-from backend.services.case_chat_factory import get_case_chat_service
+from backend.services.case_chat_factory import get_case_chat_service, prewarm_case_chat_service
 
 logger = logging.getLogger(__name__)
 
@@ -428,6 +429,97 @@ def _entity_service() -> Any:
         logger.warning("The entity agent is not available.")
         return None
 
+
+async def _resolve_indexing_services(app_state: Any, request: Request | None = None) -> tuple[Any, Any, Any]:
+    """Return (embedding_service, qdrant_store, keyword_search), or (None, None, None) if RAG is unavailable."""
+    try:
+        if request is not None:
+            await get_case_chat_service(request)
+        else:
+            await prewarm_case_chat_service(app_state)
+    except Exception as exc:  # noqa: BLE001 - PostgreSQL + DI pipeline still succeeds without Qdrant
+        logger.warning(
+            "Vector/keyword indexing unavailable during document processing (%s); continuing in PostgreSQL mode.",
+            exc,
+        )
+        return None, None, None
+
+    embedding_service = getattr(app_state, "embedding_service", None)
+    qdrant_store = getattr(app_state, "qdrant_store", None)
+    keyword_search = getattr(app_state, "keyword_search", None)
+    if not all((embedding_service, qdrant_store, keyword_search)):
+        return None, None, None
+    return embedding_service, qdrant_store, keyword_search
+
+
+async def _run_document_pipeline(
+    *,
+    case_id: UUID,
+    document_id: UUID,
+    db: AsyncSession,
+    app_state: Any,
+    request: Request | None = None,
+) -> Document:
+    """Run extraction, DI analysis, DB chunking, optional vector indexing, and graph update."""
+    embedding_service, qdrant_store, keyword_search = await _resolve_indexing_services(
+        app_state, request=request
+    )
+    processed_document = await process_stored_document(
+        document_id=document_id,
+        db=db,
+        embedding_service=embedding_service,
+        qdrant_store=qdrant_store,
+        keyword_search=keyword_search,
+        classification_service=_classification_service(),
+        entity_service=_entity_service(),
+    )
+    try:
+        from backend.knowledge_graph.incremental_updater import get_incremental_updater
+        case_obj = await db.scalar(select(Case).where(Case.id == case_id))
+        case_title = case_obj.title if case_obj else f"Case {case_id}"
+        case_sec = getattr(case_obj, "security_level", "PRIVATE")
+        doc_text = processed_document.normalized_text or ""
+        await get_incremental_updater().update_from_document(
+            document_id=str(document_id),
+            case_id=str(case_id),
+            case_title=case_title,
+            text=doc_text,
+            security_level=case_sec,
+            language=processed_document.ocr_language or "en",
+        )
+    except Exception as kg_exc:
+        logger.warning("Incremental graph update non-fatal notice: %s", kg_exc)
+    return processed_document
+
+
+def _schedule_queued_fallback(case_id: UUID, document_id: UUID, app_state: Any) -> None:
+    """Schedule an automatic fallback processor if client upload does not trigger /process within 3s."""
+    if getattr(get_settings(), "environment", "") == "testing":
+        return
+
+    async def _fallback() -> None:
+        await asyncio.sleep(3.0)
+        try:
+            async with SessionLocal() as bg_db:
+                doc = await bg_db.scalar(
+                    select(Document).where(Document.id == document_id, Document.case_id == case_id)
+                )
+                if doc is None or doc.status != "UPLOADED":
+                    return
+                await _run_document_pipeline(
+                    case_id=case_id,
+                    document_id=document_id,
+                    db=bg_db,
+                    app_state=app_state,
+                )
+        except Exception as exc:  # noqa: BLE001 - background fallback must never crash event loop
+            logger.warning("Background fallback processing ended for document %s: %s", document_id, exc)
+
+    try:
+        asyncio.create_task(_fallback())
+    except RuntimeError:
+        pass
+
 @router.post(
     "/{case_id}/documents",
     status_code=status.HTTP_201_CREATED,
@@ -498,6 +590,7 @@ async def upload_document(
         Path(stored.storage_path).unlink(missing_ok=True)
         raise
 
+    _schedule_queued_fallback(case_id, document.id, request.app.state)
     return _document_payload(document)
 
 
@@ -572,6 +665,7 @@ async def upload_document_batch(
                 await db.rollback()
                 Path(stored.storage_path).unlink(missing_ok=True)
                 raise
+            _schedule_queued_fallback(case_id, document.id, request.app.state)
             items.append({"order": order, "filename": document.filename, "existing": False, "document": _document_payload(document)})
         except HTTPException as exc:
             items.append({"order": order, "filename": (file.filename or "document")[:255], "error": exc.detail})
@@ -597,7 +691,7 @@ async def upload_document_batch(
     "/{case_id}/documents/{document_id}/process",
     status_code=status.HTTP_200_OK,
 )
-@limiter.limit("10/minute")
+@limiter.limit("30/minute")
 async def process_document_endpoint(
     request: Request,
     case_id: UUID,
@@ -634,45 +728,13 @@ async def process_document_endpoint(
         )
 
     try:
-        await get_case_chat_service(request)
-
-       
-        app_state = request.app.state
-
-        embedding_service = app_state.embedding_service
-        qdrant_store = app_state.qdrant_store
-        keyword_search = app_state.keyword_search
-
-        classification_service = _classification_service()
-        entity_service = _entity_service()
-
-        processed_document = await process_stored_document(
+        processed_document = await _run_document_pipeline(
+            case_id=case_id,
             document_id=document_id,
             db=db,
-            embedding_service=embedding_service,
-            qdrant_store=qdrant_store,
-            keyword_search=keyword_search,
-            classification_service=classification_service,
-            entity_service=entity_service,
+            app_state=request.app.state,
+            request=request,
         )
-
-        # Incrementally expand knowledge graph
-        try:
-            from backend.knowledge_graph.incremental_updater import get_incremental_updater
-            case_obj = await db.scalar(select(Case).where(Case.id == case_id))
-            case_title = case_obj.title if case_obj else f"Case {case_id}"
-            case_sec = getattr(case_obj, "security_level", "PRIVATE")
-            doc_text = processed_document.normalized_text or ""
-            await get_incremental_updater().update_from_document(
-                document_id=str(document_id),
-                case_id=str(case_id),
-                case_title=case_title,
-                text=doc_text,
-                security_level=case_sec,
-                language=processed_document.ocr_language or "en",
-            )
-        except Exception as kg_exc:
-            logger.warning("Incremental graph update non-fatal notice: %s", kg_exc)
     except HTTPException:
         # Preserve intentional HTTP errors raised by the service factory.
         raise

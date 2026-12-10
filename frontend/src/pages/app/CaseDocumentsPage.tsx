@@ -15,6 +15,7 @@ const PROCESSING_POLL_MS = 10_000;
 export default function CaseDocumentsPage() {
   const detail = useCase();
   const uploadInFlight = useRef(false);
+  const autoProcessedIds = useRef(new Set<string>());
   const [pollProcessing, setPollProcessing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<UserFacingError | null>(null);
@@ -34,6 +35,28 @@ export default function CaseDocumentsPage() {
     setPollProcessing(documents.data.some((document) => document.status === "queued" || document.status === "processing"));
   }, [documents.data]);
 
+  useEffect(() => {
+    if (!documents.data || !documentUploadAvailable) return;
+    const queuedDocs = documents.data.filter(
+      (document) => document.status === "queued" && !autoProcessedIds.current.has(document.id)
+    );
+    if (queuedDocs.length === 0) return;
+
+    for (const queuedDoc of queuedDocs) {
+      autoProcessedIds.current.add(queuedDoc.id);
+      void documentsApi
+        .process(detail.id, queuedDoc.id)
+        .then((processedDoc) => {
+          documents.setData((current) =>
+            (current ?? []).map((item) => (item.id === processedDoc.id ? processedDoc : item))
+          );
+        })
+        .catch(() => {
+          documents.reload();
+        });
+    }
+  }, [detail.id, documents.data, documents.reload, documents.setData]);
+
   const upload = async (file: File) => {
     if (uploadInFlight.current || !documentUploadAvailable) return false;
     uploadInFlight.current = true;
@@ -42,6 +65,7 @@ export default function CaseDocumentsPage() {
     setUploaded(null);
     try {
       const created = await documentsApi.upload(detail.id, file);
+      autoProcessedIds.current.add(created.id);
       setUploaded(created);
       documents.setData((current) => {
         const existing = current ?? [];
@@ -63,8 +87,9 @@ export default function CaseDocumentsPage() {
             processedDoc.status === "queued" || processedDoc.status === "processing"
           );
         })
-        .catch(() => {
-          setPollProcessing(false);
+        .catch((error) => {
+          setUploadError(describeError(error, "document processing"));
+          documents.reload();
         });
       return true;
     } catch (error) {

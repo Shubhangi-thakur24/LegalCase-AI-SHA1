@@ -116,20 +116,17 @@ def _ocr_image(
     # Never silently discard extracted content: if token reconstruction is empty,
     # fall back to string extraction to recover any missed text.
     if not text.strip():
-        try:
-            raw_str = pytesseract.image_to_string(
-                processed,
-                lang=language,
-                config="--psm 3",
-                timeout=30,
-            )
-            if raw_str and raw_str.strip():
-                text = raw_str.strip()
-                if word_count == 0:
-                    word_count = len(text.split())
-                    confidence = 50.0
-        except Exception:
-            pass
+        raw_str = pytesseract.image_to_string(
+            processed,
+            lang=language,
+            config="--psm 3",
+            timeout=30,
+        )
+        if raw_str and raw_str.strip():
+            text = raw_str.strip()
+            if word_count == 0:
+                word_count = len(text.split())
+                confidence = 50.0
 
     return OCRResult(
         text=text,
@@ -220,7 +217,9 @@ def extract_scanned_pdf_text(
                 width_px = rect.width * (dpi / 72.0)
                 height_px = rect.height * (dpi / 72.0)
                 if width_px * height_px > 40_000_000:
-                    continue
+                    raise ValueError(
+                        f"Page {page_number} exceeds the safe OCR image size"
+                    )
 
                 pixmap = page.get_pixmap(
                     dpi=dpi,

@@ -19,6 +19,20 @@ async def prewarm_case_chat_service(app_state):
     return await _get_or_create_case_chat_service(app_state)
 
 
+async def get_fallback_case_chat_service(app_state):
+    """Return a lexical/DB/LLM case-chat service when Qdrant or vector RAG is unavailable."""
+    service = getattr(app_state, "fallback_case_chat_service", None)
+    if service is not None:
+        return service
+    async with _init_lock:
+        service = getattr(app_state, "fallback_case_chat_service", None)
+        if service is not None:
+            return service
+        service = await asyncio.to_thread(_create_case_chat_service, app_state)
+        app_state.fallback_case_chat_service = service
+        return service
+
+
 async def _get_or_create_case_chat_service(app_state):
     service = getattr(app_state, "case_chat_service", None)
     if service is not None:

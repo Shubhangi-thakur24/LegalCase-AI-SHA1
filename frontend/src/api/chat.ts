@@ -1,3 +1,4 @@
+import { ApiError } from "@/services/apiClient";
 import { request } from "./client";
 import type { ChatMessage, Citation } from "./types";
 import { askLegalAssistant } from "@/services/hybridAdapter";
@@ -277,25 +278,53 @@ export const chatApi = {
       const route = caseChatStreamRoute(payload.mode);
       const useWebResearch = route === "web-research";
       const endpoint = `/cases/${encodeURIComponent(caseId)}/${route}/stream`;
-      const response = await fetch(apiUrl(endpoint), {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          query: queryWithContext,
-          language: payload.language ?? "en",
-          top_k: 10,
-          ...(useWebResearch
-            ? { search_sources: ["tavily"] }
-            : { mode: payload.mode, history: payload.history, role_persona: payload.rolePersona || "default" }),
-        }),
-        credentials: "include",
-        signal,
+      const requestBody = JSON.stringify({
+        query: queryWithContext,
+        language: payload.language ?? "en",
+        top_k: 10,
+        ...(useWebResearch
+          ? { search_sources: ["tavily"] }
+          : { mode: payload.mode, history: payload.history, role_persona: payload.rolePersona || "default" }),
       });
 
-      if (!response.ok) {
-        throw chatResponseError(response.status, await response.text());
+      const sendStreamRequest = () =>
+        fetch(apiUrl(endpoint), {
+          method: "POST",
+          headers,
+          body: requestBody,
+          credentials: "include",
+          signal,
+        });
+
+      let response: Response;
+      try {
+        response = await sendStreamRequest();
+      } catch (fetchErr) {
+        if (signal?.aborted || (fetchErr as Error)?.name === "AbortError") throw fetchErr;
+        throw new ApiError("Could not reach the AI chat service. Please check your connection and try again.", {
+          status: 0,
+          code: "network_error",
+        });
       }
-      if (!response.body) throw new Error("The chat service returned no response stream. Please try again.");
+
+      if ((response.status === 502 || response.status === 503 || response.status === 504) && !signal?.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        response = await sendStreamRequest();
+      }
+
+      if (!response.ok) {
+        const parsedErr = chatResponseError(response.status, await response.text());
+        throw new ApiError(parsedErr.message, {
+          status: response.status,
+          code: response.status >= 500 ? "service_unavailable" : undefined,
+        });
+      }
+      if (!response.body) {
+        throw new ApiError("The chat service returned no response stream. Please try again.", {
+          status: 503,
+          code: "service_unavailable",
+        });
+      }
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -345,7 +374,7 @@ export const chatApi = {
             } catch {
               // Keep the safe default for malformed server errors.
             }
-            throw new Error(detail);
+            throw new ApiError(detail, { status: 503, code: "service_unavailable" });
           } else if (currentEvent === "token" && currentData) {
             try {
               const parsed = JSON.parse(currentData);
@@ -358,14 +387,27 @@ export const chatApi = {
               callbacks.onToken(currentData);
             }
           } else if (currentEvent === "done") {
-            const doneMeta = parseChatCompletion(currentData, receivedContent);
+            let doneMeta: ReturnType<typeof parseChatCompletion>;
+            try {
+              doneMeta = parseChatCompletion(currentData, receivedContent);
+            } catch (doneErr) {
+              throw new ApiError(
+                doneErr instanceof Error ? doneErr.message : "The chat stream failed.",
+                { status: 503, code: "service_unavailable" }
+              );
+            }
             completed = true;
             callbacks.onDone?.(doneMeta);
             return;
           }
         }
       }
-      if (!completed) throw new Error("The chat stream ended before the response was complete.");
+      if (!completed) {
+        throw new ApiError("The chat stream ended before the response was complete.", {
+          status: 503,
+          code: "service_unavailable",
+        });
+      }
       callbacks.onDone?.();
     } catch (err) {
       if (signal?.aborted || (err as Error)?.name === "AbortError") {

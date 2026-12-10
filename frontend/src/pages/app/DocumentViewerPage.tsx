@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { documentsApi } from "@/api/documents";
+import { describeError, type UserFacingError } from "@/api/client";
 import type { DocumentEntity } from "@/api/types";
 import { useResource } from "@/hooks/useResource";
 import { formatBytes, formatDate, isValidDate, titleCase } from "@/utils/format";
@@ -34,6 +35,8 @@ export default function DocumentViewerPage() {
   const { documentId = "" } = useParams();
   const { setDocumentTitle } = useShell();
   const [pollProcessing, setPollProcessing] = useState(false);
+  const [processingNow, setProcessingNow] = useState(false);
+  const [processError, setProcessError] = useState<UserFacingError | null>(null);
   const [activeTab, setActiveTab] = useState<"extracted" | "original">("original");
   const resource = useResource(
     (signal) => documentsApi.get(caseDetail.id, documentId, signal),
@@ -54,6 +57,21 @@ export default function DocumentViewerPage() {
     if (!document) return;
     setPollProcessing(document.status === "queued" || document.status === "processing");
   }, [document]);
+
+  const handleProcessNow = async () => {
+    if (processingNow || !documentId) return;
+    setProcessingNow(true);
+    setProcessError(null);
+    try {
+      await documentsApi.process(caseDetail.id, documentId);
+      resource.reload();
+    } catch (error) {
+      setProcessError(describeError(error, "document processing"));
+      resource.reload();
+    } finally {
+      setProcessingNow(false);
+    }
+  };
 
   const groups = useMemo(() => groupEntities((document?.entities ?? []).map((e: any, idx: number) => ({ id: e.id || String(idx), name: e.name || e.value || '', type: e.type || 'entity', ...e }))), [document?.entities]);
 
@@ -114,20 +132,39 @@ export default function DocumentViewerPage() {
                         {isValidDate(current.processedAt) && <span>Processed {formatDate(current.processedAt)}</span>}
                       </div>
                     </div>
-                    {inProgress && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={resource.reload}
-                        leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
-                      >
-                        Check status
-                      </Button>
+                    {(inProgress || current.status === "failed") && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(current.status === "queued" || current.status === "failed") && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={processingNow}
+                            onClick={() => void handleProcessNow()}
+                          >
+                            {current.status === "failed" ? "Retry processing" : "Process now"}
+                          </Button>
+                        )}
+                        {inProgress && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={resource.reload}
+                            leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
+                          >
+                            Check status
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </header>
 
                 <div aria-live="polite" aria-atomic="true">
+                  {processError && (
+                    <InlineNotice tone="warning" className="mt-5">
+                      {processError.title}: {processError.detail}
+                    </InlineNotice>
+                  )}
                   {inProgress && (
                     <InlineNotice tone="ai" className="mt-5">
                       The document service reports this document as {current.status}. Extracted information appears when it becomes available.
@@ -135,7 +172,7 @@ export default function DocumentViewerPage() {
                   )}
                   {current.status === "failed" && (
                     <InlineNotice tone="warning" className="mt-5">
-                      Document processing did not complete. No retry action is available through the current document API.
+                      Document processing did not complete. Click &ldquo;Retry processing&rdquo; above to run extraction again.
                     </InlineNotice>
                   )}
                   {current.status === "needs_review" && (
