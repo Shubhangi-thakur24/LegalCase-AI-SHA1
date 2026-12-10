@@ -166,3 +166,4 @@ backups/
 tests/
 .vercel
 .env*
+!frontend/.env.production
