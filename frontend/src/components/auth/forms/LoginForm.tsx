@@ -382,7 +382,7 @@ export function LoginForm({ intended }: LoginFormProps) {
                   autoComplete="email"
                   inputMode="email"
                   placeholder="you@example.com"
-                  autoFocus={!routeState?.email}
+                  autoFocus={!routeState?.email && typeof window !== "undefined" && window.innerWidth >= 768}
                   aria-invalid={Boolean(errors.email)}
                   aria-describedby={
                     errors.email ? "login-email-error" : undefined
@@ -423,7 +423,7 @@ export function LoginForm({ intended }: LoginFormProps) {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   placeholder="Enter your password"
-                  autoFocus={Boolean(routeState?.email)}
+                  autoFocus={Boolean(routeState?.email) && typeof window !== "undefined" && window.innerWidth >= 768}
                   aria-invalid={Boolean(errors.password)}
                   aria-describedby={
                     errors.password ? "login-password-error" : undefined

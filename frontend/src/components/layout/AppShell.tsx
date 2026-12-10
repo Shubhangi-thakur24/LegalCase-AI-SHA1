@@ -102,7 +102,7 @@ export default function AppShell() {
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="flex min-h-screen w-full flex-col bg-ivory">
+      <div className="flex min-h-[100dvh] w-full flex-col bg-ivory">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-navy focus:px-4 focus:py-2 focus:text-ivory"
@@ -147,7 +147,7 @@ export default function AppShell() {
                 role="dialog"
                 aria-modal="true"
                 aria-label="Primary navigation"
-                className="absolute inset-y-0 left-0 w-[304px] max-w-[88vw] shadow-paper-lg sm:w-[320px]"
+                className="absolute inset-y-0 left-0 w-[304px] max-w-[88vw] pb-[env(safe-area-inset-bottom)] shadow-paper-lg sm:w-[320px]"
                 initial={reduce ? false : { x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={reduce ? undefined : { x: "-100%" }}

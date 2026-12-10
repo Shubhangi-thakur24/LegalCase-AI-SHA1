@@ -167,8 +167,8 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, visual,
       <main
         id="main"
         className={cn(
-          "flex flex-col justify-center px-5 py-12 sm:px-10 lg:px-14 xl:px-20",
-          "min-h-[calc(100vh-0px)]"
+          "flex flex-col justify-center px-4 py-7 sm:px-10 sm:py-12 lg:px-14 xl:px-20",
+          "min-h-0 lg:min-h-screen"
         )}
       >
         <div className={cn("mx-auto w-full", size === "narrow" ? "max-w-[26rem]" : "max-w-[30rem]")}>

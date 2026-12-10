@@ -374,7 +374,7 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
       <div
         className={cn(
           "flex flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-2xl transition-all",
-          fullscreen ? "h-full w-full rounded-none" : "h-[92vh] w-full max-w-6xl"
+          fullscreen ? "h-full w-full rounded-none" : "h-[92dvh] w-full max-w-6xl"
         )}
       >
         {/* Header */}

@@ -58,7 +58,7 @@ export default function LegalEditorPage({ initialView = "recent" }: { initialVie
   }
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-ivory">
+    <div className="min-h-[calc(100dvh-4rem)] bg-ivory">
       <DocumentDashboard
         mode={dashboardMode}
         caseId={routeCaseId}

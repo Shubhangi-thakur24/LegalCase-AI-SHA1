@@ -828,7 +828,7 @@ export const LegalDocumentEditor: React.FC<LegalDocumentEditorProps> = ({
   const totalCanvasHeight = pageCount * resolvedDims.pageHeightPx + (pageCount - 1) * resolvedDims.pageGapPx;
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col bg-surface">
+    <div className="flex h-[calc(100dvh-4rem)] flex-col bg-surface">
       {/* Top Navigation Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-2.5 print:hidden">
         <div className="flex min-w-0 items-center gap-2.5">

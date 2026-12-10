@@ -24,7 +24,7 @@ export function LegalObjectLoader({
       aria-label={label}
       className={cn(
         "flex w-full flex-col items-center justify-center gap-3",
-        compact ? "min-h-[160px]" : "min-h-[calc(100vh-4rem)]",
+        compact ? "min-h-[160px]" : "min-h-[calc(100dvh-4rem)]",
         className,
       )}
     >

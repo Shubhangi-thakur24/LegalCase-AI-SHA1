@@ -130,7 +130,7 @@ export function Topbar({
 
   return (
     <header inert={isLocked} className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-md">
-      <div className="flex h-[64px] w-full items-center gap-1.5 px-2.5 sm:gap-3 sm:px-6 lg:px-8">
+      <div className="flex h-[64px] w-full items-center gap-1 px-2 sm:gap-3 sm:px-6 lg:px-8">
         <button
           ref={menuButtonRef}
           type="button"
@@ -139,7 +139,7 @@ export function Topbar({
           aria-controls="app-navigation-drawer"
           aria-label={menuOpen ? t("close_navigation") : t("open_navigation")}
           className={cn(
-            "grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border bg-paper text-ink transition-colors",
+            "grid h-11 w-11 shrink-0 place-items-center rounded-[4px] border bg-paper text-ink transition-colors sm:h-9 sm:w-9",
             menuOpen ? "border-brass bg-ivory text-walnut" : "border-line hover:border-brass"
           )}
         >
@@ -212,11 +212,13 @@ export function Topbar({
           <span className="flex-1 truncate font-serif italic">{language === "hi" ? "सेवाएँ, उपकरण व कार्यक्षेत्र खोजें…" : "Search services, tools and workspace..."}</span>
           <kbd className="hidden rounded border border-line px-1 text-[10px] xl:block">Ctrl/⌘ K</kbd>
         </button>
-        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden">
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search services and tools" className="grid h-11 w-11 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass md:hidden md:h-9 md:w-9">
           <Search className="h-4 w-4" aria-hidden />
         </button>
 
-        <LanguageToggle language={language} onChange={setLanguage} />
+        <div className="hidden min-[360px]:block">
+          <LanguageToggle language={language} onChange={setLanguage} />
+        </div>
 
         {privacyLockEnabled && <div className="relative hidden sm:block">
           <button type="button" onClick={() => setConfirmLock((value) => !value)} aria-label={isLocked ? "Workspace is locked" : "Lock workspace"} title={isLocked ? "Workspace locked" : "Lock workspace"} aria-expanded={confirmLock} className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-line bg-paper text-ink transition-colors hover:border-brass hover:text-brass">

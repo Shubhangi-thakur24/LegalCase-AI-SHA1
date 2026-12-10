@@ -385,7 +385,7 @@ export default function LegalResearchWorkspacePage() {
             className={cn(
               "transition-all duration-200",
               submittedQuery
-                ? "sticky top-0 z-20 -mx-4 mt-4 border-y border-line bg-ivory/95 px-4 py-3 shadow-sm backdrop-blur-md sm:-mx-6 sm:px-6"
+                ? "sticky top-16 z-20 -mx-4 mt-4 border-y border-line bg-ivory/95 px-4 py-3 shadow-sm backdrop-blur-md sm:-mx-6 sm:px-6"
                 : "mx-auto mt-6 max-w-3xl paper-sheet p-5 sm:p-6"
             )}
           >

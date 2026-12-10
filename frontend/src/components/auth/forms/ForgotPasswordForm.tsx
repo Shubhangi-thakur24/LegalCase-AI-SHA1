@@ -120,7 +120,7 @@ export function ForgotPasswordForm() {
               hint="Use the address you registered with. We never display whether an address exists."
               error={errors.email?.message}
               required
-              autoFocus
+              autoFocus={typeof window !== "undefined" && window.innerWidth >= 768}
               {...register("email")}
             />
           </motion.div>

@@ -384,8 +384,8 @@
   right: 0;
   bottom: 0;
   min-height: 0;
-  height: calc(100vh - 64px);
-  max-height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+  max-height: calc(100dvh - 64px);
   z-index: 25;
   overflow: hidden;
   display: flex;
@@ -736,7 +736,7 @@
   top: calc(var(--appbar) + 22px);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--appbar) - 40px);
+  max-height: calc(100dvh - var(--appbar) - 40px);
   overflow: hidden;
 }
 

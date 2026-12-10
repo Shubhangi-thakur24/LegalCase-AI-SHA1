@@ -1283,7 +1283,7 @@ export default function CaseChatPage() {
         )}
 
         {/* Composer */}
-        <div className="sticky bottom-0 mt-6 bg-ivory pt-3 pb-2 z-30">
+        <div className="sticky bottom-0 mt-6 bg-ivory pt-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] z-30">
           {/* Persona / Role Bar */}
           <div className="mb-2 flex flex-wrap items-center gap-1.5 pb-1 text-[11px]">
             <span className="font-semibold uppercase tracking-wider text-muted text-[10px] shrink-0 mr-1">

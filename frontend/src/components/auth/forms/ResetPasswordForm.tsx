@@ -135,7 +135,7 @@ export function ResetPasswordForm() {
                 icon={<KeyRound className="h-4 w-4" aria-hidden />}
                 error={errors.password?.message}
                 required
-                autoFocus
+                autoFocus={typeof window !== "undefined" && window.innerWidth >= 768}
                 {...register("password")}
               />
               <PasswordStrength value={password ?? ""} forceWeak={errors.password?.type === "server"} />
