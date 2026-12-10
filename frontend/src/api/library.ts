@@ -1,3 +1,4 @@
+import { apiRequest } from "@/services/apiClient";
 import { tokenStorage } from "@/services/tokenStorage";
 import { API_ORIGIN } from "@/utils/apiUrl";
 
@@ -363,48 +364,32 @@ export interface DocumentAskResponse {
 }
 
 export async function fetchIntegratedLibraryDocument(docId: string): Promise<IntegratedLibraryDocument> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}`, {
-    headers: authHeaders({ Accept: "application/json" }),
-  });
-  if (!res.ok) throw new Error(`Could not load document (${res.status}).`);
-  return res.json();
+  return apiRequest<IntegratedLibraryDocument>(`/library/documents/${encodeURIComponent(docId)}`);
 }
 
 export async function resolveLegalDocumentUrl(url: string, title?: string): Promise<IntegratedLibraryDocument> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/resolve`, {
+  return apiRequest<IntegratedLibraryDocument>(`/library/documents/resolve`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-    body: JSON.stringify({ url, title }),
+    body: { url, title },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail || `Could not resolve document (${res.status}).`);
-  }
-  return res.json();
 }
 
 export async function saveDocumentToLegalLibrary(
   docId: string,
   payload?: { notes?: string; category?: string }
 ): Promise<{ saved: boolean; doc_id: string; bookmark_id: string; title: string; reader_url: string }> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/save`, {
+  return apiRequest(`/library/documents/${encodeURIComponent(docId)}/save`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-    body: JSON.stringify(payload || {}),
+    body: payload || {},
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail || `Could not save to Legal Library (${res.status}).`);
-  }
-  return res.json();
 }
 
 export async function fetchSavedLibraryDocuments(): Promise<IntegratedLibraryDocument[]> {
-  const res = await fetch(`${API_BASE}/api/v1/library/saved`, {
-    headers: authHeaders({ Accept: "application/json" }),
-  });
-  if (!res.ok) return [];
-  return res.json();
+  try {
+    return await apiRequest<IntegratedLibraryDocument[]>(`/library/saved`);
+  } catch {
+    return [];
+  }
 }
 
 export async function askLibraryDocumentQuestion(
@@ -412,32 +397,20 @@ export async function askLibraryDocumentQuestion(
   question: string,
   language = "en"
 ): Promise<DocumentAskResponse> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/ask`, {
+  return apiRequest<DocumentAskResponse>(`/library/documents/${encodeURIComponent(docId)}/ask`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-    body: JSON.stringify({ question, language }),
+    body: { question, language },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail || `Document Q&A failed (${res.status}).`);
-  }
-  return res.json();
 }
 
 export async function summarizeLibraryDocument(
   docId: string,
   language = "en"
 ): Promise<{ doc_id: string; title: string; retrieval_status: string; summary: string }> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/summarize`, {
+  return apiRequest(`/library/documents/${encodeURIComponent(docId)}/summarize`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-    body: JSON.stringify({ language }),
+    body: { language },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail || `Summarization failed (${res.status}).`);
-  }
-  return res.json();
 }
 
 export async function fetchLibraryDocumentFileBlob(fileUrl: string): Promise<{ blob: Blob; contentType: string }> {
@@ -459,14 +432,8 @@ export async function addDocumentToCase(
   title: string;
   chunks_indexed?: number;
 }> {
-  const res = await fetch(`${API_BASE}/api/v1/library/documents/${encodeURIComponent(docId)}/add-to-case`, {
+  return apiRequest(`/library/documents/${encodeURIComponent(docId)}/add-to-case`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-    body: JSON.stringify({ case_id: caseId }),
+    body: { case_id: caseId },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.detail || `Could not attach document to case (${res.status}).`);
-  }
-  return res.json();
 }

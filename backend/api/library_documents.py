@@ -647,22 +647,31 @@ def _retrieve_bm25_passages(row: LibraryCatalogDocument, query: str, top_k: int)
 
 
 async def _get_llm_for_library():
-    from backend.rag.llm.failover_provider import FailoverLLM
     from backend.rag.llm.llm_factory import LLMFactory
 
-    providers = []
-    for fn in (LLMFactory.create, lambda: LLMFactory.create_provider("gemini")):
-        try:
-            p = fn()
-            if p is not None:
-                providers.append(p)
-        except Exception:
-            continue
-    if not providers:
+    llm = LLMFactory.create()
+    if llm is None:
         raise RuntimeError("No LLM provider is configured.")
-    if len(providers) == 1:
-        return providers[0]
-    return FailoverLLM(primary=providers[0], fallback=providers[1])
+    return llm
+
+
+def _extractive_legal_summary(title: str, full_text: str, meta: dict[str, Any], language: str) -> str:
+    """Build a strictly verbatim extractive summary from retrieved judgment text when LLM synthesis times out."""
+    import re
+
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", full_text) if len(p.strip()) > 40]
+    head = "\n\n".join(paragraphs[:3])[:1800] if paragraphs else full_text[:1800]
+    tail = paragraphs[-1][:900] if len(paragraphs) > 3 else ""
+    provisions = [str(p) for p in (meta.get("provisions") or [])[:8] if str(p).strip()]
+    header = "संक्षिप्त विधिक सारांश (मूल दस्तावेज़ से प्रत्यक्ष उद्धरण)" if language == "hi" else "Grounded Extractive Legal Summary (from Retrieved Text)"
+    parts = [f"### {header}\n**CASE & CITATION**\n{title}"]
+    if head:
+        parts.append(f"**FACTS / EXCERPT**\n{head}")
+    if tail:
+        parts.append(f"**ORDER / CONCLUSION EXCERPT**\n{tail}")
+    if provisions:
+        parts.append("**KEY PROVISIONS CITED**\n" + ", ".join(provisions))
+    return "\n\n".join(parts)
 
 
 @router.post("/documents/{doc_id}/ask")
@@ -781,12 +790,22 @@ async def ask_about_document(
         + f"\nQuestion: {payload.question}\n\nRetrieved Passages:\n{evidence_block}"
     )
 
-    llm = await _get_llm_for_library()
-    answer = await llm.generate_with_messages(
-        [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-        max_tokens=1400,
-        temperature=0.1,
-    )
+    try:
+        llm = await _get_llm_for_library()
+        answer = await asyncio.wait_for(
+            llm.generate_with_messages(
+                [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+                max_tokens=1400,
+                temperature=0.1,
+            ),
+            timeout=45.0,
+        )
+    except Exception as exc:
+        logger.warning("Library document Q&A LLM fallback triggered (%s); returning retrieved passages.", type(exc).__name__)
+        answer = "\n\n".join(
+            f"[Page {p['page_number']}]: {p['text'][:500]}"
+            for p in passages[:4]
+        )
 
     return {
         "doc_id": doc_id,
@@ -835,26 +854,34 @@ async def summarize_library_document(
         )
 
     lang = payload.language if payload else "en"
-    excerpt_for_summary = full_text[:18000]
-    if len(full_text) > 18000:
-        excerpt_for_summary += "\n\n[...middle omitted...]\n\n" + full_text[-4000:]
+    excerpt_for_summary = full_text[:12000]
+    if len(full_text) > 12000:
+        excerpt_for_summary += "\n\n[...middle omitted...]\n\n" + full_text[-2500:]
 
-    llm = await _get_llm_for_library()
-    summary = await llm.generate_with_messages(
-        [
-            {
-                "role": "system",
-                "content": (
-                    "Summarize the legal document faithfully with headings: "
-                    "CASE & CITATION, FACTS, ISSUES, HOLDING / RATIO DECIDENDI, KEY PROVISIONS CITED. "
-                    f"Use only facts present in the text. Write in {lang}."
-                ),
-            },
-            {"role": "user", "content": f"Title: {title}\n\nDocument Text:\n{excerpt_for_summary}"},
-        ],
-        max_tokens=1500,
-        temperature=0.1,
-    )
+    meta = dict(row.metadata_json or {}) if row else {}
+    try:
+        llm = await _get_llm_for_library()
+        summary = await asyncio.wait_for(
+            llm.generate_with_messages(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Summarize the legal document faithfully with headings: "
+                            "CASE & CITATION, FACTS, ISSUES, HOLDING / RATIO DECIDENDI, KEY PROVISIONS CITED. "
+                            f"Use only facts present in the text. Write in {lang}."
+                        ),
+                    },
+                    {"role": "user", "content": f"Title: {title}\n\nDocument Text:\n{excerpt_for_summary}"},
+                ],
+                max_tokens=1500,
+                temperature=0.1,
+            ),
+            timeout=50.0,
+        )
+    except Exception as exc:
+        logger.warning("Library document summary LLM fallback triggered (%s); returning extractive summary.", type(exc).__name__)
+        summary = _extractive_legal_summary(title, full_text, meta, lang)
     return {
         "doc_id": doc_id,
         "title": title,

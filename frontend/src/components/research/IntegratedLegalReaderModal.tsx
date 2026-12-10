@@ -704,7 +704,19 @@ export const IntegratedLegalReaderModal: React.FC<IntegratedLegalReaderModalProp
             <div className="mx-auto max-w-3xl space-y-4">
               {summarizing && <p className="text-sm text-muted">Generating grounded legal summary from extracted text…</p>}
               {summaryError && (
-                <div className="rounded border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">{summaryError}</div>
+                <div className="flex items-center justify-between gap-3 rounded border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+                  <span>{summaryError}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummaryError(null);
+                      void runSummary();
+                    }}
+                    className="shrink-0 rounded border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+                  >
+                    Retry
+                  </button>
+                </div>
               )}
               {summary && (
                 <div className="rounded border border-line bg-white p-6 font-serif text-[15px] leading-relaxed text-ink whitespace-pre-wrap shadow-sm">
