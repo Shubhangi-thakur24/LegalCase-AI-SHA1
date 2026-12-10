@@ -26,6 +26,7 @@ let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let initialized = false;
 let runtimeConfig: FirebaseConfig | null = null;
+const RUNTIME_CONFIG_CACHE_KEY = "legalcase.firebase_web_config";
 
 function isValidFirebaseConfig(config: Partial<FirebaseConfig> | null | undefined): config is FirebaseConfig {
   return Boolean(
@@ -36,8 +37,28 @@ function isValidFirebaseConfig(config: Partial<FirebaseConfig> | null | undefine
   );
 }
 
+function readCachedFirebaseConfig(): FirebaseConfig | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(RUNTIME_CONFIG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FirebaseConfig>;
+    return isValidFirebaseConfig(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function setRuntimeFirebaseConfig(config: FirebaseConfig | null): void {
   runtimeConfig = isValidFirebaseConfig(config) ? config : null;
+  if (typeof window !== "undefined") {
+    try {
+      if (runtimeConfig) window.localStorage.setItem(RUNTIME_CONFIG_CACHE_KEY, JSON.stringify(runtimeConfig));
+      else window.localStorage.removeItem(RUNTIME_CONFIG_CACHE_KEY);
+    } catch {
+      // Ignore storage quota or private-mode restrictions.
+    }
+  }
   if (!auth) initialized = false;
 }
 
@@ -70,7 +91,9 @@ export function getFirebaseConfig(): FirebaseConfig | null {
     appId: readEnv("VITE_FIREBASE_APP_ID") || undefined,
     measurementId: readEnv("VITE_FIREBASE_MEASUREMENT_ID") || undefined,
   };
-  return isValidFirebaseConfig(individual) ? individual : null;
+  if (isValidFirebaseConfig(individual)) return individual;
+
+  return readCachedFirebaseConfig();
 }
 
 export function isFirebaseConfigured(): boolean {

@@ -72,7 +72,7 @@ export function AuthAlert({
             <div className="min-w-0 flex-1">
               {title && <p className={cn("text-[13.5px] font-bold tracking-[0.01em]", t.title)}>{title}</p>}
               {children && (
-                <div className={cn("text-[13.5px] leading-relaxed text-ink/85", title && "mt-1")}>{children}</div>
+                <div className={cn("break-words text-[13.5px] leading-relaxed text-ink/85 [overflow-wrap:anywhere]", title && "mt-1")}>{children}</div>
               )}
               {action && <div className="mt-2.5">{action}</div>}
             </div>

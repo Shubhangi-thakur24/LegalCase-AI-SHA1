@@ -161,7 +161,7 @@ export function RegisterForm({ onLogin }: RegisterFormProps) {
         {socialError && (
           <AuthAlert tone="error" show title="Google sign-in failed" id="register-social-error">
             {socialError}
-            <div className="mt-2 flex items-center gap-3">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
               <Link to="/login" className="text-sm font-semibold text-courtroom underline underline-offset-4 hover:text-courtroom-deep">
                 Sign In instead
               </Link>

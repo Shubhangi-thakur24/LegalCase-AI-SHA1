@@ -170,34 +170,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  const refreshRuntimeFirebaseConfig = useCallback(async (): Promise<boolean> => {
+  const refreshRuntimeFirebaseConfig = useCallback(async (maxAttempts = 3): Promise<"ready" | "unconfigured" | "unreachable"> => {
     if (isFirebaseConfigured()) {
       initFirebase();
       if (mounted.current) setFirebaseAvailable(true);
-      return true;
+      return "ready";
     }
-    try {
-      const res = await apiRequest<{ configured?: boolean; config?: FirebaseConfig | null }>(
-        endpoints.firebaseConfig,
-        { auth: false },
-      );
-      if (!res?.configured || !res.config) return false;
-      setRuntimeFirebaseConfig(res.config);
-      initFirebase();
-      const configured = isFirebaseConfigured();
-      if (mounted.current) setFirebaseAvailable(configured);
-      return configured;
-    } catch {
-      return false;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await apiRequest<{ configured?: boolean; config?: FirebaseConfig | null }>(
+          endpoints.firebaseConfig,
+          { auth: false },
+        );
+        if (!res?.configured || !res.config) return "unconfigured";
+        setRuntimeFirebaseConfig(res.config);
+        initFirebase();
+        const configured = isFirebaseConfigured();
+        if (mounted.current) setFirebaseAvailable(configured);
+        return configured ? "ready" : "unconfigured";
+      } catch (err) {
+        const status = err instanceof ApiError ? err.status : 0;
+        const transient = status === 0 || status === 502 || status === 503 || status === 504;
+        if (!transient || attempt === maxAttempts - 1) return "unreachable";
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 1500 : 3000));
+      }
     }
+    return "unreachable";
   }, []);
 
   useEffect(() => {
     if (isFirebaseConfigured()) return;
     let cancelled = false;
     (async () => {
-      const ok = await refreshRuntimeFirebaseConfig();
-      if (!cancelled && ok && mounted.current) {
+      const outcome = await refreshRuntimeFirebaseConfig(3);
+      if (!cancelled && outcome === "ready" && mounted.current) {
         setFirebaseAvailable(true);
       }
     })();
@@ -266,12 +272,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [run]);
 
   const signInWithProvider = useCallback(async (provider: "google" | "apple", options?: { mode?: "login" | "register" }): Promise<AuthUser> => {
-    if (!isFirebaseConfigured()) {
-      await refreshRuntimeFirebaseConfig();
+    let configState: "ready" | "unconfigured" | "unreachable" = isFirebaseConfigured() ? "ready" : "unconfigured";
+    if (configState !== "ready") {
+      configState = await refreshRuntimeFirebaseConfig(2);
     }
     if (!isFirebaseConfigured()) {
+      if (configState === "unreachable") {
+        throw new ApiError(
+          "The backend server is waking up or temporarily unreachable. Please wait a few seconds and try Google Sign-In again.",
+          { status: 503, code: "network_error" },
+        );
+      }
       throw new ApiError(
-        "Google Sign-In is not configured on this deployment. Add VITE_FIREBASE_CONFIG (or FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID on the backend) and redeploy.",
+        "Google sign-in is not set up for this site yet. You can continue with email instead.",
         { status: 503, code: "service_unavailable" },
       );
     }

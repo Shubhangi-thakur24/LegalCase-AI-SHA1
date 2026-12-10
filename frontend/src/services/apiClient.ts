@@ -68,8 +68,8 @@ export interface RequestOptions {
   /** Attach the bearer token and allow the refresh cycle. Default true. */
   auth?: boolean;
   signal?: AbortSignal;
-  /** Internal retry guard for transient service unavailability. */
-  _isRetry?: boolean;
+  /** Internal retry counter for transient service unavailability. */
+  _retryCount?: number;
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -236,13 +236,15 @@ export async function apiRequest<TResponse>(path: string, options: RequestOption
     }
   }
 
-  // Fast single retry on transient gateway/pooler errors (503, or idempotent GET 502/504)
+  // Retry transient gateway/cold-start errors (503, or idempotent GET 502/504)
+  const retryCount = options._retryCount ?? 0;
+  const maxRetries = method === "GET" ? 2 : 1;
   const retryable =
     response.status === 503 ||
     (method === "GET" && (response.status === 502 || response.status === 504));
-  if (retryable && !options._isRetry) {
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return apiRequest<TResponse>(path, { ...options, _isRetry: true });
+  if (retryable && retryCount < maxRetries && !signal?.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, retryCount === 0 ? 400 : 1200));
+    return apiRequest<TResponse>(path, { ...options, _retryCount: retryCount + 1 });
   }
 
   const contentType = response.headers.get("content-type") ?? "";
