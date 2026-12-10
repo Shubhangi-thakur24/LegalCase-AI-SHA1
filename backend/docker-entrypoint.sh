@@ -26,7 +26,7 @@ port = parsed.port or 5432
 print(f'Waiting for PostgreSQL at {host}:{port}...')
 for i in range(30):
     try:
-        s = socket.create_connection((host, port), timeout=2)
+        s = socket.create_connection((host, port), timeout=5)
         s.close()
         print('PostgreSQL is accessible.')
         sys.exit(0)

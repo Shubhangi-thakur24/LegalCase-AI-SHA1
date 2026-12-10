@@ -64,3 +64,68 @@ async def test_admin_endpoints_reject_unauthenticated():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r = await client.get("/api/v1/admin/overview")
         assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_super_admin_suspend_customer_updates_status_and_logs_audit_detail():
+    """Verify PATCH /admin/customers/{id}/status succeeds with AuditLog(detail=...) and blocks suspended access."""
+    from unittest.mock import AsyncMock, MagicMock
+    from fastapi import HTTPException
+    from backend.api.admin import CustomerStatusUpdate, update_customer_status
+    from backend.database.session import get_db
+
+    target_id = uuid.uuid4()
+    admin_id = uuid.uuid4()
+    admin_user = SimpleNamespace(
+        id=admin_id,
+        email="superadmin@example.com",
+        role="SUPER_ADMIN",
+        is_active=True,
+        is_verified=True,
+    )
+    target_user = SimpleNamespace(
+        id=target_id,
+        email="suspended@example.com",
+        role="USER",
+        is_active=True,
+        is_verified=True,
+    )
+
+    added_objects: list[object] = []
+    mock_db = MagicMock()
+    mock_db.scalar = AsyncMock(return_value=target_user)
+    mock_db.execute = AsyncMock()
+    mock_db.add = MagicMock(side_effect=added_objects.append)
+    mock_db.commit = AsyncMock()
+    mock_db.refresh = AsyncMock()
+
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.patch(
+                f"/api/v1/admin/customers/{target_id}/status",
+                json={"is_active": False},
+                headers={"Authorization": f"Bearer {create_access_token(admin_id, 'SUPER_ADMIN')}"},
+            )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["is_active"] is False
+        assert target_user.is_active is False
+        assert len(added_objects) == 1
+        assert added_objects[0].detail["new_status"] is False
+        assert added_objects[0].detail["sessions_revoked"] is True
+
+        # Verify get_current_user rejects the suspended user's existing valid token
+        mock_db.scalar = AsyncMock(return_value=target_user)
+        with pytest.raises(HTTPException) as exc_info:
+            await get_current_user(
+                credentials=SimpleNamespace(credentials=create_access_token(target_id, "USER")),
+                db=mock_db,
+            )
+        assert exc_info.value.status_code == 401
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+        app.dependency_overrides.pop(get_db, None)

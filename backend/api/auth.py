@@ -1338,7 +1338,7 @@ async def set_user_role(
             action="user_role_updated",
             resource_type="user",
             resource_id=str(target.id),
-            details={"previous_role": old_role, "new_role": payload.role},
+            detail={"previous_role": old_role, "new_role": payload.role},
         )
     )
     await db.commit()
@@ -1382,7 +1382,7 @@ async def set_user_active(
             action="user_status_updated",
             resource_type="user",
             resource_id=str(target.id),
-            details={
+            detail={
                 "previous_status": old_status,
                 "new_status": is_active,
                 "sessions_revoked": not is_active,

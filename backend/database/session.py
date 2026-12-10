@@ -21,8 +21,8 @@ else:
     connect_args = {
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
-        "command_timeout": 30,
-        "timeout": 15,
+        "command_timeout": 45,
+        "timeout": 30,
     }
     if not is_local:
         connect_args["ssl"] = "require"

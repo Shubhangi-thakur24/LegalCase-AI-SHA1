@@ -16,10 +16,6 @@ class Settings(BaseSettings):
     database_url: str
     test_database_url: str | None = None
     run_migrations: bool = True
-    db_pool_size: int = 20
-    db_max_overflow: int = 10
-    db_pool_timeout: int = 10
-    db_pool_recycle: int = 300
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 43200  # 30 days (persists until logout)
@@ -156,9 +152,9 @@ class Settings(BaseSettings):
     )
 
     # Database connection pool settings for horizontal scale
-    db_pool_size: int = 20
-    db_max_overflow: int = 10
-    db_pool_timeout: int = 10
+    db_pool_size: int = 8
+    db_max_overflow: int = 4
+    db_pool_timeout: int = 20
     db_pool_recycle: int = 300
     db_pool_mode: str = "session"
 

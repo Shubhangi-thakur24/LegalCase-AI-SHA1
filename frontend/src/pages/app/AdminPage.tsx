@@ -207,6 +207,7 @@ export default function AdminPage() {
 
   const handleToggleCustomerStatus = async (cust: CustomerItem) => {
     setUpdatingUser(cust.id);
+    setErrorBanner("");
     try {
       const updated = await adminApi.updateCustomerStatus(cust.id, !cust.isActive);
       setCustomers((prev) =>
@@ -214,6 +215,7 @@ export default function AdminPage() {
       );
       setStatusMessage(updated.message);
       setTimeout(() => setStatusMessage(""), 4000);
+      void refreshAll(true);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to update account status.");
     } finally {

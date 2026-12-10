@@ -21,6 +21,12 @@ services:
         value: "true"
       - key: UVICORN_WORKERS
         value: "1"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_TIMEOUT
+        value: "20"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE

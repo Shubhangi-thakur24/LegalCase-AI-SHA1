@@ -3,6 +3,7 @@ import asyncio
 from logging.config import fileConfig
 from typing import cast
 
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from alembic import context
 from alembic.config import Config
 from sqlalchemy import pool, text
@@ -15,17 +16,20 @@ import backend.database.models  # noqa: F401 - ensures all models are registered
 config: Config = context.config
 settings = get_settings()
 
-# Preserve the asynchronous PostgreSQL driver.
-database_url = settings.database_url
+# Preserve the asynchronous PostgreSQL driver and strip query params unsupported by asyncpg.
+database_url = settings.database_url.strip()
+if database_url.startswith("postgres://"):
+    database_url = "postgresql+asyncpg://" + database_url[len("postgres://"):]
+elif database_url.startswith("postgresql://"):
+    database_url = "postgresql+asyncpg://" + database_url[len("postgresql://"):]
 
-# Support URLs written as postgresql:// by normalizing them
-# to the asyncpg driver.
-if database_url.startswith("postgresql://"):
-    database_url = database_url.replace(
-        "postgresql://",
-        "postgresql+asyncpg://",
-        1,
-    )
+parsed_url = urlparse(database_url)
+is_sqlite = database_url.startswith("sqlite")
+is_local = parsed_url.hostname in ("localhost", "127.0.0.1", "::1", None)
+if "?" in database_url:
+    _strip_params = {"ssl", "sslmode", "pgbouncer", "channel_binding", "connect_timeout"}
+    cleaned_qs = [(k, v) for k, v in parse_qsl(parsed_url.query) if k.lower() not in _strip_params]
+    database_url = urlunparse(parsed_url._replace(query=urlencode(cleaned_qs)))
 
 # Escape percent signs for Alembic's ConfigParser.
 config.set_main_option(
@@ -87,10 +91,22 @@ async def run_migrations_online() -> None:
     )
     assert configuration is not None
 
+    connect_args: dict[str, object] = {}
+    if not is_sqlite:
+        connect_args = {
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+            "command_timeout": 45,
+            "timeout": 30,
+        }
+        if not is_local:
+            connect_args["ssl"] = "require"
+
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     try:

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import desc, distinct, func, or_, select
+from sqlalchemy import desc, distinct, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.dependencies import require_super_admin
@@ -577,7 +577,7 @@ async def update_customer_status(
         action="customer_status_updated",
         resource_type="user",
         resource_id=str(target_user.id),
-        details={
+        detail={
             "previous_status": old_status,
             "new_status": payload.is_active,
             "sessions_revoked": not payload.is_active,
