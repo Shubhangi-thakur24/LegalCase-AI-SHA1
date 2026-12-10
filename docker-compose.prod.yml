@@ -136,7 +136,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - VITE_API_BASE_URL=/api/v1
+        - VITE_API_BASE_URL=https://legalcase-backend.onrender.com
         - VITE_AUTH_PROVIDER=http
         - VITE_FIREBASE_CONFIG=${VITE_FIREBASE_CONFIG:-}
         - VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY:-}
