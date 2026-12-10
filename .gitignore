@@ -107,6 +107,7 @@ project-structure.txt
 uploads/
 storage/
 *.pdf
+!frontend/public/demo/judgments/*.pdf
 *.docx
 *.doc
 *.tif

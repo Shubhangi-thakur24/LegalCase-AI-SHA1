@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { DEMO_HINDI_CASES, DEMO_STATUTES, LANDMARK_JUDGMENTS } from "@/content/landmarkJudgments";
 import {
   ARTICLES,
   CASES,
@@ -272,6 +273,55 @@ export default function Evidence() {
             </aside>
           </div>
         </FlipReveal>
+
+        <section aria-labelledby="demo-legal-documents-title" className="mt-8 border-t border-line">
+          <div className="bg-ivory/70 px-5 py-3 sm:px-6">
+            <h3 id="demo-legal-documents-title" className="text-[10px] font-semibold tracking-[0.16em] text-muted">DEMO LEGAL DOCUMENTS · OFFICIAL SOURCES</h3>
+          </div>
+          <ul className="divide-y divide-line-soft border-x border-b border-line bg-paper">
+            {LANDMARK_JUDGMENTS.map((document) => (
+              <li key={document.title} className="flex min-w-0 flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="min-w-0">
+                  <h4 className="font-serif text-[16px] leading-snug text-ink">{document.title}</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">{document.citation} · {document.decided} · {document.caseNumber}</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">हिन्दी: {document.hindiStatus}</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-x-4 gap-y-2 text-[12px]">
+                  <a href={document.englishPdf} download className="min-h-11 inline-flex items-center text-walnut underline underline-offset-4 hover:text-copper">English PDF</a>
+                  <a href={document.sourceUrl} target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-muted underline underline-offset-4 hover:text-ink">Official source</a>
+                </div>
+              </li>
+            ))}
+            {DEMO_HINDI_CASES.map((document) => (
+              <li key={document.title} className="flex min-w-0 flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="min-w-0">
+                  <h4 className="font-serif text-[16px] leading-snug text-ink">{document.title}</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">Hindi judgment · {document.citation} · {document.decided} · {document.caseNumber}</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">{document.coram} · Official e-SCR Hindi translation; for general information.</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-x-4 gap-y-2 text-[12px]">
+                  <a href={document.hindiPdf} download className="min-h-11 inline-flex items-center text-walnut underline underline-offset-4 hover:text-copper">Hindi PDF</a>
+                  <a href={document.sourceUrl} target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-muted underline underline-offset-4 hover:text-ink">Official Hindi PDF</a>
+                  <a href={document.portalUrl} target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-muted underline underline-offset-4 hover:text-ink">e-SCR portal</a>
+                </div>
+              </li>
+            ))}
+            {DEMO_STATUTES.map((statute) => (
+              <li key={statute.title} className="flex min-w-0 flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="min-w-0">
+                  <h4 className="font-serif text-[16px] leading-snug text-ink">{statute.title}</h4>
+                  <p className="mt-1 font-devanagari text-[12px] text-muted">{statute.hindiTitle} · {statute.actNumber}</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">Hindi PDF supplied for the demo; both official language versions are linked at India Code.</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-x-4 gap-y-2 text-[12px]">
+                  <a href={statute.hindiPdf} download className="min-h-11 inline-flex items-center text-walnut underline underline-offset-4 hover:text-copper">Hindi PDF</a>
+                  <a href={statute.hindiSourceUrl} target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-muted underline underline-offset-4 hover:text-ink">Official Hindi</a>
+                  <a href={statute.englishSourceUrl} target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-muted underline underline-offset-4 hover:text-ink">Official English</a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </section>
   );
