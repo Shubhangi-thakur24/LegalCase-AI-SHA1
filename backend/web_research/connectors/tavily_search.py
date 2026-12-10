@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -21,6 +23,8 @@ _TAVILY_COOLDOWN_SECONDS = 300.0
 # Shared across connector instances: callers construct a new connector per request,
 # so instance-level state would never throttle repeated quota/403 failures.
 _cooldown_state: dict[str, Any] = {"until": 0.0, "reason": None}
+_search_inflight: dict[tuple, asyncio.Task] = {}
+_extract_inflight: dict[tuple, asyncio.Task] = {}
 
 
 def _is_access_or_quota_error(exc: BaseException) -> bool:
@@ -117,84 +121,97 @@ class TavilySearchConnector(SearchConnector):
     ) -> tuple[list[SearchResult], list[str]]:
         if not self.enabled:
             return [], ["Tavily connector is disabled."]
+        if str(getattr(get_settings(), "web_search_provider", "duckduckgo")).strip().lower() != "tavily":
+            return [], ["Tavily is not the configured web search provider."]
         api_key = self._resolve_api_key()
         if not api_key:
             return [], ["TAVILY_API_KEY is not configured."]
         if self._in_cooldown():
             return [], [_cooldown_state["reason"] or "Tavily temporarily unavailable."]
 
+        max_res = max(1, min(top_k, 10))
+        domains = tuple(sorted(d.lower() for d in (include_domains or ())))
+        cache_key = (
+            hashlib.sha256(api_key.encode()).hexdigest()[:16],
+            " ".join(query.split()).casefold()[:400],
+            max_res,
+            domains,
+            prioritize_official,
+        )
+        inflight_key = (id(asyncio.get_running_loop()), cache_key)
+        task = _search_inflight.get(inflight_key)
+        if task is None:
+            task = asyncio.create_task(
+                self._search_uncached(
+                    query,
+                    top_k=max_res,
+                    include_domains=include_domains,
+                    prioritize_official=prioritize_official,
+                )
+            )
+            _search_inflight[inflight_key] = task
         try:
-            import asyncio
+            result = await asyncio.shield(task)
+            return list(result[0]), list(result[1])
+        finally:
+            if task.done() and _search_inflight.get(inflight_key) is task:
+                _search_inflight.pop(inflight_key, None)
+
+    async def _search_uncached(
+        self,
+        query: str,
+        *,
+        top_k: int,
+        include_domains: Optional[list[str]],
+        prioritize_official: bool,
+    ) -> tuple[list[SearchResult], list[str]]:
+        api_key = self._resolve_api_key()
+
+        try:
             from tavily import AsyncTavilyClient
 
             client = AsyncTavilyClient(api_key=api_key)
             clean_query = query.strip()[:400]
             max_res = max(1, min(top_k, 10))
+            params: dict[str, Any] = {
+                "query": clean_query,
+                "max_results": max_res,
+                "search_depth": "advanced",
+                "max_age_hours": 0,
+                "include_images": prioritize_official,
+            }
             if include_domains:
-                responses = [
-                    await client.search(
-                        query=clean_query,
-                        max_results=max_res,
-                        search_depth="advanced",
-                        include_domains=include_domains,
-                    )
-                ]
+                params["include_domains"] = include_domains
             elif prioritize_official:
-                responses = await asyncio.gather(
-                    client.search(
-                        query=clean_query,
-                        max_results=max_res,
-                        search_depth="advanced",
-                        include_images=True,
-                        include_domains=_OFFICIAL_INDIAN_DOMAINS,
-                    ),
-                    client.search(
-                        query=clean_query,
-                        max_results=max(3, min(max_res, 5)),
-                        search_depth="advanced",
-                        include_images=True,
-                    ),
-                    return_exceptions=True,
+                params.update(
+                    include_domains=_OFFICIAL_INDIAN_DOMAINS,
+                    include_domains_mode="prefer",
                 )
-            else:
-                responses = [
-                    await client.search(
-                        query=clean_query,
-                        max_results=max_res,
-                        search_depth="advanced",
-                    )
-                ]
+            response = await client.search(**params)
 
             now = self.now_iso()
             results: list[SearchResult] = []
             seen_urls: set[str] = set()
             warnings: list[str] = []
-            for resp in responses:
-                if isinstance(resp, Exception):
-                    logger.warning("Tavily search failed (%s): %s", type(resp).__name__, resp)
-                    msg = self._trip_cooldown(resp)
-                    if msg not in warnings:
-                        warnings.append(msg)
+            for item in response.get("results") or []:
+                url = str(item.get("url") or "").strip()
+                if not url or url in seen_urls:
                     continue
-                for item in resp.get("results") or []:
-                    url = str(item.get("url") or "").strip()
-                    if not url or url in seen_urls:
-                        continue
-                    seen_urls.add(url)
-                    results.append(
-                        SearchResult(
-                            title=str(item.get("title") or url),
-                            url=url,
-                            snippet=str(item.get("content") or "")[:1200] or None,
-                            source=self.name,
-                            retrieval_timestamp=now,
-                            publication_date=item.get("published_date"),
-                            raw={"score": item.get("score"), "request_id": resp.get("request_id"), "images": item.get("images") or []},
-                        )
+                seen_urls.add(url)
+                results.append(
+                    SearchResult(
+                        title=str(item.get("title") or url),
+                        url=url,
+                        snippet=str(item.get("content") or "")[:1200] or None,
+                        source=self.name,
+                        retrieval_timestamp=now,
+                        publication_date=item.get("published_date"),
+                        raw={"score": item.get("score"), "request_id": response.get("request_id")},
                     )
+                )
             return results[: max_res * 2], warnings
         except Exception as exc:
-            logger.warning("Tavily search failed (%s): %s", type(exc).__name__, exc)
+            logger.warning("Tavily search failed (%s)", type(exc).__name__)
             return [], [self._trip_cooldown(exc)]
 
     async def fetch(self, url: str) -> FetchResult:
@@ -204,6 +221,22 @@ class TavilySearchConnector(SearchConnector):
         api_key = self._resolve_api_key()
         if not api_key:
             return FetchResult(url=url, access_failed=True, failure_reason="TAVILY_API_KEY is not configured.", retrieval_timestamp=now)
+
+        cache_key = (hashlib.sha256(api_key.encode()).hexdigest()[:16], url.strip())
+        inflight_key = (id(asyncio.get_running_loop()), cache_key)
+        task = _extract_inflight.get(inflight_key)
+        if task is None:
+            task = asyncio.create_task(self._fetch_uncached(url, now))
+            _extract_inflight[inflight_key] = task
+        try:
+            result = await asyncio.shield(task)
+            return result
+        finally:
+            if task.done() and _extract_inflight.get(inflight_key) is task:
+                _extract_inflight.pop(inflight_key, None)
+
+    async def _fetch_uncached(self, url: str, now: str) -> FetchResult:
+        api_key = self._resolve_api_key()
 
         try:
             from tavily import AsyncTavilyClient

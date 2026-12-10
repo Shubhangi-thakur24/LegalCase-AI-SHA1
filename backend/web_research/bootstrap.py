@@ -21,11 +21,12 @@ def build_registry() -> ConnectorRegistry:
     registry = ConnectorRegistry()
     enabled = getattr(settings, "web_search_enabled", False)
     timeout = getattr(settings, "web_search_timeout_seconds", 15)
+    provider = getattr(settings, "web_search_provider", "duckduckgo").strip().lower()
 
     # Tavily: real-time AI web search & extraction.
     registry.register(
         TavilySearchConnector(
-            enabled=enabled,
+            enabled=enabled and provider == "tavily",
             timeout_seconds=timeout,
         )
     )
@@ -33,7 +34,7 @@ def build_registry() -> ConnectorRegistry:
     # Google Search: live semantic + keyword web search via Gemini Grounding.
     registry.register(
         GoogleSearchConnector(
-            enabled=enabled,
+            enabled=enabled and provider == "google",
             timeout_seconds=timeout,
         )
     )
@@ -41,7 +42,7 @@ def build_registry() -> ConnectorRegistry:
     # DuckDuckGo: general web search (no API key required).
     registry.register(
         DuckDuckGoConnector(
-            enabled=enabled,
+            enabled=enabled and provider == "duckduckgo",
             timeout_seconds=timeout,
             max_retries=getattr(settings, "web_search_max_retries", 2),
             rate_limit_per_minute=getattr(

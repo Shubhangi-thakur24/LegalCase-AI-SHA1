@@ -155,43 +155,45 @@ export function readCookie(name: string): string | null {
 
 let refreshInFlight: Promise<string | null> | null = null;
 
-export async function requestRefresh(): Promise<string | null> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const csrf = readCookie("csrf_token");
-        const headers: Record<string, string> = { Accept: "application/json" };
-        if (csrf) headers["X-CSRF-Token"] = csrf;
-        const response = await fetch(`${BASE_URL}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-        });
-        if (!response.ok) {
-          if (response.status === 401 || response.status === 403) {
-            tokenStorage.clear();
-            window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
-            return null;
-          }
-          throw new ApiError(defaultForStatus(response.status), {
-            status: response.status,
-            code: codeFromStatus(response.status),
-          });
-        }
-        const data = (await response.json()) as { access_token?: string };
-        const token = data?.access_token ?? null;
-        tokenStorage.set(token);
-        return token;
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        throw new ApiError(
-          "We could not check your saved session. Please check your connection and try again.",
-          { code: "network_error", status: 0 },
-        );
-      } finally {
-        refreshInFlight = null;
+async function performRefresh(signal?: AbortSignal): Promise<string | null> {
+  try {
+    const csrf = readCookie("csrf_token");
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const response = await fetch(`${BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      signal,
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        tokenStorage.clear();
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+        return null;
       }
-    })();
+      throw new ApiError(defaultForStatus(response.status), {
+        status: response.status,
+        code: codeFromStatus(response.status),
+      });
+    }
+    const data = (await response.json()) as { access_token?: string };
+    const token = data?.access_token ?? null;
+    tokenStorage.set(token);
+    return token;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(
+      "We could not check your saved session. Please check your connection and try again.",
+      { code: "network_error", status: 0 },
+    );
+  }
+}
+
+export async function requestRefresh(signal?: AbortSignal): Promise<string | null> {
+  if (signal) return performRefresh(signal);
+  if (!refreshInFlight) {
+    refreshInFlight = performRefresh().finally(() => { refreshInFlight = null; });
   }
   return refreshInFlight;
 }

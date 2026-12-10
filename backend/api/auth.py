@@ -8,7 +8,7 @@ import hashlib
 import logging
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -28,7 +28,7 @@ from backend.core.refresh_tokens import (
     refresh_expiry,
     refresh_session_expired,
 )
-from backend.core.security import hash_password, password_is_in_use, verify_password
+from backend.core.security import hash_password, verify_password
 from backend.database.models import (
     AuditLog,
     Case,
@@ -179,18 +179,6 @@ async def delete_account(
     return resp
 
 
-def _weak_password_error() -> HTTPException:
-    message = "Weak password. Choose a stronger one."
-    return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail={
-            "code": "weak_password",
-            "message": message,
-            "errors": {"password": message},
-        },
-    )
-
-
 def _user_response(user: User, *, is_new_user: bool = False) -> UserResponse:
     """Format a User ORM instance into a UserResponse schema."""
     return UserResponse(
@@ -254,6 +242,7 @@ def _now() -> datetime:
 async def register(
     request: Request,
     payload: RegisterRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     email = str(payload.email).lower()
@@ -268,9 +257,6 @@ async def register(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email is already registered",
         )
-
-    if await password_is_in_use(db, payload.password):
-        raise _weak_password_error()
 
     # Verify phone verification proof only after password checks pass so failed
     # submissions do not consume a valid one-time proof.
@@ -320,7 +306,7 @@ async def register(
 
     # Prepare and dispatch email verification credentials for the new user
     verif_code, verif_token, _verif_exp = await issue_verification_credentials(email)
-    await send_verification_email(email, verif_code, verif_token)
+    background_tasks.add_task(send_verification_email, email, verif_code, verif_token)
 
     return RegisterResponse(
         id=str(user.id),
@@ -1048,16 +1034,13 @@ async def reset_password(
             detail="Account is inactive",
         )
 
-    if await password_is_in_use(db, new_password):
-        raise _weak_password_error()
-
     if not await mark_reset_token_used(token):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That reset link is invalid, expired, or has already been used. Please request a fresh link.",
         )
 
-    user.password_hash = hash_password(new_password)
+    user.password_hash = await asyncio.to_thread(hash_password, new_password)
     user.is_verified = True
 
     # Invalidate all existing refresh sessions for this user for security

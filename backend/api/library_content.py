@@ -620,8 +620,6 @@ async def _enrich_from_web(
             top_k=min(max(limit, 4), 8),
             prioritize_official=domain_scoped,
         )
-        if not raw_hits and domain_scoped:
-            raw_hits, _ = await connector.search(query, top_k=min(max(limit, 4), 8), prioritize_official=False)
     if not raw_hits:
         for fallback in (GoogleSearchConnector(enabled=True), DuckDuckGoConnector(enabled=True)):
             raw_hits, _ = await fallback.search(query, top_k=min(max(limit, 4), 8))

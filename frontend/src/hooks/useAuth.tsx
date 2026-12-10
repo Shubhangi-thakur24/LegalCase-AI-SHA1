@@ -40,7 +40,7 @@ import {
 } from "@/services/firebase";
 
 export type ServiceNotice = "none" | "unreachable" | "storage" | "firebase_unconfigured";
-const SESSION_RESTORE_TIMEOUT_MS = 5_000;
+const SESSION_RESTORE_TIMEOUT_MS = 2_000;
 
 interface AuthContextValue {
   status: AuthStatus;

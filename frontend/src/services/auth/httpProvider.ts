@@ -102,7 +102,7 @@ export const httpAuthProvider: AuthProvider = {
       if (!readCookie("csrf_token")) {
         throw new ApiError("No active session", { status: 401, code: "invalid_credentials" });
       }
-      return httpAuthProvider.refreshSession();
+      return httpAuthProvider.refreshSession(signal);
     }
     const data = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
     return toAuthUser(data);
@@ -113,12 +113,12 @@ export const httpAuthProvider: AuthProvider = {
     return toAuthUser(data);
   },
 
-  async refreshSession() {
-    const token = await requestRefresh();
+  async refreshSession(signal?: AbortSignal) {
+    const token = await requestRefresh(signal);
     if (!token) {
       throw new ApiError("Session expired", { status: 401, code: "invalid_credentials" });
     }
-    const me = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET" });
+    const me = await apiRequest<Record<string, unknown>>(endpoints.me, { method: "GET", signal });
     return toAuthUser(me);
   },
 

@@ -95,7 +95,7 @@ export interface AuthProvider {
   signIn(payload: LoginPayload, signal?: AbortSignal): Promise<SignInResult>;
   signUp(payload: RegisterPayload, signal?: AbortSignal): Promise<SignUpResult>;
   getSession(signal?: AbortSignal): Promise<AuthUser>;
-  refreshSession(): Promise<AuthUser>;
+  refreshSession(signal?: AbortSignal): Promise<AuthUser>;
   signOut(): Promise<void>;
   verifyEmail(payload: { token?: string; code?: string; email?: string }, signal?: AbortSignal): Promise<VerifyResult>;
   resendVerification(email: string, signal?: AbortSignal): Promise<ResendResult>;

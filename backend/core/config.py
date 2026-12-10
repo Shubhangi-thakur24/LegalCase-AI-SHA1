@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     super_admin_password: str | None = None
     # Live web research & search connectors configuration
     web_search_enabled: bool = True
-    web_search_provider: str = "duckduckgo"
+    web_search_provider: str = "tavily"
     tavily_api_key: str | None = None
     legal_news_refresh_interval_seconds: int = Field(default=300, ge=30)
     legal_news_scheduler_enabled: bool = True
